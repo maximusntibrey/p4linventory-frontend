@@ -120,6 +120,7 @@ const menus = {
   super_admin: [
     entry('home', 'Home', '/'),
     entry('items', 'Items', '/items'),
+    entry('categories', 'Categories', '/categories'),
     entry('warehouse', 'Warehouse', '/warehouse'),
     entry('branches', 'Branches', '/branches'),
     entry('users', 'Users', '/users'),
@@ -127,6 +128,7 @@ const menus = {
   warehouse_admin: [
     entry('home', 'Home', '/'),
     entry('items', 'Items', '/items'),
+    entry('categories', 'Categories', '/categories'),
     entry('receive_stock', 'Receive stock', '/receive-stock'),
     entry('dispatch', 'Dispatch', '/dispatch'),
     entry('find', 'Find', '/find'),
@@ -368,9 +370,9 @@ export const activityEvents: S['ActivityEvent'][] = [
 ];
 
 export const categories: S['ItemCategory'][] = [
-  { id: 1, name: 'Laptop', subtypes: [{ id: 1, name: 'Business laptop' }] },
-  { id: 2, name: 'Laptop Part', subtypes: [{ id: 2, name: 'Battery' }] },
-  { id: 3, name: 'Accessory', subtypes: [{ id: 3, name: 'Charger' }] },
+  { id: 1, name: 'Laptop', internal_key: 'laptop', is_active: true, display_order: 0, subtypes: [{ id: 1, name: 'Business laptop' }] },
+  { id: 2, name: 'Laptop Part', internal_key: 'laptop-part', is_active: true, display_order: 1, subtypes: [{ id: 2, name: 'Battery' }] },
+  { id: 3, name: 'Accessory', internal_key: 'accessory', is_active: true, display_order: 2, subtypes: [{ id: 3, name: 'Charger' }] },
 ];
 export const brands: S['Brand'][] = [
   { id: 1, name: 'HP', is_active: true },

@@ -751,6 +751,72 @@ export const handlers: RequestHandler[] = [
     '/api/v1/item-categories/',
     authed(() => HttpResponse.json(d.categories)),
   ),
+  post(
+    '/api/v1/item-categories/',
+    writeAuthed(
+      costed(async ({ request }) => {
+        const b = await readJson(request);
+        const name = text(b.name, '').trim();
+        if (!name) return invalid([{ field: 'name', message: 'This field is required.' }]);
+        if (d.categories.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
+          return invalid([{ field: 'name', message: 'A category with this name exists.' }]);
+        }
+        const newId = Math.max(...d.categories.map((c) => c.id)) + 1;
+        const internalKey = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        return HttpResponse.json(
+          { id: newId, name, internal_key: internalKey, subtypes: [], is_active: true, display_order: d.categories.length },
+          { status: 201 },
+        );
+      }),
+    ),
+  ),
+  patch(
+    '/api/v1/item-categories/:id/',
+    writeAuthed(
+      costed(async ({ params, request }) => {
+        const row = byId(d.categories, params.id);
+        if (!row) return notFound();
+        const b = await readJson(request);
+        const name = text(b.name, row.name).trim();
+        if (!name) return invalid([{ field: 'name', message: 'This field is required.' }]);
+        if (d.categories.some((x) => x.id !== row.id && x.name.toLowerCase() === name.toLowerCase())) {
+          return invalid([{ field: 'name', message: 'A category with this name exists.' }]);
+        }
+        return HttpResponse.json({
+          ...row,
+          name,
+          internal_key: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          is_active: flag(b.is_active, row.is_active),
+        } satisfies S['ItemCategory']);
+      }),
+    ),
+  ),
+  delete(
+    '/api/v1/item-categories/:id/',
+    writeAuthed(
+      costed(async ({ params }) => {
+        const row = byId(d.categories, params.id);
+        if (!row) return notFound();
+        const idx = d.categories.findIndex((c) => c.id === Number(params.id));
+        if (idx !== -1) d.categories.splice(idx, 1);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    ),
+  ),
+  patch(
+    '/api/v1/item-categories/reorder/',
+    writeAuthed(
+      costed(async ({ request }) => {
+        const b = await readJson(request);
+        const cats = b.categories as S['ItemCategory'][];
+        cats.forEach((c, i) => {
+          const existing = d.categories.find((x) => x.id === c.id);
+          if (existing) existing.display_order = i;
+        });
+        return HttpResponse.json(cats);
+      }),
+    ),
+  ),
   http.get(
     '/api/v1/brands/',
     authed(() => HttpResponse.json(d.brands)),

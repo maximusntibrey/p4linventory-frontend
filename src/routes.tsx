@@ -33,6 +33,9 @@ const FindPage = lazy(() =>
 const GoodsReceipts = lazy(() =>
   import('./features/goodsReceipts/GoodsReceipts').then((m) => ({ default: m.GoodsReceipts })),
 );
+const CategoryManagerPage = lazy(() =>
+  import('./features/categories/CategoryManagerPage').then((m) => ({ default: m.CategoryManagerPage })),
+);
 const ItemDetail = lazy(() =>
   import('./features/items/ItemDetail').then((m) => ({ default: m.ItemDetail })),
 );
@@ -248,6 +251,14 @@ export function AppRoutes() {
               element={
                 <RequirePermission permission="branches.view">
                   <BranchesPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="categories"
+              element={
+                <RequirePermission permission="items.manage">
+                  <CategoryManagerPage />
                 </RequirePermission>
               }
             />

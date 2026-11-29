@@ -99,7 +99,7 @@ export function ItemsPage() {
             {item.name}
           </Box>
           <Box component="span" sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
-            {item.sku} · {item.brand_name ?? 'No brand'} · {item.model_name}
+            {item.sku} · {item.brand_name ?? 'No brand'}{item.model_name ? ` · ${item.model_name}` : ''}
           </Box>
         </Box>
       ),

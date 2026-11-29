@@ -157,7 +157,7 @@ export interface paths {
         put?: never;
         /**
          * Create a branch
-         * @description `branch_type` is required (v0.7.0): missing or unknown is 400 on `branch_type`. Several warehouses may exist.
+         * @description Always creates `kind` = branch. There is exactly one warehouse, created by seed.
          */
         post: operations["branchesCreate"];
         delete?: never;
@@ -197,7 +197,7 @@ export interface paths {
         put?: never;
         /**
          * Deactivate a branch (history kept)
-         * @description The last active warehouse cannot be deactivated (409).
+         * @description The warehouse cannot be deactivated (409).
          */
         post: operations["branchesDeactivate"];
         delete?: never;
@@ -348,7 +348,7 @@ export interface paths {
         };
         /**
          * Dashboard shell data for the user's role and active location
-         * @description v0.5.0 (additive) adds `low_stock_count`, `low_stock` (up to 10 rows, Active items whose reorder level is set and available is at or below it) and `recent_activity` (latest 10 activity events), in the same scope as the rest (SA all or the `branch` filter, WA the warehouse, BA the own branch); quantities only, no cost. Super Admin sees all branches by default and may view one with `branch`; WA sees the warehouse (and per-branch quantities); BA the own branch. Front Staff have no Home tab and get 403. More figures are added in later sprints.
+         * @description A shell for Sprint 1. Super Admin sees all branches by default and may view one with `branch`; WA sees the warehouse (and per-branch quantities); BA the own branch. Front Staff have no Home tab and get 403. More figures are added in later sprints.
          */
         get: operations["dashboardRead"];
         put?: never;
@@ -583,11 +583,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Cross-location lookup for one item
-         * @description Name, kind and available quantity only, for every other active location. v0.8.0: warehouses behave
-         *     like branches here. Everyone sees the other branches; SA, WA and the central warehouse user also see
-         *     the other warehouses (WA: never their own, which is in `/stock/`). BA and FS see branches only. No
-         *     prices, costs, customers, movements or sales. Explicit exception to location isolation.
+         * Cross-branch lookup for one item
+         * @description Branch name and available quantity only, for every other active branch. No prices, costs, customers or sales. Explicit exception to branch isolation.
          */
         get: operations["itemsBranchAvailability"];
         put?: never;
@@ -607,10 +604,9 @@ export interface paths {
         };
         /**
          * Stock balances in scope
-         * @description SA sees all locations (optional `location_id`). WA sees their own warehouse in full and
-         *     per-branch quantities (OQ-8), never another warehouse's rows (v0.8.0: use branch-availability).
-         *     The central warehouse user (v0.8.0) sees every warehouse, no branches. BA and FS see only their
-         *     own branch; asking for another `location_id` is 403. Never carries cost (SA and WA read it from `/costed-stock/`).
+         * @description SA sees all locations (optional `location_id`). WA sees the warehouse in full and
+         *     per-branch quantities (OQ-8). BA and FS see only their own branch; asking for another
+         *     `location_id` is 403. Never carries cost (SA and WA read it from `/costed-stock/`).
          *     Available = on_hand - reserved. In transit is not a bucket here; see `/dispatches/`.
          */
         get: operations["stockList"];
@@ -631,8 +627,8 @@ export interface paths {
         };
         /**
          * Stock movement log (read only), newest first
-         * @description One row per bucket changed. Same scope as `/stock/`: SA every location, WA their own warehouse and
-         *     the branches, the central warehouse user every warehouse, BA and FS only their own branch (another `location_id` is 403 `wrong_branch`). Never carries cost.
+         * @description One row per bucket changed. Same scope as `/stock/`: SA and WA see every location, BA and FS only
+         *     their own branch (another `location_id` is 403 `wrong_branch`). Never carries cost.
          */
         get: operations["stockMovementsList"];
         put?: never;
@@ -652,8 +648,8 @@ export interface paths {
         };
         /**
          * Stock balances with average cost (SA, WA warehouse rows)
-         * @description Same filters as `/stock/`. SA gets every location. WA gets their own warehouse rows only (branch
-         *     quantities carry no cost for WA, OQ-8; use `/stock/` for those). BA, FS and the central warehouse user get 403.
+         * @description Same filters as `/stock/`. SA gets every location. WA gets warehouse rows only (branch
+         *     quantities carry no cost for WA, OQ-8; use `/stock/` for those). BA and FS get 403.
          */
         get: operations["costedStockList"];
         put?: never;
@@ -671,10 +667,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List supplier receipts
-         * @description v0.8.0. SA sees all receipts, WA only their own warehouse's, the central warehouse user every warehouse's (read only). BA and FS get 403.
-         */
+        /** List supplier receipts */
         get: operations["goodsReceiptsList"];
         put?: never;
         /**
@@ -800,240 +793,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/shortfalls/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Dispatch shortfalls (received lines that came up short), newest first
-         * @description One row per dispatch line with `qty_sent` above `qty_accepted`; `id` is the dispatch line id. `status` is
-         *     `open` while `remaining` is above 0, else `resolved`. SA sees all; WA those sent from its warehouse;
-         *     BA those to its own branch; FS gets 403. Quantities only, never cost.
-         */
-        get: operations["shortfallsList"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/shortfalls/{id}/resolve/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resolve part or all of a shortfall (return to sender, confirm loss, record damage)
-         * @description `id` is the dispatch line id. A `note` is mandatory. Through the stock service, with ledger and audit rows:
-         *     `return_to_sender` releases reserved at the sender; `confirm_loss` releases reserved and reduces on hand at
-         *     the sender; `record_damage` does that and adds quarantined at the destination. `quantity` may not exceed
-         *     `remaining` (400 on `quantity`). A line with nothing left to resolve is 409 `conflict`. A shortfall outside
-         *     the caller's scope is 404 `not_found`, like a missing id. FS gets 403. Resolving a shortfall the caller
-         *     recorded (receiver of the dispatch) is allowed and flagged (`is_self_approval`, OQ-9c).
-         */
-        post: operations["shortfallsResolve"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/activity-log/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Activity log (audit events), newest first by default
-         * @description SA sees every event; WA those of the warehouse; BA those of its own branch (a different `branch_id` is 403
-         *     `wrong_branch`). FS gets 403. `date_from` and `date_to` are calendar days in Africa/Accra, both inclusive; `date_from` after `date_to` is 400 on `date_to`.
-         *     `target_type` is the module / entity type (exact match). `search` is a case-insensitive contains match on
-         *     action, target type, target ref and user login id only (never on stored values). `ordering` is one of
-         *     `timestamp`, `user`, `action`, each with an optional leading `-` for descending; default `-timestamp`.
-         *     Page size is at most 100. Metadata only: no before/after values and never cost.
-         */
-        get: operations["activityLogList"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/activity-log/export/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Export the activity log as CSV
-         * @description Same filters, ordering, scope and permissions as the list (`page` and `page_size` are ignored). At most 5000
-         *     rows; when more match, the first 5000 are returned and the header `X-Export-Truncated: true` is set
-         *     (narrow the filters). Columns: occurred_at (ISO 8601, Africa/Accra), user_login_id, user_role, branch_name,
-         *     action, target_type, target_ref, is_self_approval. Cells starting with `=`, `+`, `-`, `@`, tab or CR are
-         *     prefixed with an apostrophe. Metadata only, never cost. Exporting writes no audit row.
-         */
-        get: operations["activityLogExport"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sales/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List sales, newest first
-         * @description SA sees every branch (optional `branch` filter). BA and FS see only their own branch; another
-         *     `branch` is 403 `wrong_branch`. WA has no sales access. `date_from` and `date_to` are calendar
-         *     days in Africa/Accra, both inclusive. Never carries cost.
-         */
-        get: operations["salesList"];
-        put?: never;
-        /**
-         * Record a sale in the working branch (deducts stock)
-         * @description One atomic operation: sale, lines, stock deduction, ledger rows and audit rows commit together.
-         *     The price always comes from the price list; the client never sends one. Only Active items with a
-         *     selling price can be sold (an item without a price is 400 on that line, OQ-21). A quantity above
-         *     the available stock is 409 `insufficient_stock` and nothing is written. The branch is the
-         *     caller's working branch (BA fixed; FS and SA the chosen one, else 403 `wrong_branch`).
-         */
-        post: operations["salesCreate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sales/{id}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read one sale
-         * @description A sale of another branch (BA, FS) is 404 `not_found`, the same as an id that does not exist (OQ-30).
-         */
-        get: operations["salesRead"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sales/{id}/cancel/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cancel a completed sale (reversal, original stays visible)
-         * @description A reason is required. The stock returns through reversal ledger rows linked to the original rows;
-         *     the sale becomes `cancelled`. A sale that is not `completed` is 409 `conflict`. A sale of another
-         *     branch (BA) is 404. FS and WA are 403.
-         */
-        post: operations["salesCancel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/costed-sales/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Sales with the cost snapshot per line (Super Admin only)
-         * @description Same scope and filters as `/sales/`. Each line adds `unit_cost`, the average cost copied at sale time
-         *     (stored at 4 dp, shown at 2 dp). BA, FS and WA get 403. Plain `/sales/` never carries cost.
-         */
-        get: operations["costedSalesList"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/costed-sales/{id}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read one sale with the cost snapshot (Super Admin only) */
-        get: operations["costedSalesRead"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/item-imports/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Import items and opening quantities from a CSV (dry run first)
-         * @description Multipart upload for one location (WA: the warehouse, `location_id` optional; SA must send it).
-         *     `dry_run` is required: `true` validates and reports, writes nothing; `false` commits, but only when
-         *     the file has no errors (all or nothing). Always 200 with a report; `committed` says what happened and
-         *     `errors[].row` is the CSV row (header = row 1). Columns: `opening_quantity` and `unit_cost` (both
-         *     required), `sku` (an existing SKU is reused unchanged; item columns are then ignored), `name`,
-         *     `category`, `subtype`, `brand`, `model_name`, `mpn`, `condition` (needed for a new SKU, created as
-         *     Draft), `selling_price` (new items, needs the Manage prices right), `reorder_level`, `bin_label`
-         *     (warehouse only). The unit cost feeds the average cost before the opening balance is posted as
-         *     `opening_balance` ledger rows. At most 2 MB and 5000 rows.
-         */
-        post: operations["itemImportsCreate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1072,7 +831,7 @@ export interface components {
         /** @example USR-0001 */
         LoginId: string;
         /** @enum {string} */
-        RoleCode: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff";
+        RoleCode: "super_admin" | "warehouse_admin" | "branch_admin" | "front_staff";
         /**
          * @description Code to status word (SKILLS "Account"): `active` = Active, `pending_activation` =
          *     Pending activation, `suspended` = Suspended, `deactivated` = Deactivated.
@@ -1085,17 +844,10 @@ export interface components {
          * @description Effective actions of the user in the active context, one per table action. OQ-23 (v0.1.2):
          *     `sales.record` (Sell, row 36), `activity.view` (Activity, row 41), `find.use` (Find, rows 13 and
          *     22), `dashboard.view` (Home dashboard, row 40) and the existing `dispatches.receive` (Receive, row 31) drive the Sell, Activity, Find and
-         *     Receive menu entries. v0.4.2: `sales.cancel` (cancel a sale, row 39: SA, BA) and `items.import`
-         *     (CSV import, rows 19 and 20: SA, WA). v0.5.0: `shortfalls.resolve` (rows 33 to 35: SA, WA, BA). The Sales entry (row 49) is in `menu` for FS and in
-         *     `home_links` for SA and BA, whose menus already hold 5 items. v0.7.0: `design_system.view` (row 50:
-         *     SA only) lets the frontend show the `/design-system` showcase; it has no menu entry or tile.
-         *     v0.8.0: `goods_receipts.view` (row 27: read receipts; SA, WA own warehouse, `central_warehouse` all
-         *     warehouses). `goods_receipts.manage` (write) stays SA and WA. The `central_warehouse` role is read-only:
-         *     it holds `stock.view`, `items.view`, `branches.view`, `dispatches.view`, `find.use`,
-         *     `stock.lookup_other_branches` and `goods_receipts.view`, and no cost or write action.
+         *     Receive menu entries.
          * @enum {string}
          */
-        ActionPermission: "users.manage" | "users.view" | "branches.manage" | "branches.view" | "working_branch.select" | "items.view" | "items.manage" | "items.view_cost" | "prices.manage" | "stock.view" | "stock.lookup_other_branches" | "goods_receipts.manage" | "dispatches.create" | "dispatches.view" | "dispatches.waiting" | "dispatches.receive" | "sales.record" | "activity.view" | "find.use" | "dashboard.view" | "sales.cancel" | "items.import" | "shortfalls.resolve" | "design_system.view" | "goods_receipts.view";
+        ActionPermission: "users.manage" | "users.view" | "branches.manage" | "branches.view" | "working_branch.select" | "items.view" | "items.manage" | "items.view_cost" | "prices.manage" | "stock.view" | "stock.lookup_other_branches" | "goods_receipts.manage" | "dispatches.create" | "dispatches.view" | "dispatches.waiting" | "dispatches.receive" | "sales.record" | "activity.view" | "find.use" | "dashboard.view";
         /**
          * @description Code to status word (SKILLS "Item"): `draft` = Draft, `active` = Active,
          *     `discontinued` = Discontinued. Discontinued is final.
@@ -1111,16 +863,8 @@ export interface components {
         DispatchStatus: "in_transit" | "completed" | "partially_received" | "rejected";
         Branch: {
             id: number;
-            /**
-             * @description Kept for compatibility; same value as `branch_type`.
-             * @enum {string}
-             */
+            /** @enum {string} */
             kind: "branch" | "warehouse";
-            /**
-             * @description branch = Normal Branch, warehouse = Warehouse.
-             * @enum {string}
-             */
-            branch_type: "branch" | "warehouse";
             code: string;
             name: string;
             is_active: boolean;
@@ -1129,23 +873,10 @@ export interface components {
             /** Format: date-time */
             updated_at?: string;
         };
-        /** @description Create body (v0.7.0). `branch_type` is required: missing or unknown is 400 on `branch_type`. */
-        BranchCreate: {
-            code: string;
-            name: string;
-            /** @enum {string} */
-            branch_type: "branch" | "warehouse";
-        };
-        /**
-         * @description Edit body (PATCH): every field optional, at least one. Code and name stay unique. A branch may become a
-         *     warehouse; a warehouse becomes a branch only while no stock balance, goods receipt or dispatch references
-         *     it, else 400 on `branch_type`. Sending the current type is accepted.
-         */
+        /** @description Both fields required on create. Code and name are unique. */
         BranchWrite: {
             code?: string;
             name?: string;
-            /** @enum {string} */
-            branch_type?: "branch" | "warehouse";
         };
         User: {
             id: number;
@@ -1166,7 +897,7 @@ export interface components {
         UserCreate: {
             full_name: string;
             roles: components["schemas"]["RoleCode"][];
-            /** @description Required for branch_admin (a branch) and warehouse_admin (the warehouse). Must be absent for super_admin, central_warehouse and front_staff. */
+            /** @description Required for branch_admin (a branch) and warehouse_admin (the warehouse). Must be absent for super_admin and front_staff. */
             permanent_location_id?: number;
         };
         UserUpdate: {
@@ -1200,10 +931,8 @@ export interface components {
             menu: components["schemas"]["MenuItem"][];
             /**
              * @description Home tiles, separate from `menu` so they never take a navigation slot (OQ-23). Super Admin
-             *     gets Activity, Shortfalls, Sell, Find, Receive and Sales; Warehouse Admin gets Activity and
-             *     Shortfalls; Branch Admin gets Activity, Shortfalls and Sales (own location, OQ-25). A tile is
-             *     shown only to a holder of its action (`activity.view`, `shortfalls.resolve`); Front Staff get none.
-             *     Shortfalls opens `/shortfalls`, Activity opens `/activity` (v0.5.2, FQ-16).
+             *     gets Activity, Sell, Find and Receive; Warehouse Admin and Branch Admin get Activity for their
+             *     own location (OQ-25); Front Staff get none.
              */
             home_links: components["schemas"]["MenuItem"][];
         };
@@ -1229,76 +958,6 @@ export interface components {
                 location_name: string;
                 on_hand: number;
                 available: number;
-            }[];
-            /** @description Number of stock rows at or below their reorder level in scope. */
-            low_stock_count: number;
-            /** @description Up to 10 rows, by location then item. Quantities only. */
-            low_stock: {
-                location_id: number;
-                location_name: string;
-                item_id: number;
-                sku: string;
-                item_name: string;
-                available: number;
-                reorder_level: number;
-            }[];
-            /** @description The latest 10 activity events in scope. No cost. */
-            recent_activity: components["schemas"]["ActivityEvent"][];
-        };
-        ActivityEvent: {
-            id: number;
-            /** Format: date-time */
-            occurred_at: string;
-            user_id: number | null;
-            user_login_id: string;
-            user_role: string;
-            branch_id: number | null;
-            branch_name: string | null;
-            /**
-             * @description Open-ended list.
-             * @example dispatch_created
-             */
-            action: string;
-            target_type: string;
-            target_ref: string;
-            is_self_approval: boolean;
-        };
-        ShortfallResolve: {
-            /** @enum {string} */
-            resolution: "return_to_sender" | "confirm_loss" | "record_damage";
-            quantity: number;
-            note: string;
-        };
-        Shortfall: {
-            /** @description The dispatch line id. */
-            id: number;
-            dispatch_id: number;
-            dispatch_reference: string;
-            origin: components["schemas"]["Branch"];
-            destination: components["schemas"]["Branch"];
-            item_id: number;
-            sku: string;
-            item_name: string;
-            qty_sent: number;
-            qty_accepted: number;
-            shortfall: number;
-            resolved_quantity: number;
-            remaining: number;
-            /** @enum {string} */
-            status: "open" | "resolved";
-            /** Format: date-time */
-            received_at: string | null;
-            resolutions: {
-                reference: string;
-                /** @enum {string} */
-                action: "return_to_sender" | "confirm_loss" | "record_damage";
-                quantity: number;
-                note: string;
-                resolved_by: components["schemas"]["LoginId"];
-                resolved_role: string;
-                /** Format: date-time */
-                resolved_at: string;
-                is_self_approval: boolean;
             }[];
         };
         ItemCategory: {
@@ -1341,8 +1000,7 @@ export interface components {
             sku: string;
             name: string;
             category_id: number;
-            /** @description Null for an item created by the CSV import without a subtype (v0.8.0). */
-            subtype_id: number | null;
+            subtype_id: number;
             brand_id: number;
             readonly brand_name?: string;
             model_name: string;
@@ -1408,14 +1066,8 @@ export interface components {
             }[];
         };
         BranchAvailability: {
-            /** @description The location id (branch or warehouse). */
             branch_id: number;
             branch_name: string;
-            /**
-             * @description v0.8.0.
-             * @enum {string}
-             */
-            kind: "branch" | "warehouse";
             /** @description Available (on hand minus reserved). */
             quantity: number;
         };
@@ -1465,13 +1117,6 @@ export interface components {
             average_cost: components["schemas"]["Money"] | null;
         };
         GoodsReceiptCreate: {
-            /**
-             * @description v0.7.0. The receiving warehouse (an active location of kind warehouse, else 400 on `warehouse_id`).
-             *     Optional only while exactly one active warehouse exists, which is then used; with several, omitting it
-             *     is 400 on `warehouse_id` ("Choose a warehouse."). Role rules are unchanged: a Warehouse Admin acts
-             *     only in their own warehouse (403 `wrong_branch` otherwise).
-             */
-            warehouse_id?: number;
             supplier_name: string;
             notes?: string;
             /** @description One line per item (duplicates are 400). */
@@ -1495,16 +1140,13 @@ export interface components {
                 sku: string;
                 item_name: string;
                 quantity: number;
-                /** @description Absent (v0.8.0) for a reader without `items.view_cost` (the central warehouse role). Always present for SA and WA. */
-                unit_cost?: components["schemas"]["Money"];
+                unit_cost: components["schemas"]["Money"];
             }[];
             /** Format: date-time */
             received_at: string;
             received_by: components["schemas"]["LoginId"];
         };
         DispatchCreate: {
-            /** @description Origin warehouse (v0.7.0). Same rule as on `GoodsReceiptCreate.warehouse_id`. */
-            warehouse_id?: number;
             /** @description An active branch (not the warehouse). */
             destination_id: number;
             /** @description One line per item (duplicates are 400). */
@@ -1558,103 +1200,6 @@ export interface components {
                 qty_received: number;
                 qty_accepted: number;
                 line_note?: string;
-            }[];
-        };
-        /**
-         * @description Configurable list; these three are seeded.
-         * @enum {string}
-         */
-        PaymentMethodCode: "cash" | "mobile_money" | "card";
-        /**
-         * @description `completed` = Completed, `cancelled` = Cancelled, `refunded` = Refunded, `exchanged` = Exchanged. Only completed and cancelled are reachable in the MVP.
-         * @enum {string}
-         */
-        SaleStatus: "completed" | "cancelled" | "refunded" | "exchanged";
-        SaleCreate: {
-            /** @description A payment method code, see `PaymentMethodCode`. */
-            payment_method: string;
-            /** @description One line per item (duplicates are 400). The price is never sent. */
-            lines: {
-                item_id: number;
-                quantity: number;
-            }[];
-        };
-        SaleCancel: {
-            reason: string;
-        };
-        /** @description Never carries cost (the cost snapshot is kept server-side). */
-        Sale: {
-            id: number;
-            /** @example SAL-000001 */
-            reference: string;
-            location: components["schemas"]["Branch"];
-            staff: components["schemas"]["LoginId"];
-            status: components["schemas"]["SaleStatus"];
-            payment_method: string;
-            total: components["schemas"]["Money"];
-            /** Format: date-time */
-            sold_at: string;
-            lines: {
-                id: number;
-                item_id: number;
-                sku: string;
-                item_name: string;
-                quantity: number;
-                unit_price: components["schemas"]["Money"];
-                line_total: components["schemas"]["Money"];
-            }[];
-            cancellation: {
-                reason: string;
-                cancelled_by: components["schemas"]["LoginId"];
-                cancelled_role: string;
-                /** Format: date-time */
-                cancelled_at: string;
-            } | null;
-        };
-        ItemImportRequest: {
-            /**
-             * Format: binary
-             * @description UTF-8 CSV.
-             */
-            file: string;
-            /**
-             * @description Required on purpose: an absent value must never commit.
-             * @enum {string}
-             */
-            dry_run: "true" | "false";
-            /** @description Required for SA. WA may only load its own location. */
-            location_id?: number;
-        };
-        ItemImportReport: {
-            dry_run: boolean;
-            /** @description True only for a commit (`dry_run` false) of a file with no errors. */
-            committed: boolean;
-            /** @description Null unless committed. */
-            batch_reference: string | null;
-            location_id: number;
-            rows: number;
-            items_created: number;
-            items_existing: number;
-            opening_quantity_total: number;
-            errors: {
-                /** @description CSV row number; the header is row 1. */
-                row: number;
-                /** @description Column name. */
-                field: string | null;
-                message: string;
-            }[];
-        };
-        /** @description `Sale` plus `unit_cost` on each line. Returned only by `/costed-sales/` (SA). */
-        CostedSale: components["schemas"]["Sale"] & {
-            lines: {
-                id: number;
-                item_id: number;
-                sku: string;
-                item_name: string;
-                quantity: number;
-                unit_price: components["schemas"]["Money"];
-                line_total: components["schemas"]["Money"];
-                unit_cost: components["schemas"]["Money"];
             }[];
         };
     };
@@ -1968,8 +1513,6 @@ export interface operations {
                 page?: components["parameters"]["Page"];
                 page_size?: components["parameters"]["PageSize"];
                 kind?: "branch" | "warehouse";
-                /** @description Same filter as `kind`; when both are given, both apply. */
-                branch_type?: "branch" | "warehouse";
                 is_active?: boolean;
                 /**
                  * @description Optional view filter for the Super Admin, who works across all branches and sees all of them by
@@ -2009,7 +1552,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BranchCreate"];
+                "application/json": components["schemas"]["BranchWrite"];
             };
         };
         responses: {
@@ -2830,7 +2373,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description One row per other active location (`kind` tells branch from warehouse). */
+            /** @description One row per other active branch. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3169,356 +2712,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-        };
-    };
-    shortfallsList: {
-        parameters: {
-            query?: {
-                page?: components["parameters"]["Page"];
-                page_size?: components["parameters"]["PageSize"];
-                status?: "open" | "resolved";
-                dispatch_id?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Page of shortfalls. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Page"] & {
-                        results?: components["schemas"]["Shortfall"][];
-                    };
-                };
-            };
-            400: components["responses"]["ValidationError"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-        };
-    };
-    shortfallsResolve: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description A new UUID per user action. Resend the same value when retrying. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ShortfallResolve"];
-            };
-        };
-        responses: {
-            /** @description The shortfall with its updated resolutions. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Shortfall"];
-                };
-            };
-            400: components["responses"]["ValidationError"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-        };
-    };
-    activityLogList: {
-        parameters: {
-            query?: {
-                page?: components["parameters"]["Page"];
-                page_size?: components["parameters"]["PageSize"];
-                user_id?: number;
-                branch_id?: number;
-                action?: string;
-                target_type?: string;
-                search?: string;
-                ordering?: "timestamp" | "-timestamp" | "user" | "-user" | "action" | "-action";
-                date_from?: string;
-                date_to?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Page of activity events. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Page"] & {
-                        results?: components["schemas"]["ActivityEvent"][];
-                    };
-                };
-            };
-            400: components["responses"]["ValidationError"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-        };
-    };
-    activityLogExport: {
-        parameters: {
-            query?: {
-                user_id?: number;
-                branch_id?: number;
-                action?: string;
-                target_type?: string;
-                search?: string;
-                ordering?: "timestamp" | "-timestamp" | "user" | "-user" | "action" | "-action";
-                date_from?: string;
-                date_to?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description CSV file. */
-            200: {
-                headers: {
-                    "X-Export-Truncated"?: "true" | "false";
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/csv": string;
-                };
-            };
-            400: components["responses"]["ValidationError"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-        };
-    };
-    salesList: {
-        parameters: {
-            query?: {
-                page?: components["parameters"]["Page"];
-                page_size?: components["parameters"]["PageSize"];
-                branch?: number;
-                status?: components["schemas"]["SaleStatus"];
-                payment_method?: components["schemas"]["PaymentMethodCode"];
-                item_id?: number;
-                staff_id?: number;
-                date_from?: string;
-                date_to?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Page of sales. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Page"] & {
-                        results?: components["schemas"]["Sale"][];
-                    };
-                };
-            };
-            400: components["responses"]["ValidationError"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-        };
-    };
-    salesCreate: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description A new UUID per user action. Resend the same value when retrying. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SaleCreate"];
-            };
-        };
-        responses: {
-            /** @description Sale recorded, status `completed`. A replay with the same key returns this response again. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Sale"];
-                };
-            };
-            400: components["responses"]["ValidationError"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
-        };
-    };
-    salesRead: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The sale. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Sale"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    salesCancel: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description A new UUID per user action. Resend the same value when retrying. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SaleCancel"];
-            };
-        };
-        responses: {
-            /** @description Sale cancelled. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Sale"];
-                };
-            };
-            400: components["responses"]["ValidationError"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-        };
-    };
-    costedSalesList: {
-        parameters: {
-            query?: {
-                page?: components["parameters"]["Page"];
-                page_size?: components["parameters"]["PageSize"];
-                branch?: number;
-                status?: components["schemas"]["SaleStatus"];
-                payment_method?: components["schemas"]["PaymentMethodCode"];
-                item_id?: number;
-                staff_id?: number;
-                date_from?: string;
-                date_to?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Page of sales with cost. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Page"] & {
-                        results?: components["schemas"]["CostedSale"][];
-                    };
-                };
-            };
-            400: components["responses"]["ValidationError"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-        };
-    };
-    costedSalesRead: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The sale with cost. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CostedSale"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    itemImportsCreate: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description A new UUID per user action. Resend the same value when retrying. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["ItemImportRequest"];
-            };
-        };
-        responses: {
-            /** @description The import report. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ItemImportReport"];
-                };
-            };
-            400: components["responses"]["ValidationError"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
         };
     };
 }

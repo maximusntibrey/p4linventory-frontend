@@ -123,7 +123,7 @@ export function ItemForm({ item, pending, error, onSubmit, submitLabel }: Props)
     const body: Record<string, unknown> = {
       name: v.name.trim(),
       category_id: Number(v.category),
-      subtype_id: Number(v.subtype),
+      subtype_id: v.subtype ? Number(v.subtype) : null,
       brand_id: Number(v.brand),
       model_name: v.model_name.trim(),
       mpn: v.mpn.trim(),
@@ -241,19 +241,21 @@ export function ItemForm({ item, pending, error, onSubmit, submitLabel }: Props)
           </option>
         ))}
       </SelectField>
-      <SelectField
-        key={`subtype-${ready}-${categoryId}`}
-        label="Type"
-        error={errors.subtype?.message ?? server?.fieldError('subtype_id')}
-        {...register('subtype', { required: 'Choose a type.' })}
-      >
-        <option value="">Choose…</option>
-        {subtypes.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
-      </SelectField>
+      {subtypes.length > 0 && (
+        <SelectField
+          key={`subtype-${ready}-${categoryId}`}
+          label="Type"
+          error={errors.subtype?.message ?? server?.fieldError('subtype_id')}
+          {...register('subtype', { required: 'Choose a type.' })}
+        >
+          <option value="">Choose…</option>
+          {subtypes.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </SelectField>
+      )}
       <SelectField
         key={`brand-${ready}`}
         label="Brand"
