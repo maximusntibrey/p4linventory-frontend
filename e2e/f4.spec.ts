@@ -11,16 +11,12 @@ const hp = {
   sku: 'SKU-000001',
   name: 'HP 250 G9',
   category_id: 1,
-  subtype_id: 1,
   brand_id: 1,
   brand_name: 'HP',
-  model_name: '250 G9',
-  mpn: '6S6D3EA',
-  condition: 'refurbished',
-  grade: 'A',
   unit_of_measure: 'piece',
   status: 'active',
-  key_specs: { ram_gb: 8 },
+  key_specs: {},
+  dynamic_attributes: { model_name: '250 G9', condition: 'refurbished', ram_gb: 8 },
   image_url: null,
   show_on_website: true,
   selling_price: '1250.00',
@@ -28,6 +24,23 @@ const hp = {
   created_at: t,
   updated_at: t,
 } satisfies S['ItemWithCost'];
+const attr = (
+  id: number,
+  internal_key: string,
+  name: string,
+  data_type: S['AttributeDataType'],
+  options: string[],
+  required: boolean,
+): S['Attribute'] => ({
+  id,
+  internal_key,
+  name,
+  data_type,
+  options,
+  required,
+  is_active: true,
+  display_order: id,
+});
 const page1 = <T>(results: T[]) => ({
   count: results.length,
   page: 1,
@@ -40,27 +53,27 @@ const page1 = <T>(results: T[]) => ({
 /** Items, categories, brands, field definitions and stock for the F4 screens. A created item shows up afterwards. */
 async function stubItems(page: Page) {
   const items: S['ItemWithCost'][] = [hp];
-  await page.route('**/api/v1/item-categories/', (r) =>
+  await page.route('**/api/v1/categories/', (r) =>
     r.fulfill({
-      json: [{ id: 1, name: 'Laptop', subtypes: [{ id: 1, name: 'Business laptop' }] }],
+      json: [
+        {
+          id: 1,
+          internal_key: 'laptop',
+          name: 'Laptop',
+          is_active: true,
+          display_order: 1,
+          attributes: [
+            attr(1, 'model_name', 'Model', 'text', [], false),
+            attr(2, 'mpn', 'Part number (MPN)', 'text', [], false),
+            attr(3, 'condition', 'Condition', 'select', ['new', 'used'], false),
+            attr(4, 'ram_gb', 'RAM (GB)', 'number', [], true),
+          ],
+        },
+      ] satisfies S['Category'][],
     }),
   );
   await page.route('**/api/v1/brands/', (r) =>
     r.fulfill({ json: [{ id: 1, name: 'HP', is_active: true }] }),
-  );
-  await page.route('**/api/v1/item-field-definitions/**', (r) =>
-    r.fulfill({
-      json: [
-        {
-          key: 'ram_gb',
-          label: 'RAM (GB)',
-          type: 'integer',
-          required: true,
-          group: 'Memory',
-          in_key_specs: true,
-        },
-      ] satisfies S['ItemFieldDefinition'][],
-    }),
   );
   await page.route('**/api/v1/costed-items/**', (r) => {
     const id = Number(new URL(r.request().url()).pathname.split('/').filter(Boolean).at(-1));
@@ -79,7 +92,10 @@ async function stubItems(page: Page) {
         status: 'draft',
         average_cost: null,
         selling_price: null,
-        key_specs: b.key_specs ?? {},
+        key_specs: {},
+        dynamic_attributes: b.dynamic_attributes ?? {},
+        category_id: b.category_id ?? 1,
+        brand_id: b.brand_id ?? 1,
       } satisfies S['ItemWithCost'];
       items.push(made);
       return r.fulfill({ status: 201, json: { ...made, warnings: [] } });
@@ -172,11 +188,10 @@ test('add an item with the keyboard, save as Draft, then see the picture message
   await page.getByLabel('Category').selectOption({ label: 'Laptop' });
   await expect(page.getByLabel('RAM (GB)')).toBeVisible();
   await expect(page.getByText('Needed to activate this item.')).toBeVisible();
-  await page.getByLabel('Type').selectOption({ label: 'Business laptop' });
   await page.getByLabel('Brand').selectOption({ label: 'HP' });
   await page.getByLabel('Model').fill('T14 G3');
   await page.getByLabel('Part number (MPN)').fill('21AH');
-  await page.getByLabel('Condition').selectOption({ label: 'Used' });
+  await page.getByLabel('Condition').selectOption({ label: 'used' });
   await page.getByLabel('Selling price (GHS)').fill('-1');
   await page.getByLabel('Selling price (GHS)').press('Enter');
   await expect(page.getByText(/It cannot be negative/)).toBeVisible();
@@ -185,7 +200,7 @@ test('add an item with the keyboard, save as Draft, then see the picture message
   await page.getByLabel('RAM (GB)').press('Enter');
   await expect(page.getByText('Enter a whole number.')).toBeVisible();
   await page.getByLabel('RAM (GB)').fill('16');
-  for (const label of ['Name', 'Category', 'Type', 'Brand', 'Model', 'Condition', 'RAM (GB)']) {
+  for (const label of ['Name', 'Category', 'Brand', 'Model', 'Condition', 'RAM (GB)']) {
     await tall(page.getByLabel(label, { exact: true }));
   }
   expect(await sideways(page)).toBeLessThanOrEqual(0);

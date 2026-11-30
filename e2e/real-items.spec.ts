@@ -1,7 +1,29 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expectNotBlank, open, pickFirst, PNG, signIn, unique, watch } from './real-helpers';
 
 test.describe.configure({ mode: 'serial' });
+
+/**
+ * The item form is driven by the category attributes (contract 0.9.0), so the real attribute list is
+ * whatever the backend seeded. Fills every empty control of the category details with a plausible value:
+ * text, numbers and decimals typed, the first real option of a list, the first box of a group ticked.
+ */
+async function fillCategoryDetails(page: Page) {
+  const details = page.getByRole('group', { name: / details$/ });
+  await expect(details).toBeVisible();
+  const inputs = details.locator('input:not([type=checkbox]):not([type=hidden])');
+  for (let i = 0; i < (await inputs.count()); i++) {
+    const input = inputs.nth(i);
+    if ((await input.inputValue()) !== '') continue;
+    const mode = await input.getAttribute('inputmode');
+    await input.fill(mode === 'numeric' ? '8' : mode === 'decimal' ? '15.6' : `E2E-${unique()}`);
+  }
+  const selects = details.locator('select');
+  for (let i = 0; i < (await selects.count()); i++) {
+    if ((await selects.nth(i).inputValue()) === '') await selects.nth(i).selectOption({ index: 1 });
+  }
+}
 
 test('Super Admin: items list, search, filters; add, view, edit, picture, activate', async ({
   page,
@@ -13,10 +35,9 @@ test('Super Admin: items list, search, filters; add, view, edit, picture, activa
   await expect(page.getByRole('link', { name: /HP 250 G9/ })).toBeVisible();
 
   // search + filters
-  await page.getByLabel('Search by name, SKU, brand, model or part number').fill('Dell');
+  await page.getByLabel('Search by name, SKU or brand').fill('Dell');
   await page.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByRole('link', { name: /Dell Latitude/ })).toBeVisible();
-  await page.getByLabel('Condition').selectOption({ index: 1 });
   await page.getByLabel('Status').selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Search' }).click();
   await expectNotBlank(page);
@@ -26,12 +47,9 @@ test('Super Admin: items list, search, filters; add, view, edit, picture, activa
   await open(page, '/items/new');
   await page.getByLabel('Name', { exact: true }).fill(name);
   await pickFirst(page, 'Category');
-  await pickFirst(page, 'Type');
   await pickFirst(page, 'Brand');
-  await page.getByLabel('Model', { exact: true }).fill('E2E-1');
-  await page.getByLabel('Part number (MPN)').fill(`MPN-${unique()}`);
-  await page.getByLabel('Condition').selectOption('refurbished');
   await page.getByLabel('Selling price (GHS)').fill('1999.00');
+  await fillCategoryDetails(page);
   await page.getByRole('button', { name: 'Save as draft' }).click();
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
 
@@ -47,12 +65,8 @@ test('Super Admin: items list, search, filters; add, view, edit, picture, activa
   // The form is rebuilt from the saved item after an upload: let that settle before typing.
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Description').fill('Edited by the e2e run');
-  // Activation needs these specs (the API says so with a 400 when they are missing).
-  await page.getByLabel('Processor').fill('Intel Core i5');
-  await page.getByLabel('RAM (GB)').fill('8');
-  await page.getByLabel('Storage (GB)').fill('256');
-  await page.getByLabel('Storage type').selectOption({ index: 1 });
-  await expect(page.getByLabel('Processor')).toHaveValue('Intel Core i5');
+  // Activation needs the required attributes (the API says so with a 400 when they are missing).
+  await fillCategoryDetails(page);
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Changes saved.')).toBeVisible();
   await page.getByRole('button', { name: 'Activate item' }).click();

@@ -13,14 +13,8 @@ import { SuccessNotice } from '../../components/focus';
 import { QueryGate } from '../../components/QueryGate';
 import { ImageUpload } from './ImageUpload';
 import { ItemForm } from './ItemForm';
-import {
-  averageCost,
-  conditionLabels,
-  costText,
-  ghs,
-  itemStatusBadge,
-  withoutCost,
-} from './labels';
+import { attributeText, categoriesKey, listCategories } from '../categories/categoryApi';
+import { averageCost, costText, ghs, itemStatusBadge, withoutCost } from './labels';
 import { Button, Card, PageHeader, StatusWord } from '../../components/ui';
 
 type S = components['schemas'];
@@ -116,6 +110,13 @@ function Detail({
     },
   });
   const badge = itemStatusBadge[item.status];
+  const categories = useQuery({ queryKey: categoriesKey, queryFn: listCategories });
+  const category = categories.data?.find((c) => c.id === item.category_id);
+  const stored = item.dynamic_attributes ?? {};
+  // Every attribute of the category that has a value, inactive ones too (stored values are kept).
+  const attributes = [...(category?.attributes ?? [])]
+    .sort((a, b) => a.display_order - b.display_order)
+    .filter((a) => stored[a.internal_key] !== undefined);
 
   return (
     <>
@@ -144,10 +145,33 @@ function Detail({
         <Box component="h2" sx={{ typography: 'h4' }}>
           Summary
         </Box>
-        <Box component="p" sx={{ m: 0 }}>
-          {item.model_name} · {item.mpn} · {conditionLabels[item.condition]}
-          {item.grade ? ` · Grade ${item.grade}` : ''}
-        </Box>
+        {category && (
+          <Box component="p" sx={{ m: 0 }}>
+            {category.name}
+          </Box>
+        )}
+        {attributes.length > 0 && (
+          <Box
+            component="dl"
+            sx={{
+              m: 0,
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)',
+              gap: 0.5,
+            }}
+          >
+            {attributes.map((a) => (
+              <Box key={a.id} sx={{ display: 'contents' }}>
+                <Box component="dt" sx={{ color: 'text.secondary' }}>
+                  {a.name}
+                </Box>
+                <Box component="dd" sx={{ m: 0 }}>
+                  {attributeText(stored[a.internal_key])}
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        )}
         <Box component="p" sx={{ m: 0, fontWeight: 600 }}>
           {item.selling_price ? ghs(item.selling_price) : 'No selling price yet'}
         </Box>
@@ -175,6 +199,7 @@ function Detail({
               item={item}
               pending={edit.isPending}
               error={edit.error}
+              activationError={move.error}
               submitLabel="Save changes"
               onSubmit={(body) => {
                 setNotice(undefined);

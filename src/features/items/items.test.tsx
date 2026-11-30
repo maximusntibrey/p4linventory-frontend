@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { axe } from 'vitest-axe';
 import { costedItems, meByRole } from '../../mocks/data';
+import { mockStore } from '../../mocks/handlers';
 import { server } from '../../mocks/server';
 import { apiError, capture, click, type, where } from '../../test/helpers';
 import { renderApp } from '../../test/renderApp';
@@ -23,18 +24,16 @@ function spy(method: 'post' | 'put' | 'patch', path: string) {
 const h1 = (name: string) => screen.findByRole('heading', { level: 1, name });
 const card = (name: string) => screen.getByRole('link', { name }).closest('tr')!;
 
-/** Fills the always-shown fields of the item form with a valid laptop. */
+/** Fills the item form with a valid laptop: the fixed fields, then the attributes of the category. */
 async function fillBasics(over: { name?: string; model?: string } = {}) {
   await screen.findByRole('option', { name: 'Laptop' });
   type('Name', over.name ?? 'HP ProBook 450');
   type('Category', '1');
-  await screen.findByRole('option', { name: 'Business laptop' });
-  type('Type', '1');
   type('Brand', '1');
+  await screen.findByLabelText('RAM (GB)');
   type('Model', over.model ?? '450 G10');
   type('Part number (MPN)', '85A74EA');
   type('Condition', 'refurbished');
-  await screen.findByLabelText('RAM (GB)');
 }
 
 describe('item list', () => {
@@ -46,7 +45,7 @@ describe('item list', () => {
     const active = card('HP 250 G9');
     expect(within(active).getByText('Active')).toBeTruthy();
     expect(active.querySelector('svg')).not.toBeNull();
-    expect(within(active).getByText(/SKU-000001 · HP · 250 G9/)).toBeTruthy();
+    expect(within(active).getByText('SKU-000001 · HP')).toBeTruthy();
     expect(within(active).getByText('GHS 1250.00')).toBeTruthy();
     expect(within(active).getByText('GHS 900.00')).toBeTruthy();
     const draft = card('Dell 65W charger');
@@ -92,12 +91,12 @@ describe('item list', () => {
     );
     renderApp('/items', { as: 'super_admin' });
     await screen.findByRole('link', { name: 'HP 250 G9' });
-    type('Search by name, SKU, brand, model or part number', 'charger');
+    type('Search by name, SKU or brand', 'charger');
     click('Search');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'HP 250 G9' })).toBeNull());
     expect(screen.getByRole('link', { name: 'Dell 65W charger' })).toBeTruthy();
 
-    type('Search by name, SKU, brand, model or part number', '');
+    type('Search by name, SKU or brand', '');
     type('Status', 'active');
     click('Search');
     await waitFor(() =>
@@ -116,20 +115,47 @@ describe('item list', () => {
     expect(seen.some((s) => s.includes('q=charger'))).toBe(true);
   });
 
-  it('filters by condition and sends it to the API', async () => {
-    const seen: string[] = [];
+  it('adds the first attribute columns of the chosen category (from the contract attributes), and none before one is chosen', async () => {
+    renderApp('/items', { as: 'super_admin' });
+    await screen.findByRole('link', { name: 'HP 250 G9' });
+    expect(screen.queryByRole('columnheader', { name: 'Model' })).toBeNull();
+    await screen.findByRole('option', { name: 'Laptop' });
+    type('Category', '1');
+    click('Search');
+    expect(await screen.findByRole('columnheader', { name: 'Type' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Model' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Part number (MPN)' })).toBeTruthy();
+    expect(within(card('HP 250 G9')).getByText('Business laptop')).toBeTruthy();
+    expect(within(card('HP 250 G9')).getByText('250 G9')).toBeTruthy();
+    // another category brings its own columns, not the laptop ones
+    type('Category', '3');
+    click('Search');
+    expect(await screen.findByRole('columnheader', { name: 'Wattage (W)' })).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Part number (MPN)' })).toBeNull();
+    expect(within(card('Dell 65W charger')).getByText('65')).toBeTruthy();
+    // a missing value is a dash, not blank
+    expect(within(card('Dell 65W charger')).getByText('—')).toBeTruthy();
+  });
+
+  it('does not depend on the legacy field definitions or a condition filter', async () => {
+    const asked: string[] = [];
     server.use(
+      http.get('/api/v1/item-field-definitions/', () => {
+        asked.push('defs');
+      }),
       http.get('/api/v1/costed-items/', ({ request }) => {
-        seen.push(new URL(request.url).search);
+        asked.push(new URL(request.url).search);
       }),
     );
     renderApp('/items', { as: 'super_admin' });
     await screen.findByRole('link', { name: 'HP 250 G9' });
-    type('Condition', 'new');
+    await screen.findByRole('option', { name: 'Laptop' });
+    type('Category', '1');
     click('Search');
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'HP 250 G9' })).toBeNull());
-    expect(screen.getByRole('link', { name: 'Dell 65W charger' })).toBeTruthy();
-    expect(seen.some((s) => s.includes('condition=new'))).toBe(true);
+    await screen.findByRole('columnheader', { name: 'Model' });
+    expect(screen.queryByLabelText('Condition')).toBeNull();
+    expect(asked.filter((a) => a === 'defs')).toHaveLength(0);
+    expect(asked.some((a) => a.includes('condition'))).toBe(false);
   });
 
   it('lists deactivated brands in the filter, marked as such', async () => {
@@ -140,7 +166,7 @@ describe('item list', () => {
   it('shows the empty state', async () => {
     renderApp('/items', { as: 'super_admin' });
     await screen.findByRole('link', { name: 'HP 250 G9' });
-    type('Search by name, SKU, brand, model or part number', 'no-such-thing');
+    type('Search by name, SKU or brand', 'no-such-thing');
     click('Search');
     expect(await screen.findByText('No items match')).toBeTruthy();
   });
@@ -198,21 +224,13 @@ describe('item form: add', () => {
     await h1('Add an item');
     await screen.findByRole('option', { name: 'Dell' });
     click('Save as Draft');
-    for (const m of [
-      'Enter the item name.',
-      'Choose a category.',
-      'Choose a type.',
-      'Choose a brand.',
-      'Enter the model.',
-      'Enter the part number.',
-      'Choose the condition.',
-    ]) {
+    for (const m of ['Enter the item name.', 'Choose a category.', 'Choose a brand.']) {
       expect(await screen.findByText(m)).toBeTruthy();
     }
     expect(post.seen).toHaveLength(0);
   });
 
-  it('shows only the fields of the chosen category, grouped, and marks those needed to activate', async () => {
+  it('shows only the active attributes of the chosen category, with a control per data type, and marks those needed to activate', async () => {
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     expect(screen.queryByLabelText('RAM (GB)')).toBeNull();
@@ -220,19 +238,36 @@ describe('item form: add', () => {
     type('Category', '1');
     const ram = await screen.findByLabelText('RAM (GB)');
     expect(ram.getAttribute('aria-describedby')).toBeTruthy();
-    expect(screen.getAllByText('Needed to activate this item.')).toHaveLength(1);
-    for (const g of ['Memory', 'Storage', 'Display']) {
-      expect(screen.getByText(g, { selector: 'summary' })).toBeTruthy();
-    }
-    expect(screen.getByLabelText('Touchscreen')).toBeTruthy();
+    // Model, Condition and RAM are required on activation, not to save a Draft
+    expect(screen.getAllByText('Needed to activate this item.')).toHaveLength(3);
+    expect(screen.getByRole('group', { name: 'Laptop details' })).toBeTruthy();
+    expect(screen.getByLabelText('Touchscreen').getAttribute('type')).toBe('checkbox');
+    expect(screen.getByLabelText('Storage type').tagName).toBe('SELECT');
+    const condition = within(screen.getByLabelText('Condition')).getAllByRole('option');
+    expect(condition.map((o) => o.textContent)).toEqual(['Not set', 'new', 'refurbished', 'used']);
+    const ports = within(screen.getByRole('group', { name: 'Ports' })).getAllByRole('checkbox');
+    expect(ports.map((c) => (c as HTMLInputElement).labels?.[0]?.textContent)).toEqual([
+      'HDMI',
+      'USB-C',
+      'VGA',
+    ]);
     expect(screen.queryByLabelText('Wattage (W)')).toBeNull();
 
     type('Category', '3');
     expect(await screen.findByLabelText('Wattage (W)')).toBeTruthy();
     expect(screen.queryByLabelText('RAM (GB)')).toBeNull();
-    // the type list follows the category
+    // the choices follow the category
     expect(screen.getByRole('option', { name: 'Charger' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: 'Business laptop' })).toBeNull();
+  });
+
+  it('does not offer an attribute that was deactivated', async () => {
+    mockStore.categories[0].attributes.find((a) => a.internal_key === 'grade')!.is_active = false;
+    renderApp('/items/new', { as: 'super_admin' });
+    await screen.findByRole('option', { name: 'Laptop' });
+    type('Category', '1');
+    await screen.findByLabelText('RAM (GB)');
+    expect(screen.queryByLabelText('Grade')).toBeNull();
   });
 
   it('offers only active brands', async () => {
@@ -253,7 +288,7 @@ describe('item form: add', () => {
     expect(screen.getByLabelText('RAM (GB)').getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('saves as Draft with a key, sends typed specs, and lands on the new item', async () => {
+  it('saves as Draft with a key and sends dynamic_attributes typed by data type, and lands on the new item', async () => {
     const post = spy('post', '/api/v1/items/');
     server.use(post.handler);
     renderApp('/items/new', { as: 'super_admin' });
@@ -263,6 +298,8 @@ describe('item form: add', () => {
     type('Screen size (inches)', '15.6');
     type('Storage type', 'SSD');
     fireEvent.click(screen.getByLabelText('Touchscreen'));
+    fireEvent.click(screen.getByLabelText('HDMI'));
+    fireEvent.click(screen.getByLabelText('VGA'));
     type('Grade', 'B');
     click('Save as Draft');
     expect(await h1('HP ProBook 450')).toBeTruthy();
@@ -271,15 +308,26 @@ describe('item form: add', () => {
     expect(screen.getAllByText('Draft').length).toBeGreaterThan(0);
     expect(post.seen).toHaveLength(1);
     expect(post.seen[0].key).toBeTruthy();
-    expect(post.seen[0].body).toMatchObject({
+    expect(post.seen[0].body).toEqual({
       name: 'HP ProBook 450',
       category_id: 1,
-      subtype_id: 1,
       brand_id: 1,
-      condition: 'refurbished',
-      grade: 'B',
-      key_specs: { ram_gb: 16, screen_in: 15.6, storage_type: 'SSD', touchscreen: true },
+      description: '',
+      dynamic_attributes: {
+        model_name: '450 G10',
+        mpn: '85A74EA',
+        condition: 'refurbished',
+        grade: 'B',
+        ram_gb: 16,
+        screen_in: '15.6',
+        storage_type: 'SSD',
+        touchscreen: true,
+        ports: ['HDMI', 'VGA'],
+      },
     });
+    // the new item page lists the stored attributes under their names
+    expect(await screen.findByText('HDMI, VGA')).toBeTruthy();
+    expect(screen.getByText('Ports', { selector: 'dt' })).toBeTruthy();
   });
 
   it('a near-duplicate does not block: the item is saved and the warning is shown with a link', async () => {
@@ -301,7 +349,7 @@ describe('item form: add', () => {
     server.use(
       http.post('/api/v1/items/', () =>
         apiError(400, 'validation_error', 'Check the highlighted fields.', [
-          { field: 'mpn', message: 'This part number is not valid.' },
+          { field: 'dynamic_attributes.mpn', message: 'This part number is not valid.' },
         ]),
       ),
     );
@@ -313,6 +361,41 @@ describe('item form: add', () => {
     expect(screen.getAllByText('This part number is not valid.').length).toBe(2);
     expect(screen.getByLabelText('Part number (MPN)').getAttribute('aria-invalid')).toBe('true');
     expect(where()).toBe('/items/new');
+  });
+
+  it('changing the category swaps the fields and clears what was typed', async () => {
+    renderApp('/items/new', { as: 'super_admin' });
+    await h1('Add an item');
+    await fillBasics();
+    type('Category', '3');
+    await screen.findByLabelText('Wattage (W)');
+    expect((screen.getByLabelText('Model') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByLabelText('RAM (GB)')).toBeNull();
+  });
+
+  it('checks the length of a text attribute inline', async () => {
+    renderApp('/items/new', { as: 'super_admin' });
+    await h1('Add an item');
+    await fillBasics();
+    type('Model', 'x'.repeat(201));
+    click('Save as Draft');
+    expect(await screen.findByText('Use 200 characters or fewer.')).toBeTruthy();
+  });
+
+  it('a 400 on dynamic_attributes.<key> from the server (a value the category does not allow) shows on that field', async () => {
+    server.use(
+      http.post('/api/v1/items/', () =>
+        apiError(400, 'validation_error', 'Check the highlighted fields.', [
+          { field: 'dynamic_attributes.condition', message: 'Choose one of the options.' },
+        ]),
+      ),
+    );
+    renderApp('/items/new', { as: 'super_admin' });
+    await h1('Add an item');
+    await fillBasics();
+    click('Save as Draft');
+    expect(await screen.findAllByText('Choose one of the options.')).toHaveLength(2);
+    expect(screen.getByLabelText('Condition').getAttribute('aria-invalid')).toBe('true');
   });
 
   it('a user the API does not let manage items cannot open the form', async () => {
@@ -346,7 +429,7 @@ describe('item page: edit, activate, discontinue', () => {
     expect(patch.seen[0].key).toBeTruthy();
     expect(patch.seen[0].body).toMatchObject({
       name: 'HP 250 G9 (refurb)',
-      key_specs: { ram_gb: 8 },
+      dynamic_attributes: { ram_gb: 8, model_name: '250 G9', condition: 'refurbished', grade: 'A' },
     });
     expect(await h1('HP 250 G9 (refurb)')).toBeTruthy();
   });
@@ -360,12 +443,12 @@ describe('item page: edit, activate, discontinue', () => {
     expect(screen.getByRole('button', { name: 'Discontinue item' })).toBeTruthy();
   });
 
-  it('reports why the API refused to activate', async () => {
+  it('reports why the API refused to activate, on the summary and on the form fields', async () => {
     server.use(
       http.post('/api/v1/items/:id/status/', () =>
         apiError(400, 'validation_error', 'This item cannot be activated yet.', [
           { field: 'image', message: 'Add a picture first.' },
-          { field: 'key_specs.wattage', message: 'Wattage is needed.' },
+          { field: 'dynamic_attributes.wattage', message: 'Wattage is needed.' },
         ]),
       ),
     );
@@ -374,8 +457,54 @@ describe('item page: edit, activate, discontinue', () => {
     click('Activate item');
     expect(await screen.findByText('This item cannot be activated yet.')).toBeTruthy();
     expect(screen.getByText('Add a picture first.')).toBeTruthy();
-    expect(screen.getByText('Wattage is needed.')).toBeTruthy();
+    expect(screen.getAllByText('Wattage is needed.')).toHaveLength(2);
+    expect(screen.getByLabelText('Wattage (W)').getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByRole('button', { name: 'Activate item' })).toBeTruthy();
+  });
+
+  it('a Draft without its required attributes cannot be activated: the errors name each missing attribute field', async () => {
+    renderApp('/items/new', { as: 'super_admin' });
+    await h1('Add an item');
+    await screen.findByRole('option', { name: 'Laptop' });
+    type('Name', 'Bare laptop');
+    type('Category', '1');
+    type('Brand', '1');
+    await screen.findByLabelText('RAM (GB)');
+    click('Save as Draft');
+    await h1('Bare laptop');
+    click('Activate item');
+    expect(
+      await screen.findByText('Model is needed to activate this item.', { selector: 'li' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText('RAM (GB) is needed to activate this item.', { selector: 'li' }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByLabelText('RAM (GB)').getAttribute('aria-invalid')).toBe('true'),
+    );
+    expect(screen.getByLabelText('Model').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getAllByText('Draft').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the stored value of an attribute that was deactivated since (the save replaces the object)', async () => {
+    mockStore.categories[0].attributes.find((a) => a.internal_key === 'grade')!.is_active = false;
+    const patch = spy('patch', '/api/v1/items/:id/');
+    server.use(patch.handler);
+    renderApp('/items/1', { as: 'super_admin' });
+    await h1('HP 250 G9');
+    await screen.findByLabelText('RAM (GB)');
+    expect(screen.queryByLabelText('Grade')).toBeNull();
+    click('Save changes');
+    await waitFor(() => expect(patch.seen).toHaveLength(1));
+    expect(patch.seen[0].body).toMatchObject({ dynamic_attributes: { grade: 'A', ram_gb: 8 } });
+  });
+
+  it('shows the item attributes under their names, from the category', async () => {
+    renderApp('/items/1', { as: 'branch_admin' });
+    await h1('HP 250 G9');
+    expect(await screen.findByText('Part number (MPN)')).toBeTruthy();
+    expect(screen.getByText('6S6D3EA')).toBeTruthy();
+    expect(screen.getByText('Laptop')).toBeTruthy();
   });
 
   it('discontinuing asks first, and Cancel changes nothing', async () => {
