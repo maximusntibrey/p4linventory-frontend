@@ -7,16 +7,14 @@ import { api, ApiError, rowsOf } from '../../api';
 import type { components } from '../../api';
 import { useCurrentMe } from '../../auth/guards';
 import { describeError } from '../../components/ErrorSummary';
-import { Forbidden } from '../../pages/Forbidden';
 import {
-  averageCost,
-  conditionCodes,
-  conditionLabels,
-  costText,
-  ghs,
-  itemStatusBadge,
-  itemStatuses,
-} from './labels';
+  activeAttributes,
+  attributeText,
+  categoriesKey,
+  listCategories,
+} from '../categories/categoryApi';
+import { Forbidden } from '../../pages/Forbidden';
+import { averageCost, costText, ghs, itemStatusBadge, itemStatuses } from './labels';
 import {
   DataTable,
   EmptyState,
@@ -30,16 +28,14 @@ import {
 import type { Column } from '../../components/ui';
 
 type S = components['schemas'];
-type Condition = S['Item']['condition'];
 type Item = S['Item'] | S['ItemWithCost'];
 type Filters = {
   q: string;
   status: S['ItemStatus'] | '';
   category: string;
   brand: string;
-  condition: Condition | '';
 };
-const none: Filters = { q: '', status: '', category: '', brand: '', condition: '' };
+const none: Filters = { q: '', status: '', category: '', brand: '' };
 
 export function ItemsPage() {
   const me = useCurrentMe();
@@ -50,10 +46,11 @@ export function ItemsPage() {
   const [filters, setFilters] = useState(none);
   const [draft, setDraft] = useState(none);
   const [page, setPage] = useState(1);
-  const categories = useQuery({
-    queryKey: ['items', 'categories'],
-    queryFn: () => api('get', '/api/v1/item-categories/'),
-  });
+  const categories = useQuery({ queryKey: categoriesKey, queryFn: listCategories });
+  // The category filter that was applied (not the draft) decides which attribute columns show.
+  const shownAttributes = activeAttributes(
+    categories.data?.find((c) => String(c.id) === filters.category),
+  ).slice(0, 3);
   const brands = useQuery({
     queryKey: ['items', 'brands'],
     queryFn: () => api('get', '/api/v1/brands/'),
@@ -66,7 +63,6 @@ export function ItemsPage() {
         page,
         q: filters.q || undefined,
         status: filters.status || undefined,
-        condition: filters.condition || undefined,
         category_id: filters.category ? Number(filters.category) : undefined,
         brand_id: filters.brand ? Number(filters.brand) : undefined,
       };
@@ -99,18 +95,22 @@ export function ItemsPage() {
             {item.name}
           </Box>
           <Box component="span" sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
-            {item.sku} · {item.brand_name ?? 'No brand'}{item.model_name ? ` · ${item.model_name}` : ''}
+            {item.sku} · {item.brand_name ?? 'No brand'}
           </Box>
         </Box>
       ),
     },
-    { id: 'condition', header: 'Condition', cell: (item) => conditionLabels[item.condition] },
     {
       id: 'price',
       header: 'Selling price',
       align: 'right',
       cell: (item) => (item.selling_price ? ghs(item.selling_price) : 'No selling price yet'),
     },
+    ...shownAttributes.map((a): Column<Item> => ({
+      id: `attr-${a.internal_key}`,
+      header: a.name,
+      cell: (item) => attributeText(item.dynamic_attributes?.[a.internal_key]),
+    })),
     ...(withCost && (data ? rowsOf(data) : []).some((i) => averageCost(i) !== undefined)
       ? [
           {
@@ -159,7 +159,7 @@ export function ItemsPage() {
         }}
         search={
           <TextField
-            label="Search by name, SKU, brand, model or part number"
+            label="Search by name, SKU or brand"
             value={draft.q}
             onChange={(e) => setDraft({ ...draft, q: e.target.value })}
           />
@@ -171,11 +171,14 @@ export function ItemsPage() {
           onChange={(e) => setDraft({ ...draft, category: e.target.value })}
         >
           <option value="">All</option>
-          {(categories.data ?? []).map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
+          {(categories.data ?? [])
+            // Deactivated categories stay filterable only while they are the chosen one.
+            .filter((c) => c.is_active || String(c.id) === draft.category)
+            .map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
         </SelectField>
         <SelectField
           label="Brand"
@@ -187,20 +190,6 @@ export function ItemsPage() {
             <option key={b.id} value={b.id}>
               {b.name}
               {b.is_active ? '' : ' (deactivated)'}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          label="Condition"
-          value={draft.condition}
-          onChange={(e) =>
-            setDraft({ ...draft, condition: e.target.value as Filters['condition'] })
-          }
-        >
-          <option value="">All</option>
-          {conditionCodes.map((c) => (
-            <option key={c} value={c}>
-              {conditionLabels[c]}
             </option>
           ))}
         </SelectField>

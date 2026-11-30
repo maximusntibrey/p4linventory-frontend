@@ -11,13 +11,6 @@ export const itemStatusBadge = {
 
 export const itemStatuses = Object.keys(itemStatusBadge) as S['ItemStatus'][];
 
-export const conditionLabels: Record<S['Item']['condition'], string> = {
-  new: 'New',
-  refurbished: 'Refurbished',
-  used: 'Used',
-};
-export const conditionCodes = Object.keys(conditionLabels) as S['Item']['condition'][];
-
 /** Money arrives as a decimal string with two places; this only adds the currency word. */
 export const ghs = (m: string) => `GHS ${m}`;
 
