@@ -77,13 +77,13 @@ describe('menu comes from the me response', () => {
   it.each([
     [
       'super_admin',
-      ['Home', 'Items', 'Warehouse', 'Branches', 'Users'],
+      ['Home', 'Items', 'Categories', 'Warehouse', 'Branches', 'Users'],
       ['Shortfalls', 'Sell', 'Find', 'Receive', 'Sales'],
       true,
     ],
     [
       'warehouse_admin',
-      ['Home', 'Items', 'Receive stock', 'Dispatch', 'Find'],
+      ['Home', 'Items', 'Categories', 'Receive stock', 'Dispatch', 'Find'],
       ['Shortfalls'],
       true,
     ],

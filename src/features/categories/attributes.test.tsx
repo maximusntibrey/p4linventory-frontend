@@ -1,0 +1,315 @@
+import { describe, expect, it } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { axe } from 'vitest-axe';
+import { server } from '../../mocks/server';
+import { apiError, capture, click, type } from '../../test/helpers';
+import { renderApp } from '../../test/renderApp';
+
+const PATH = '/categories/3/attributes';
+const h1 = () => screen.findByRole('heading', { level: 1, name: 'Attributes of Accessory' });
+const names = () =>
+  within(screen.getByRole('table'))
+    .getAllByRole('row')
+    .slice(1)
+    .map((r) => within(r).getAllByRole('cell')[0].querySelector('strong')?.textContent);
+const rowOf = (name: string) => screen.getByText(name, { selector: 'strong' }).closest('tr')!;
+const announced = () => document.querySelector('[aria-live="polite"]')?.textContent;
+const forbiddenPage = () => screen.findByRole('heading', { level: 1, name: '403: Not allowed' });
+const attr = (over: object) => ({
+  id: 99,
+  internal_key: 'colour',
+  name: 'Colour',
+  data_type: 'select',
+  options: ['Black'],
+  required: false,
+  is_active: true,
+  display_order: 6,
+  ...over,
+});
+
+describe('Attribute manager', () => {
+  it('lists the category attributes with data type, options, required and status; axe clean', async () => {
+    const { container } = renderApp(PATH, { as: 'super_admin' });
+    await h1();
+    await screen.findByText('Wattage (W)');
+    expect(names()).toEqual(['Model', 'Wattage (W)', 'Type', 'Part number (MPN)', 'Condition']);
+    const type_ = rowOf('Type');
+    expect(within(type_).getByText('Choose one')).toBeTruthy();
+    expect(within(type_).getByText('Charger, Mouse')).toBeTruthy();
+    expect(within(type_).getByText('Active')).toBeTruthy();
+    expect(within(rowOf('Wattage (W)')).getByText('Whole number')).toBeTruthy();
+    expect(within(rowOf('Wattage (W)')).getByText('Yes')).toBeTruthy();
+    expect(within(type_).getByText('Edit')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to categories' })).toBeTruthy();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('Warehouse Admin can open it; Branch Admin and Front Staff get the 403 page and no controls', async () => {
+    const wa = renderApp(PATH, { as: 'warehouse_admin' });
+    await h1();
+    expect(screen.getByRole('button', { name: 'Add an attribute' })).toBeTruthy();
+    wa.unmount();
+    renderApp(PATH, { as: 'branch_admin' });
+    expect(await forbiddenPage()).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add an attribute' })).toBeNull();
+  });
+
+  it('a 403 from the server on the list shows the 403 page', async () => {
+    server.use(
+      http.get('/api/v1/categories/:id/attributes/', () =>
+        apiError(403, 'permission_denied', 'No.'),
+      ),
+    );
+    renderApp(PATH, { as: 'super_admin' });
+    expect(await forbiddenPage()).toBeTruthy();
+  });
+
+  it('an unknown category is a retryable error, not a blank page', async () => {
+    renderApp('/categories/99/attributes', { as: 'super_admin' });
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('checks the key, name and options inline before sending anything', async () => {
+    const sent = capture('post', '/api/v1/categories/:id/attributes/', () =>
+      HttpResponse.json(attr({}), { status: 201 }),
+    );
+    server.use(sent.handler);
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    click('Add an attribute');
+    click('Save attribute');
+    expect(await screen.findByText('Enter an internal key.')).toBeTruthy();
+    expect(screen.getByText('Enter an attribute name.')).toBeTruthy();
+    type('Internal key', 'Bad-Key');
+    type('Attribute name', 'Colour');
+    type('Data type', 'select');
+    click('Save attribute');
+    expect(
+      await screen.findByText(/lower-case letters, digits and underscores/, {
+        selector: '.MuiFormHelperText-root',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText('Add at least one option.')).toBeTruthy();
+    type('Internal key', 'colour');
+    type('Options', 'Black\nBlack');
+    click('Save attribute');
+    expect(await screen.findByText('Each option must be different.')).toBeTruthy();
+    expect(sent.seen).toHaveLength(0);
+  });
+
+  it('adds a select attribute with options and required, sends an Idempotency-Key, and it stays in the list', async () => {
+    const view = renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    const sent = capture('post', '/api/v1/categories/:id/attributes/', () =>
+      HttpResponse.json(attr({}), { status: 201 }),
+    );
+    server.use(sent.handler);
+    click('Add an attribute');
+    type('Internal key', 'colour');
+    type('Attribute name', 'Colour');
+    type('Data type', 'select');
+    type('Options', 'Black\n  Silver \n\n');
+    fireEvent.click(screen.getByLabelText('Needed to activate an item'));
+    click('Save attribute');
+    await screen.findByText('Attribute saved.');
+    expect(sent.seen[0].body).toEqual({
+      internal_key: 'colour',
+      name: 'Colour',
+      data_type: 'select',
+      options: ['Black', 'Silver'],
+      required: true,
+    });
+    expect(sent.seen[0].key).toBeTruthy();
+    view.unmount();
+  });
+
+  it('mock writes persist: a new attribute is listed on the next visit, with its options', async () => {
+    const view = renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    click('Add an attribute');
+    type('Internal key', 'ports');
+    type('Attribute name', 'Ports');
+    type('Data type', 'multiselect');
+    type('Options', 'HDMI\nUSB-C');
+    click('Save attribute');
+    await screen.findByText('Attribute saved.');
+    await waitFor(() => expect(names().at(-1)).toBe('Ports'));
+    expect(within(rowOf('Ports')).getByText('Choose several')).toBeTruthy();
+    view.unmount();
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Ports');
+    expect(screen.getByText('HDMI, USB-C')).toBeTruthy();
+  });
+
+  it('hides options for a data type that has none', async () => {
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    click('Add an attribute');
+    expect(screen.queryByLabelText('Options')).toBeNull();
+    type('Data type', 'multiselect');
+    expect(screen.getByLabelText('Options')).toBeTruthy();
+    type('Data type', 'boolean');
+    expect(screen.queryByLabelText('Options')).toBeNull();
+  });
+
+  it('a duplicate key in the category is a 409 on the key field', async () => {
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    click('Add an attribute');
+    type('Internal key', 'wattage');
+    type('Attribute name', 'Power');
+    click('Save attribute');
+    await waitFor(() =>
+      expect(screen.getByLabelText('Internal key').getAttribute('aria-invalid')).toBe('true'),
+    );
+    expect(
+      screen.getAllByText('This key is already used in this category.').length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('edits name, options and required only: key and data type are shown as fixed and never sent', async () => {
+    const sent = capture('patch', '/api/v1/categories/:id/attributes/:attributeId/', () =>
+      HttpResponse.json(attr({ id: 1 })),
+    );
+    server.use(sent.handler);
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    click('Edit Type');
+    expect(screen.queryByLabelText('Internal key')).toBeNull();
+    expect(screen.queryByLabelText('Data type')).toBeNull();
+    expect(screen.getByText('(both fixed)', { exact: false })).toBeTruthy();
+    type('Attribute name', 'Kind');
+    type('Options', 'Charger\nMouse\nCable');
+    fireEvent.click(screen.getByLabelText('Needed to activate an item'));
+    click('Save attribute');
+    await screen.findByText('Attribute saved.');
+    expect(sent.seen[0].body).toEqual({
+      name: 'Kind',
+      options: ['Charger', 'Mouse', 'Cable'],
+      required: true,
+    });
+    expect(sent.seen[0].key).toBeTruthy();
+  });
+
+  it('a 403 on a write shows the error and keeps the form', async () => {
+    server.use(
+      http.patch('/api/v1/categories/:id/attributes/:attributeId/', () =>
+        apiError(403, 'permission_denied', 'You may not change attributes.'),
+      ),
+    );
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    click('Edit Model');
+    type('Attribute name', 'Model name');
+    click('Save attribute');
+    expect(await screen.findByText('You may not change attributes.')).toBeTruthy();
+    expect(screen.getByLabelText('Attribute name')).toBeTruthy();
+  });
+
+  it('Up and Down send the full attribute id list and are announced', async () => {
+    const seen: unknown[] = [];
+    server.use(
+      http.post('/api/v1/categories/:id/attributes/reorder/', async ({ request }) => {
+        seen.push(await request.clone().json());
+      }),
+    );
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    expect(
+      (screen.getByRole('button', { name: 'Move Model up' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Move Condition down' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    const i = ids();
+    click('Move Condition up');
+    await waitFor(() =>
+      expect(names()).toEqual(['Model', 'Wattage (W)', 'Type', 'Condition', 'Part number (MPN)']),
+    );
+    expect(seen).toEqual([{ ids: [i.model, i.wattage, i.type, i.condition, i.mpn] }]);
+    await waitFor(() => expect(announced()).toBe('Condition moved up to position 4 of 5.'));
+    click('Move Model down');
+    await waitFor(() => expect(names()[0]).toBe('Wattage (W)'));
+    expect(seen[1]).toEqual({ ids: [i.wattage, i.model, i.type, i.condition, i.mpn] });
+    await waitFor(() => expect(announced()).toBe('Model moved down to position 2 of 5.'));
+    // the row moved in the DOM; focus is put back on the same button for the next press
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-move')).toBe(`${i.model}-down`),
+    );
+  });
+
+  it('a failed reorder is shown with its own error', async () => {
+    server.use(
+      http.post('/api/v1/categories/:id/attributes/reorder/', () =>
+        apiError(409, 'conflict', 'The order changed. Reload and try again.'),
+      ),
+    );
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    click('Move Wattage (W) up');
+    expect((await screen.findByRole('alert')).textContent).toContain('The order changed.');
+  });
+
+  it('deactivates after a confirm (kept values noted), then Activate brings it back', async () => {
+    const seen: unknown[] = [];
+    server.use(
+      http.patch('/api/v1/categories/:id/attributes/:attributeId/', async ({ request }) => {
+        seen.push(await request.clone().json());
+      }),
+    );
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    click('Deactivate Part number (MPN)');
+    expect(screen.getByText(/Values already stored are kept/)).toBeTruthy();
+    click('Cancel');
+    expect(within(rowOf('Part number (MPN)')).getByText('Active')).toBeTruthy();
+    click('Deactivate Part number (MPN)');
+    click('Yes, deactivate');
+    await screen.findByText('Part number (MPN) is now deactivated.');
+    expect(await within(rowOf('Part number (MPN)')).findByText('Deactivated')).toBeTruthy();
+    // the button is disabled until the save and the refresh have both finished
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: 'Activate Part number (MPN)' }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
+    click('Activate Part number (MPN)');
+    await screen.findByText('Part number (MPN) is now active.');
+    expect(seen).toEqual([{ is_active: false }, { is_active: true }]);
+  });
+
+  it('keyboard only: Enter in a field is a submit of the form, Cancel closes it', async () => {
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    const add = screen.getByRole('button', { name: 'Add an attribute' });
+    add.focus();
+    fireEvent.click(add);
+    const field = screen.getByLabelText('Attribute name');
+    const submit = field.closest('form')!.querySelector('button[type="submit"]');
+    expect(submit?.textContent).toBe('Save attribute');
+    click('Cancel');
+    expect(screen.queryByLabelText('Attribute name')).toBeNull();
+  });
+
+  it('axe: no violations with the add form open (select type), an error showing, and at the confirm', async () => {
+    const { container } = renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Wattage (W)');
+    click('Add an attribute');
+    type('Data type', 'select');
+    expect(await axe(container)).toHaveNoViolations();
+    click('Save attribute');
+    await screen.findByText('Enter an internal key.');
+    expect(await axe(container)).toHaveNoViolations();
+    click('Cancel');
+    click('Deactivate Model');
+    await screen.findByRole('button', { name: 'Yes, deactivate' });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/** The mock's attribute ids for the Accessory category (they follow the seed order in mocks/data.ts). */
+function ids() {
+  return { model: 14, wattage: 15, type: 16, mpn: 17, condition: 18 };
+}

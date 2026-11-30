@@ -369,104 +369,99 @@ export const activityEvents: S['ActivityEvent'][] = [
   ev(6, '14:05', users[0], null, 'user_created', 'user', 'USR-0004'),
 ];
 
-export const categories: S['ItemCategory'][] = [
-  { id: 1, name: 'Laptop', internal_key: 'laptop', is_active: true, display_order: 0, subtypes: [{ id: 1, name: 'Business laptop' }] },
-  { id: 2, name: 'Laptop Part', internal_key: 'laptop-part', is_active: true, display_order: 1, subtypes: [{ id: 2, name: 'Battery' }] },
-  { id: 3, name: 'Accessory', internal_key: 'accessory', is_active: true, display_order: 2, subtypes: [{ id: 3, name: 'Charger' }] },
+let attrId = 0;
+const attr = (
+  internal_key: string,
+  name: string,
+  data_type: S['AttributeDataType'],
+  extra: { options?: string[]; required?: boolean } = {},
+): S['Attribute'] => ({
+  id: ++attrId,
+  internal_key,
+  name,
+  data_type,
+  options: extra.options ?? [],
+  required: extra.required ?? false,
+  is_active: true,
+  display_order: attrId,
+});
+const conditionAttr = () =>
+  attr('condition', 'Condition', 'select', {
+    options: ['new', 'refurbished', 'used'],
+    required: true,
+  });
+/** Generic categories with their attributes (contract 0.9.0). The old fixed fields are now attributes. */
+export const categories: S['Category'][] = [
+  {
+    id: 1,
+    internal_key: 'laptop',
+    name: 'Laptop',
+    is_active: true,
+    display_order: 1,
+    attributes: [
+      attr('subtype', 'Type', 'select', { options: ['Business laptop', 'Gaming laptop'] }),
+      attr('model_name', 'Model', 'text', { required: true }),
+      attr('mpn', 'Part number (MPN)', 'text'),
+      conditionAttr(),
+      attr('grade', 'Grade', 'select', { options: ['A', 'B', 'C'] }),
+      attr('ram_gb', 'RAM (GB)', 'number', { required: true }),
+      attr('storage_type', 'Storage type', 'select', { options: ['SSD', 'HDD'] }),
+      attr('screen_in', 'Screen size (inches)', 'decimal'),
+      attr('touchscreen', 'Touchscreen', 'boolean'),
+      attr('ports', 'Ports', 'multiselect', { options: ['HDMI', 'USB-C', 'VGA'] }),
+    ],
+  },
+  {
+    id: 2,
+    internal_key: 'laptop-part',
+    name: 'Laptop Part',
+    is_active: true,
+    display_order: 2,
+    attributes: [
+      attr('subtype', 'Type', 'select', { options: ['Battery', 'Screen'] }),
+      attr('model_name', 'Model', 'text', { required: true }),
+      conditionAttr(),
+    ],
+  },
+  {
+    id: 3,
+    internal_key: 'accessory',
+    name: 'Accessory',
+    is_active: true,
+    display_order: 3,
+    attributes: [
+      attr('model_name', 'Model', 'text', { required: true }),
+      attr('wattage', 'Wattage (W)', 'number', { required: true }),
+      attr('subtype', 'Type', 'select', { options: ['Charger', 'Mouse'] }),
+      attr('mpn', 'Part number (MPN)', 'text'),
+      conditionAttr(),
+    ],
+  },
 ];
 export const brands: S['Brand'][] = [
   { id: 1, name: 'HP', is_active: true },
   { id: 2, name: 'Dell', is_active: true },
   { id: 3, name: 'Acer', is_active: false },
 ];
-const common: S['ItemFieldDefinition'][] = [
-  { key: 'name', label: 'Name', type: 'text', required: true, group: null, in_key_specs: false },
-  {
-    key: 'grade',
-    label: 'Grade',
-    type: 'choice',
-    required: false,
-    choices: ['A', 'B', 'C'],
-    group: null,
-    in_key_specs: false,
-  },
-  {
-    key: 'description',
-    label: 'Description',
-    type: 'text',
-    required: false,
-    group: null,
-    in_key_specs: false,
-  },
-];
-export const fieldDefinitions: S['ItemFieldDefinition'][] = [
-  ...common,
-  {
-    key: 'ram_gb',
-    label: 'RAM (GB)',
-    type: 'integer',
-    required: true,
-    group: 'Memory',
-    in_key_specs: true,
-  },
-  {
-    key: 'storage_type',
-    label: 'Storage type',
-    type: 'choice',
-    required: false,
-    choices: ['SSD', 'HDD'],
-    group: 'Storage',
-    in_key_specs: true,
-  },
-  {
-    key: 'screen_in',
-    label: 'Screen size (inches)',
-    type: 'decimal',
-    required: false,
-    group: 'Display',
-    in_key_specs: true,
-  },
-  {
-    key: 'touchscreen',
-    label: 'Touchscreen',
-    type: 'boolean',
-    required: false,
-    group: 'Display',
-    in_key_specs: true,
-  },
-];
-/** Category-driven: the Accessory category has its own, shorter list. */
-export const fieldDefinitionsFor = (categoryId: number): S['ItemFieldDefinition'][] =>
-  categoryId === 3
-    ? [
-        ...common,
-        {
-          key: 'wattage',
-          label: 'Wattage (W)',
-          type: 'integer',
-          required: true,
-          group: null,
-          in_key_specs: true,
-        },
-      ]
-    : fieldDefinitions;
-
 export const items: S['Item'][] = [
   {
     id: 1,
     sku: 'SKU-000001',
     name: 'HP 250 G9',
     category_id: 1,
-    subtype_id: 1,
     brand_id: 1,
     brand_name: 'HP',
-    model_name: '250 G9',
-    mpn: '6S6D3EA',
-    condition: 'refurbished',
-    grade: 'A',
     unit_of_measure: 'piece',
     status: 'active',
-    key_specs: { ram_gb: 8 },
+    key_specs: {},
+    dynamic_attributes: {
+      subtype: 'Business laptop',
+      model_name: '250 G9',
+      mpn: '6S6D3EA',
+      condition: 'refurbished',
+      grade: 'A',
+      ram_gb: 8,
+    },
     image_url: null,
     show_on_website: true,
     selling_price: '1250.00',
@@ -478,17 +473,17 @@ export const items: S['Item'][] = [
     sku: 'SKU-000002',
     name: 'Dell 65W charger',
     category_id: 3,
-    // An item with no subtype (CSV import): null, as the real API sends it.
-    subtype_id: null,
     brand_id: 2,
     brand_name: 'Dell',
-    model_name: 'LA65NM',
-    mpn: 'LA65NM190',
-    condition: 'new',
-    grade: null,
     unit_of_measure: 'piece',
     status: 'draft',
     key_specs: {},
+    dynamic_attributes: {
+      model_name: 'LA65NM',
+      mpn: 'LA65NM190',
+      condition: 'new',
+      wattage: 65,
+    },
     image_url: null,
     show_on_website: false,
     selling_price: null,

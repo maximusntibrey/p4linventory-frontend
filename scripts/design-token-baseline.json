@@ -84,11 +84,6 @@
     "inlineStyles": 0,
     "adHocType": 5
   },
-  "src/features/items/ItemForm.tsx": {
-    "colors": 0,
-    "inlineStyles": 0,
-    "adHocType": 4
-  },
   "src/features/items/ItemNew.tsx": {
     "colors": 0,
     "inlineStyles": 0,
@@ -113,11 +108,6 @@
     "colors": 0,
     "inlineStyles": 0,
     "adHocType": 5
-  },
-  "src/features/sales/SellPage.tsx": {
-    "colors": 0,
-    "inlineStyles": 0,
-    "adHocType": 16
   },
   "src/features/shortfalls/ShortfallsPage.tsx": {
     "colors": 0,

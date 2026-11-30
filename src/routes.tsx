@@ -33,8 +33,15 @@ const FindPage = lazy(() =>
 const GoodsReceipts = lazy(() =>
   import('./features/goodsReceipts/GoodsReceipts').then((m) => ({ default: m.GoodsReceipts })),
 );
+const AttributeManagerPage = lazy(() =>
+  import('./features/categories/AttributeManagerPage').then((m) => ({
+    default: m.AttributeManagerPage,
+  })),
+);
 const CategoryManagerPage = lazy(() =>
-  import('./features/categories/CategoryManagerPage').then((m) => ({ default: m.CategoryManagerPage })),
+  import('./features/categories/CategoryManagerPage').then((m) => ({
+    default: m.CategoryManagerPage,
+  })),
 );
 const ItemDetail = lazy(() =>
   import('./features/items/ItemDetail').then((m) => ({ default: m.ItemDetail })),
@@ -259,6 +266,14 @@ export function AppRoutes() {
               element={
                 <RequirePermission permission="items.manage">
                   <CategoryManagerPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="categories/:id/attributes"
+              element={
+                <RequirePermission permission="items.manage">
+                  <AttributeManagerPage />
                 </RequirePermission>
               }
             />

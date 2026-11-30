@@ -129,6 +129,8 @@ export const mockStore = {
   sales: structuredClone(d.sales),
   activity: structuredClone(d.activityEvents),
   branches: structuredClone(d.branches),
+  /** Categories with their attributes (contract 0.9.0). */
+  categories: structuredClone(d.categories),
   /** Resolutions per dispatch line id (the shortfall id). */
   resolutions: {} as Record<number, S['Shortfall']['resolutions']>,
   resolutionCount: 0,
@@ -144,6 +146,7 @@ export const resetMockStore = () => {
   mockStore.activity = structuredClone(d.activityEvents);
   // In place: the by-id handler keeps this array reference.
   mockStore.branches.splice(0, mockStore.branches.length, ...structuredClone(d.branches));
+  mockStore.categories.splice(0, mockStore.categories.length, ...structuredClone(d.categories));
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
   mockStore.imports = 0;
@@ -155,40 +158,95 @@ const matchItems = (rows: S['ItemWithCost'][], request: Request) => {
   const q = (p.get('q') ?? '').toLowerCase();
   return rows.filter(
     (r) =>
-      (!q ||
-        [r.name, r.sku, r.brand_name, r.model_name, r.mpn].some((v) =>
-          (v ?? '').toLowerCase().includes(q),
-        )) &&
+      (!q || [r.name, r.sku, r.brand_name].some((v) => (v ?? '').toLowerCase().includes(q))) &&
       (!p.get('status') || r.status === p.get('status')) &&
-      (!p.get('condition') || r.condition === p.get('condition')) &&
       (!p.get('category_id') || r.category_id === Number(p.get('category_id'))) &&
       (!p.get('brand_id') || r.brand_id === Number(p.get('brand_id'))),
   );
 };
-const conditions = ['new', 'refurbished', 'used'] as const;
-const grades = ['A', 'B', 'C'] as const;
 const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback);
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const categoryOf = (id: number) => mockStore.categories.find((c) => c.id === id);
+
+/**
+ * Checks `dynamic_attributes` like the contract says: only active attributes of the category, one value
+ * type per data type, empty values dropped. Returns the cleaned object or the 400 errors.
+ */
+const cleanAttributes = (
+  categoryId: number,
+  sent: unknown,
+): { values: Record<string, unknown> } | { errors: S['Error']['errors'] } => {
+  const attrs = categoryOf(categoryId)?.attributes ?? [];
+  const values: Record<string, unknown> = {};
+  const errors: S['Error']['errors'] = [];
+  for (const [key, v] of Object.entries(isObject(sent) ? sent : {})) {
+    const field = `dynamic_attributes.${key}`;
+    const a = attrs.find((x) => x.internal_key === key && x.is_active);
+    if (!a) {
+      errors.push({ field, message: 'This attribute is not used by the category.' });
+      continue;
+    }
+    if (v === '' || v === null || (Array.isArray(v) && v.length === 0)) continue;
+    const bad = (message: string) => errors.push({ field, message });
+    switch (a.data_type) {
+      case 'text':
+        if (typeof v !== 'string' || v.length > 200) bad('Enter text of at most 200 characters.');
+        else values[key] = v;
+        break;
+      case 'number':
+        if (typeof v !== 'number' || !Number.isInteger(v)) bad('Enter a whole number.');
+        else values[key] = v;
+        break;
+      case 'decimal':
+        if (typeof v !== 'string' || !/^-?\d+(\.\d+)?$/.test(v)) bad('Enter a decimal number.');
+        else values[key] = v;
+        break;
+      case 'boolean':
+        if (typeof v !== 'boolean') bad('Send true or false.');
+        else values[key] = v;
+        break;
+      case 'select':
+        if (typeof v !== 'string' || !a.options.includes(v)) bad('Choose one of the options.');
+        else values[key] = v;
+        break;
+      case 'multiselect':
+        if (
+          !Array.isArray(v) ||
+          new Set(v).size !== v.length ||
+          !v.every((x) => typeof x === 'string' && a.options.includes(x))
+        )
+          bad('Choose distinct options from the list.');
+        else values[key] = v;
+        break;
+    }
+  }
+  return errors.length ? { errors } : { values };
+};
+/** What a draft may omit but an active item needs: required attributes of the category with no value. */
+const missingRequired = (row: S['Item']): S['Error']['errors'] =>
+  (categoryOf(row.category_id)?.attributes ?? [])
+    .filter(
+      (a) => a.required && a.is_active && row.dynamic_attributes[a.internal_key] === undefined,
+    )
+    .map((a) => ({
+      field: `dynamic_attributes.${a.internal_key}`,
+      message: `${a.name} is needed to activate this item.`,
+    }));
 /** The only item fields a create or update may change; anything else in the body is dropped. */
 const applyItem = (b: Record<string, unknown>, row: S['ItemWithCost']): S['ItemWithCost'] => {
   const brand_id = num(b.brand_id, row.brand_id);
+  const category_id = num(b.category_id, row.category_id);
   return {
     ...row,
     name: text(b.name, row.name),
-    category_id: num(b.category_id, row.category_id),
-    subtype_id: typeof b.subtype_id === 'number' ? b.subtype_id : row.subtype_id,
+    category_id,
     brand_id,
     brand_name: d.brands.find((x) => x.id === brand_id)?.name ?? row.brand_name,
-    model_name: text(b.model_name, row.model_name),
-    mpn: text(b.mpn, row.mpn),
     description: text(b.description, row.description ?? ''),
     search_keywords: text(b.search_keywords, row.search_keywords ?? ''),
     show_on_website: flag(b.show_on_website, row.show_on_website),
-    condition: conditions.find((c) => c === b.condition) ?? row.condition,
-    grade: b.grade === null ? null : (grades.find((g) => g === b.grade) ?? row.grade),
-    key_specs:
-      typeof b.key_specs === 'object' && b.key_specs !== null && !Array.isArray(b.key_specs)
-        ? (b.key_specs as Record<string, unknown>)
-        : row.key_specs,
+    key_specs: isObject(b.key_specs) ? b.key_specs : row.key_specs,
     selling_price: typeof b.selling_price === 'string' ? b.selling_price : row.selling_price,
     updated_at: d.t,
   };
@@ -257,6 +315,32 @@ const priceDenied = (b: Record<string, unknown>) =>
   b.selling_price !== undefined && !me().permissions.includes('prices.manage')
     ? err(403, 'permission_denied', 'You may not set prices.')
     : undefined;
+/** Category management needs items.manage (Super Admin, Warehouse Admin); others get 403. */
+const categoryAdmin =
+  (fn: Resolver): Resolver =>
+  (info) =>
+    me().permissions.includes('items.manage') ? fn(info) : forbidden();
+const dataTypes = ['text', 'number', 'decimal', 'boolean', 'select', 'multiselect'] as const;
+/** 409 like the contract's Error body, with the clashing field named. */
+const conflict = (field: string, message: string) =>
+  HttpResponse.json(
+    { code: 'conflict', message, errors: [{ field, message }] } satisfies S['Error'],
+    { status: 409 },
+  );
+/** A reorder body must list every row exactly once. */
+const sameIds = (sent: unknown, rows: { id: number }[]): sent is number[] =>
+  Array.isArray(sent) &&
+  sent.length === rows.length &&
+  new Set(sent).size === sent.length &&
+  rows.every((r) => sent.includes(r.id));
+/** select and multiselect need a non-empty list of distinct options; other types take none. */
+const optionErrors = (type: string | undefined, options: string[]): S['Error']['errors'] => {
+  if (type !== 'select' && type !== 'multiselect') return [];
+  if (options.length === 0) return [{ field: 'options', message: 'Add at least one option.' }];
+  if (new Set(options).size !== options.length || options.some((o) => !o || o.length > 200))
+    return [{ field: 'options', message: 'Options must be different and 1 to 200 characters.' }];
+  return [];
+};
 /** Cost endpoints are for SA/WA; the mock's Branch Admin and Front Staff sessions get 403. */
 const costed =
   (fn: Resolver): Resolver =>
@@ -331,7 +415,7 @@ export const commitCsv = (text: string, locationId: number) => {
         id,
         sku: row.sku || `SKU-${String(id).padStart(6, '0')}`,
         name: row.name,
-        condition: conditions.find((c) => c === row.condition) ?? 'used',
+        dynamic_attributes: row.condition ? { condition: row.condition } : {},
         status: 'draft',
         selling_price: null,
         average_cost: row.unit_cost,
@@ -747,73 +831,186 @@ export const handlers: RequestHandler[] = [
     }),
   ),
 
+  // Deprecated in 0.9.0 but still in the contract: the same Category shape as GET /categories/.
   http.get(
     '/api/v1/item-categories/',
-    authed(() => HttpResponse.json(d.categories)),
+    authed(() => HttpResponse.json(mockStore.categories)),
+  ),
+  http.get(
+    '/api/v1/categories/',
+    authed(() => HttpResponse.json(mockStore.categories)),
   ),
   post(
-    '/api/v1/item-categories/',
+    '/api/v1/categories/reorder/',
     writeAuthed(
-      costed(async ({ request }) => {
+      categoryAdmin(async ({ request }) => {
+        const ids = (await readJson(request)).ids;
+        if (!sameIds(ids, mockStore.categories)) {
+          return invalid([{ field: 'ids', message: 'List every category exactly once.' }]);
+        }
+        mockStore.categories.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
+        mockStore.categories.forEach((c, i) => (c.display_order = i + 1));
+        return HttpResponse.json(mockStore.categories);
+      }),
+    ),
+  ),
+  post(
+    '/api/v1/categories/',
+    writeAuthed(
+      categoryAdmin(async ({ request }) => {
         const b = await readJson(request);
+        const internal_key = text(b.internal_key, '').trim();
         const name = text(b.name, '').trim();
-        if (!name) return invalid([{ field: 'name', message: 'This field is required.' }]);
-        if (d.categories.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
-          return invalid([{ field: 'name', message: 'A category with this name exists.' }]);
-        }
-        const newId = Math.max(...d.categories.map((c) => c.id)) + 1;
-        const internalKey = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        return HttpResponse.json(
-          { id: newId, name, internal_key: internalKey, subtypes: [], is_active: true, display_order: d.categories.length },
-          { status: 201 },
-        );
-      }),
-    ),
-  ),
-  patch(
-    '/api/v1/item-categories/:id/',
-    writeAuthed(
-      costed(async ({ params, request }) => {
-        const row = byId(d.categories, params.id);
-        if (!row) return notFound();
-        const b = await readJson(request);
-        const name = text(b.name, row.name).trim();
-        if (!name) return invalid([{ field: 'name', message: 'This field is required.' }]);
-        if (d.categories.some((x) => x.id !== row.id && x.name.toLowerCase() === name.toLowerCase())) {
-          return invalid([{ field: 'name', message: 'A category with this name exists.' }]);
-        }
-        return HttpResponse.json({
-          ...row,
+        const errors: S['Error']['errors'] = [];
+        if (!/^[a-z][a-z0-9-]{0,49}$/.test(internal_key))
+          errors.push({
+            field: 'internal_key',
+            message: 'Use lower-case letters, digits and hyphens, starting with a letter.',
+          });
+        if (!name || name.length > 50)
+          errors.push({ field: 'name', message: 'Enter a name of 1 to 50 characters.' });
+        if (errors.length) return invalid(errors);
+        if (mockStore.categories.some((x) => x.internal_key === internal_key))
+          return conflict('internal_key', 'This key is already used by another category.');
+        if (mockStore.categories.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+          return conflict('name', 'A category with this name already exists.');
+        const row: S['Category'] = {
+          id: Math.max(0, ...mockStore.categories.map((c) => c.id)) + 1,
+          internal_key,
           name,
-          internal_key: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-          is_active: flag(b.is_active, row.is_active),
-        } satisfies S['ItemCategory']);
+          is_active: true,
+          display_order: mockStore.categories.length + 1,
+          attributes: [],
+        };
+        mockStore.categories.push(row);
+        return HttpResponse.json(row, { status: 201 });
       }),
     ),
   ),
-  delete(
-    '/api/v1/item-categories/:id/',
+  http.get(
+    '/api/v1/categories/:id/',
+    authed(({ params }) => {
+      const row = byId(mockStore.categories, params.id);
+      return row ? HttpResponse.json(row) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/categories/:id/',
     writeAuthed(
-      costed(async ({ params }) => {
-        const row = byId(d.categories, params.id);
+      categoryAdmin(async ({ params, request }) => {
+        const row = byId(mockStore.categories, params.id);
         if (!row) return notFound();
-        const idx = d.categories.findIndex((c) => c.id === Number(params.id));
-        if (idx !== -1) d.categories.splice(idx, 1);
-        return new HttpResponse(null, { status: 204 });
+        const b = await readJson(request);
+        if (b.internal_key !== undefined)
+          return invalid([{ field: 'internal_key', message: 'The key cannot be changed.' }]);
+        if (b.name === undefined && b.is_active === undefined)
+          return invalid([{ field: null, message: 'Send a name or is_active.' }]);
+        const name = b.name === undefined ? row.name : text(b.name, '').trim();
+        if (!name || name.length > 50)
+          return invalid([{ field: 'name', message: 'Enter a name of 1 to 50 characters.' }]);
+        if (
+          mockStore.categories.some(
+            (x) => x.id !== row.id && x.name.toLowerCase() === name.toLowerCase(),
+          )
+        )
+          return conflict('name', 'A category with this name already exists.');
+        row.name = name;
+        row.is_active = flag(b.is_active, row.is_active);
+        return HttpResponse.json(row);
+      }),
+    ),
+  ),
+  http.get(
+    '/api/v1/categories/:id/attributes/',
+    authed(({ params }) => {
+      const row = byId(mockStore.categories, params.id);
+      return row ? HttpResponse.json(row.attributes) : notFound();
+    }),
+  ),
+  post(
+    '/api/v1/categories/:id/attributes/reorder/',
+    writeAuthed(
+      categoryAdmin(async ({ params, request }) => {
+        const row = byId(mockStore.categories, params.id);
+        if (!row) return notFound();
+        const ids = (await readJson(request)).ids;
+        if (!sameIds(ids, row.attributes))
+          return invalid([{ field: 'ids', message: 'List every attribute exactly once.' }]);
+        row.attributes.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
+        row.attributes.forEach((a, i) => (a.display_order = i + 1));
+        return HttpResponse.json(row.attributes);
+      }),
+    ),
+  ),
+  post(
+    '/api/v1/categories/:id/attributes/',
+    writeAuthed(
+      categoryAdmin(async ({ params, request }) => {
+        const row = byId(mockStore.categories, params.id);
+        if (!row) return notFound();
+        const b = await readJson(request);
+        const internal_key = text(b.internal_key, '').trim();
+        const name = text(b.name, '').trim();
+        const type = dataTypes.find((t) => t === b.data_type);
+        const options = Array.isArray(b.options) ? b.options.map(String) : [];
+        const errors: S['Error']['errors'] = [];
+        if (!/^[a-z][a-z0-9_]{0,49}$/.test(internal_key))
+          errors.push({
+            field: 'internal_key',
+            message: 'Use lower-case letters, digits and underscores, starting with a letter.',
+          });
+        if (!name || name.length > 100)
+          errors.push({ field: 'name', message: 'Enter a name of 1 to 100 characters.' });
+        if (!type) errors.push({ field: 'data_type', message: 'Choose a data type.' });
+        errors.push(...optionErrors(type, options));
+        if (errors.length || !type) return invalid(errors);
+        if (row.attributes.some((a) => a.internal_key === internal_key))
+          return conflict('internal_key', 'This key is already used in this category.');
+        const made: S['Attribute'] = {
+          id:
+            Math.max(0, ...mockStore.categories.flatMap((c) => c.attributes.map((a) => a.id))) + 1,
+          internal_key,
+          name,
+          data_type: type,
+          options: type === 'select' || type === 'multiselect' ? options : [],
+          required: flag(b.required, false),
+          is_active: true,
+          display_order: row.attributes.length + 1,
+        };
+        row.attributes.push(made);
+        return HttpResponse.json(made, { status: 201 });
       }),
     ),
   ),
   patch(
-    '/api/v1/item-categories/reorder/',
+    '/api/v1/categories/:id/attributes/:attribute_id/',
     writeAuthed(
-      costed(async ({ request }) => {
+      categoryAdmin(async ({ params, request }) => {
+        const row = byId(mockStore.categories, params.id);
+        const attr = row && byId(row.attributes, params.attribute_id);
+        if (!attr) return notFound();
         const b = await readJson(request);
-        const cats = b.categories as S['ItemCategory'][];
-        cats.forEach((c, i) => {
-          const existing = d.categories.find((x) => x.id === c.id);
-          if (existing) existing.display_order = i;
-        });
-        return HttpResponse.json(cats);
+        const errors: S['Error']['errors'] = [];
+        if (b.internal_key !== undefined)
+          errors.push({ field: 'internal_key', message: 'The key cannot be changed.' });
+        if (b.data_type !== undefined)
+          errors.push({ field: 'data_type', message: 'The data type cannot be changed.' });
+        if (
+          ['name', 'options', 'required', 'is_active'].every((k) => b[k] === undefined) &&
+          !errors.length
+        )
+          errors.push({ field: null, message: 'Send at least one field to change.' });
+        const name = b.name === undefined ? attr.name : text(b.name, '').trim();
+        if (!name || name.length > 100)
+          errors.push({ field: 'name', message: 'Enter a name of 1 to 100 characters.' });
+        const options = Array.isArray(b.options) ? b.options.map(String) : attr.options;
+        errors.push(...optionErrors(attr.data_type, options));
+        if (errors.length) return invalid(errors);
+        attr.name = name;
+        if (attr.data_type === 'select' || attr.data_type === 'multiselect') attr.options = options;
+        attr.required = flag(b.required, attr.required);
+        attr.is_active = flag(b.is_active, attr.is_active);
+        return HttpResponse.json(attr);
       }),
     ),
   ),
@@ -857,13 +1054,12 @@ export const handlers: RequestHandler[] = [
       }),
     ),
   ),
+  // Legacy: the item form is driven by category attributes now (0.9.0), so this has nothing to say.
   http.get(
     '/api/v1/item-field-definitions/',
     authed(({ request }) =>
       new URL(request.url).searchParams.get('category_id')
-        ? HttpResponse.json(
-            d.fieldDefinitionsFor(Number(new URL(request.url).searchParams.get('category_id'))),
-          )
+        ? HttpResponse.json([] satisfies S['ItemFieldDefinition'][])
         : invalid([{ field: 'category_id', message: 'This field is required.' }]),
     ),
   ),
@@ -891,16 +1087,17 @@ export const handlers: RequestHandler[] = [
       const denied = priceDenied(b);
       if (denied) return denied;
       if (inactiveBrand(b.brand_id)) return brandInactive();
-      const missing = ['name', 'model_name', 'mpn'].filter((k) => !text(b[k], '').trim());
-      const errors = [
-        ...missing.map((field) => ({ field, message: 'This field is required.' })),
-        ...['category_id', 'subtype_id', 'brand_id']
+      const errors: S['Error']['errors'] = [
+        ...(text(b.name, '').trim() ? [] : [{ field: 'name', message: 'This field is required.' }]),
+        ...['category_id', 'brand_id']
           .filter((k) => typeof b[k] !== 'number')
           .map((field) => ({ field, message: 'This field is required.' })),
-        ...(conditions.some((c) => c === b.condition)
-          ? []
-          : [{ field: 'condition', message: 'Pick new, refurbished or used.' }]),
       ];
+      const category = typeof b.category_id === 'number' ? categoryOf(b.category_id) : undefined;
+      if (typeof b.category_id === 'number' && !category?.is_active)
+        errors.push({ field: 'category_id', message: 'Choose an active category.' });
+      const cleaned = cleanAttributes(category?.id ?? 0, b.dynamic_attributes);
+      if ('errors' in cleaned && category) errors.push(...cleaned.errors);
       if (errors.length) return invalid(errors);
       const id = Math.max(0, ...mockStore.items.map((i) => i.id)) + 1;
       const row = applyItem(b, {
@@ -911,12 +1108,16 @@ export const handlers: RequestHandler[] = [
         image_url: null,
         selling_price: null,
         average_cost: null,
+        key_specs: {},
+        dynamic_attributes: 'values' in cleaned ? cleaned.values : {},
         created_at: d.t,
       });
       const twin = mockStore.items.find(
         (i) =>
           i.name.toLowerCase() === row.name.toLowerCase() &&
-          i.model_name.toLowerCase() === row.model_name.toLowerCase(),
+          i.dynamic_attributes.model_name !== undefined &&
+          String(i.dynamic_attributes.model_name).toLowerCase() ===
+            String(row.dynamic_attributes.model_name ?? '').toLowerCase(),
       );
       saveItem(row);
       return HttpResponse.json(
@@ -952,8 +1153,26 @@ export const handlers: RequestHandler[] = [
       const denied = priceDenied(b);
       if (denied) return denied;
       if (inactiveBrand(b.brand_id)) return brandInactive();
+      const next = applyItem(b, row);
+      // Changing the category clears the attribute values; a sent object REPLACES the stored one.
+      const moved = next.category_id !== row.category_id;
+      if (b.dynamic_attributes !== undefined || moved) {
+        const cleaned = cleanAttributes(next.category_id, b.dynamic_attributes ?? {});
+        if ('errors' in cleaned) return invalid(cleaned.errors);
+        // Values of attributes deactivated since are kept when the client replaces the object.
+        const kept = moved
+          ? {}
+          : Object.fromEntries(
+              Object.entries(row.dynamic_attributes).filter(([k]) =>
+                categoryOf(row.category_id)?.attributes.some(
+                  (a) => a.internal_key === k && !a.is_active,
+                ),
+              ),
+            );
+        next.dynamic_attributes = { ...kept, ...cleaned.values };
+      }
       return HttpResponse.json({
-        ...saveItem(applyItem(b, row)),
+        ...saveItem(next),
         warnings: [],
       } satisfies S['ItemWithCostAndWarnings']);
     }),
@@ -973,6 +1192,8 @@ export const handlers: RequestHandler[] = [
       if (!allowed) {
         return err(409, 'invalid_status_transition', 'This item cannot move to that status.');
       }
+      const missing = to === 'active' ? missingRequired(row) : [];
+      if (missing.length) return invalid(missing);
       return HttpResponse.json(saveItem({ ...row, status: to }) satisfies S['ItemWithCost']);
     }),
   ),

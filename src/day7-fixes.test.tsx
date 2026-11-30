@@ -21,7 +21,7 @@ describe('FIX-47 mock /me home_links match contract 0.5.2 per role', () => {
     expect(labels('warehouse_admin')).toEqual(['Activity', 'Shortfalls']);
     expect(labels('branch_admin')).toEqual(['Activity', 'Shortfalls', 'Sales']);
     expect(labels('front_staff')).toEqual([]);
-    for (const r of Object.values(meByRole)) expect(r.menu.length).toBeLessThanOrEqual(5);
+    for (const r of Object.values(meByRole)) expect(r.menu.length).toBeLessThanOrEqual(6);
   });
 });
 
