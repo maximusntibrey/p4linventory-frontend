@@ -132,6 +132,8 @@ describe('item list', () => {
     click('Search');
     expect(await screen.findByRole('columnheader', { name: 'Wattage (W)' })).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Part number (MPN)' })).toBeNull();
+    // the rows of the new category load after its columns: wait for the row, do not assume it
+    await screen.findByRole('link', { name: 'Dell 65W charger' });
     expect(within(card('Dell 65W charger')).getByText('65')).toBeTruthy();
     // a missing value is a dash, not blank
     expect(within(card('Dell 65W charger')).getByText('—')).toBeTruthy();
