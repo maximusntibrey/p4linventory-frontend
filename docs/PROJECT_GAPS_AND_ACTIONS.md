@@ -1,12 +1,15 @@
 # Project Gaps and Actions
 
-> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [TASKS](TASKS.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
+> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · `tasks.md` (workspace root) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
+
+
+> **Update 2026-11-30 (change requests CR1 to CR9 win).** Several gaps below were decided on 2026-11-18 and are now superseded: GAP-C06 (per-person permission grants replaced by the CR2 matrix, D12), GAP-C08 (rejection now returns stock to the sender, CR3; partial or short receipts keep the manual path, D13), GAP-C03 (the 9-sprint plan is now 11 sprints with all change requests in Sprint 3, D19), and any gap mentioning fixed categories, a single selling price, brands, condition or grade, or open audit visibility. GAP-H01 hosting is resolved (Railway live). Open items for the owner are now listed as decisions D1 to D22 in `tasks.md` (workspace root): data protection retention (D17), email provider (O3.14), report and receipt retention (O3.12), serial numbers (D9), `central_warehouse` role (D10), receipt tax wording (UNKNOWN). Backup retention and a hosted verified backup remain open (O3.7).
 
 Open decisions and gaps found across the project documents. Abbreviations (OVR, FE, BE, DEVOPS, DET, SPEC) are listed in `SKILLS.md`, Appendix C. Each gap shows a **recommended answer**; nothing is decided until the owner confirms it and it is recorded in the decision log at the bottom.
 
 Last review: 2026-11-26 (Railway hosting and volume decision recorded; verified-backup gate remains open).
 
-**All critical gaps are decided and development is authorised (TASKS rule 0.7).** GAP-H01 is resolved. GAP-M10 backup retention and a verified production backup remain open and block O2.2/O2.6. GAP-H07 tax on receipts and the recommendations in GAP-M07, M08 and M11 remain open for their later sprints.
+**All critical gaps are decided and development is authorised (tasks.md rule 0.7).** GAP-H01 is resolved. GAP-M10 backup retention and a verified production backup remain open and block O2.2/O2.6. GAP-H07 tax on receipts and the recommendations in GAP-M07, M08 and M11 remain open for their later sprints.
 
 ## Critical gaps (all decided 2026-11-18)
 
@@ -30,22 +33,22 @@ Last review: 2026-11-26 (Railway hosting and volume decision recorded; verified-
 | GAP-H03 | ~~Warranty timing~~ | | **Decided 2026-11-18:** all warranty work moves to Sprint 3 (item field and warranty end date on sales, B14.2, F14.2). The receipt shows it from Sprint 6 (B29.1). Sprint 9 Day 43 keeps inspection and grading only. |
 | GAP-H04 | ~~Several images and spec sheets not scheduled~~ | | **Decided 2026-11-18:** Sprint 3 Day 15 (B15.2, F15.2). |
 | GAP-H05 | ~~Sale and transfer status words~~ | | **Decided 2026-11-18:** sales are Completed, Cancelled, Refunded, Exchanged (no "voided"); transfers use the SPEC s5.4 list. |
-| GAP-H06 | ~~Development gate~~ | | **Decided 2026-11-18:** confirmed. No application code until the owner authorises development after the critical gaps are answered (TASKS rule 0.7). |
+| GAP-H06 | ~~Development gate~~ | | **Decided 2026-11-18:** confirmed. No application code until the owner authorises development after the critical gaps are answered (tasks.md rule 0.7). |
 | GAP-H07 | Taxes and levies on receipts are to be confirmed with an accountant (OVR, confirmed assumptions). | Sprint 6, B29.1 | Owner gets the accountant's answer before Sprint 6. |
 
 ## Medium gaps (record the answer when convenient)
 
 | Gap | Issue | Recommended answer |
 |---|---|---|
-| GAP-M01 | Release names: OVR said "v1.1, v1.2, Phase 1 complete, ..."; DEVOPS gives `v1.0.0` to `v2.4.0`. | **Synced:** DEVOPS tags adopted in OVR, FE, BE, TASKS and README. Owner to confirm. |
+| GAP-M01 | Release names: OVR said "v1.1, v1.2, Phase 1 complete, ..."; DEVOPS gives `v1.0.0` to `v2.4.0`. | **Synced:** DEVOPS tags adopted in OVR, FE, BE, tasks.md and README. Owner to confirm. |
 | GAP-M02 | BE s13 acceptance criteria were copied from DET's two-phase plan, so sales sat in Phase 2 and transfers in Phase 2, against the BE sprint plan. | **Synced:** BE s13 regrouped into MVP, Phase 1 and Phase 2 to match the sprint plan and FE s10. Owner to confirm. |
 | GAP-M03 | BE s8 offered email or SMS notifications as optional while OVR and BE s14 defer them. | **Synced:** BE s8 now says in-app only; email, SMS, bundles, stocktake and offline mode added to BE s14. |
-| GAP-M04 | The overdue-transfer reminder (BE s5 step 7) had a DevOps step (O4.1) but no backend step. | **Synced:** added to BE Sprint 4 Day 19 and TASKS B19.2. |
-| GAP-M05 | `TASKS.md` stated 9 sprints but only listed Sprints 1 and 2. | **Synced:** Sprints 3 to 9 added with Git, Backend, Frontend and DevOps steps taken from FE, BE and DEVOPS. |
+| GAP-M04 | The overdue-transfer reminder (BE s5 step 7) had a DevOps step (O4.1) but no backend step. | **Synced:** added to BE Sprint 4 Day 19 and tasks.md B19.2. |
+| GAP-M05 | `tasks.md` stated 9 sprints but only listed Sprints 1 and 2. | **Synced:** Sprints 3 to 9 added with Git, Backend, Frontend and DevOps steps taken from FE, BE and DEVOPS. |
 | GAP-M06 | `README.md` showed a single-repo layout, a Docker Compose file for both apps, clone URLs under "Equanz Technologies" and only 5 sprints. | **Synced:** two-repo layout, clone URLs under `maximusntibrey`, compose in the backend repo only, all 9 sprints. |
 | GAP-M07 | Supplier is a free-text name in the MVP (B5.1) and becomes a supplier record in Sprint 9 (B44.1). | Store supplier name on the receipt now; in Sprint 9, create supplier records from the distinct names and link them. |
 | GAP-M08 | Selling price comes "from the item" in the MVP (B6.1) and moves to price lists in Sprint 6 (B26.1). | Hold the MVP price in a one-row-per-SKU price table from the start, so Sprint 6 extends it instead of migrating. |
-| GAP-M09 | Lead capture and AI agent (BE s10) are not scheduled. | Not scheduled; they can start after the website API in Sprint 9. Now noted in BE s10 and TASKS Deferrals. |
+| GAP-M09 | Lead capture and AI agent (BE s10) are not scheduled. | Not scheduled; they can start after the website API in Sprint 9. Now noted in BE s10 and tasks.md Deferrals. |
 | GAP-M10 | Backup and log retention periods (DEVOPS s7, s8) are not set. | Owner decides before Sprint 2 (O2.2). |
 | GAP-M11 | Branch Admin menu has no entry for the sales list and cancel (FE s4.10) or activity. | Reach the sales list from Sell, and activity from Home. No menu change. |
 

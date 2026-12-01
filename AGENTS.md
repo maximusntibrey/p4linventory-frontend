@@ -17,7 +17,7 @@ Payless4Laptops inventory and warehouse system, frontend only: React 19, TypeScr
 - Never force-push or rewrite history. Fix forward or `git revert`.
 - Do not break live Railway deployments. The build must pass before merging to `main`.
 - Work on feature branches and merge by pull request. Before every push: `git ls-files | sort -f | uniq -di` must print nothing (CI is Linux, file names are case sensitive).
-- Tick a step in `docs/TASKS.md` only after it is verified.
+- Tick a step in `tasks.md` only after it is verified.
 
 ## Design rule
 
@@ -25,6 +25,8 @@ The UI is Mantis-based MUI. Use the shared theme and the shared components. No a
 
 - Template first: copy from `reference/mantis/vite/` (local, gitignored, Mantis Free only) as it is, then change content. Brand colours live ONLY in `src/themes/`.
 - Vendored template files stay JS/JSX (`src/themes`, `src/layout`, `src/components/@extended`, and so on); our own code is TypeScript.
-- Tailwind and `src/components/ui` are legacy and exist only until the last UI run removes them. Do not use them in new code.
+- Tailwind is gone; do not add it. `src/components/ui` is the shared component library (see `docs/DESIGN-SYSTEM.md`): reuse it, do not duplicate it.
 
-See `docs/DESIGN-SYSTEM.md`, `NOTICE` and Part UI in `docs/TASKS.md`. Rules for scope, quality and honesty are in `docs/TASKS.md` section 0 and `docs/SKILLS.md`.
+See `docs/DESIGN-SYSTEM.md` and `NOTICE`. Screen scope and task IDs (F, X rows) are in `tasks.md`, section for the current sprint. Rules for scope, quality and honesty are in `tasks.md` section 0 and `docs/SKILLS.md`.
+
+- tasks.md (workspace root, ../tasks.md) is the single source of truth. Update it when a task starts or finishes. Never create other task, TODO, or backlog files.

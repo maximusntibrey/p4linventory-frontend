@@ -1,10 +1,10 @@
 # Backend Requirements
 
-**Status:** Current. Applies to the `eqp4l-backend` repo only.
+**Status:** Current. Applies to the `eqp4l-backend` repo only; this is the frontend's working copy. Updated 2026-11-30 to the verified state and change requests CR1 to CR9 (change requests win over older text). Wherever it differs from the backend repo's copy, the backend copy is authoritative.
 
-> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [TASKS](TASKS.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
+> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Task IDs refer to `tasks.md` at the workspace root (the only task file). Superseded background: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
 
-Everything the server must do: data, rules, APIs, security, reports and deployment. Screens and interface are in the Frontend tab ([2-Frontend-Requirements.md](2-Frontend-Requirements.md)). Shared decisions, the API contract and the sprint overview are in the Overview and sprints tab ([1-Overview-and-Sprints.md](1-Overview-and-Sprints.md)). Hosting, deployment and backups are in [4-DevOps-Requirements.md](4-DevOps-Requirements.md). Step-by-step tasks are the `B` steps in [TASKS.md](TASKS.md).
+Everything the server must do: data, rules, APIs, security, reports and deployment. Screens and interface are in the Frontend tab ([2-Frontend-Requirements.md](2-Frontend-Requirements.md)). Shared decisions, the API contract and the sprint overview are in the Overview and sprints tab ([1-Overview-and-Sprints.md](1-Overview-and-Sprints.md)). Hosting, deployment and backups are in [4-DevOps-Requirements.md](4-DevOps-Requirements.md). Step-by-step tasks are the `B` steps in `tasks.md` (workspace root).
 
 > **How to read this.** Items marked **[NEW]** are not in the specification ([6-Functional-Workflow-Specification.md](6-Functional-Workflow-Specification.md)) and are added here.
 
@@ -23,155 +23,47 @@ Decisions, confirmed assumptions, the roles summary and the API contract are in 
 - **Active context:** after login the user works in one workspace and, if branch-based, one active branch. Every action records the user, role and branch.
 - **Combined roles:** a user with more than one role switches between them; the server then returns the menu, dashboard data and permissions of the selected role only, and records the switch.
 - **Server-side enforcement:** every protected action is checked by the backend against role, active branch and any approved access.
-- **Warehouse-to-branch assignment** is restricted to Warehouse Admin (and Super Admin). No other role can assign stock.
+- **Permission matrix (CR2), enforced server-side with 403 and tests for every role and action:** manage categories, attributes and items: Super Admin, Warehouse Admin. Set price ranges and branch overrides: Super Admin, Warehouse Admin. View items, specs and maximum price: all. View minimum and maximum: Super Admin and Warehouse Admin all branches; Branch Admin and Front Staff own branch only. View stock of own and other branches: all. Warehouse page and levels: Super Admin, Warehouse Admin; Branch Admin own branch's assignments only; Front Staff no. Warehouse intake, adjust, assign to branches: Super Admin, Warehouse Admin. Assign stock between branches: Super Admin; Branch Admin own branch's stock only; Warehouse Admin no; Front Staff no. Approve or reject a receipt: Super Admin; Branch Admin own branch only; Warehouse Admin no. Sell: Super Admin; Branch Admin own branch; Front Staff own selected branch; Warehouse Admin no. Actual sale price within the range: Super Admin, Branch Admin, Front Staff. E-receipt download and share: Super Admin all; Branch Admin and Front Staff own branch. Void or reverse a sale: Super Admin; Branch Admin own branch. Sales reports: Super Admin all branches; Branch Admin own; Warehouse Admin no; Front Staff no. Stock reports: Super Admin and Warehouse Admin all branches and warehouse; Branch Admin own; Front Staff no. Submit a price change request: Branch Admin own branch only. Approve or reject price change requests: Super Admin, Warehouse Admin. View price change requests: Super Admin and Warehouse Admin all; Branch Admin own. View audit logs: Super Admin all; Warehouse Admin warehouse users only; Branch Admin own-branch users only; Front Staff none. Super Admins can approve their own requests. The `central_warehouse` role is the all-warehouses role (owner decision 2026-11-30): Super-Admin-level view and management of every warehouse, no selling, no user management; exact action list to be confirmed (B12.1, D10).
 - **[NEW] Cross-branch stock lookup:** any logged-in user can pick a product and see the quantity available at other branches (branch name and quantity only). It excludes prices, costs, customers and sales. This is an explicit exception to branch isolation, and the isolation tests must allow it.
 - **Account administration:** create, edit, activate, deactivate and suspend accounts; reset credentials; assign roles and branches; view last login, session history and activity. Historical records are preserved when an account is deactivated.
 
 ## 3. Inventory item requirements
 
-### 3.1 Item structure [NEW]
+### 3.1 Item structure (CR1)
 
-The specification lists product, category and unit of measure only. Laptops need more structure than that.
+There are no hard-coded categories, sub-types, fields, brands or condition lists. Nothing is seeded: a fresh install has no categories.
 
-1. **Product** is the model-level record (for example, "HP 250 G9"). It holds the shared description, brand, category, images and spec sheet.
-2. **Variant (SKU)** is a sellable configuration (for example, the same model with Core i5, 16 GB RAM, 512 GB SSD, silver). It holds the price, reorder levels and stock balances.
+- **Category:** created, renamed, reordered, deactivated and reactivated by Super Admin and Warehouse Admin. Never hard-deleted once it has items.
+- **Attribute definition per category:** label; internal key (auto-generated, unique in the category); type (text, number, yes or no, date, single-select, multi-select); required; unit; options; searchable or filterable; show-in-list; order; help text. Brand, type, model and specs are ordinary attributes. Attributes are deactivated, not deleted. The type is fixed once values exist. Options can be added; removing an option in use is blocked.
+- **Item core:** name, SKU, category, status, base price range (min and max), pictures and notes, plus the category's attributes, validated server-side. Storage of attribute values: JSONB values with relational attribute definitions, with GIN or expression indexes and a filter layer (D1).
+- Stock is counted as a quantity per SKU at each location (D9).
+- The existing laptop, accessory and part data is moved into the generic model by a one-off migration task (B11.4, D2), reviewed and approved before it runs.
 
-Stock is counted as a quantity per SKU at each location. Individual pieces are not tracked in this version (see section 14).
+Status in code (2026-11-30): generic categories and attributes exist (B11.1, B11.2); the legacy `Item.key_specs`, catalog module, `/item-field-definitions/` and the mandatory Brand remain in B11.3 and are removed by B11.3, B14.3 and B14.2.
 
 ### 3.2 Fields common to every item
 
 | Field | Required | Rule |
 |---|---|---|
 | SKU | Yes | Unique, system-generated or imported, never reused, immutable once used in a transaction |
-| Name | Yes | Clear display name, including key spec for laptops |
-| Category | Yes | Laptop, Laptop Part or Accessory, with a sub-type |
-| Brand | Yes | Chosen from a managed list |
-| Model name | Yes | For example, ThinkPad T14 Gen 3 |
-| Manufacturer part number | Yes | The manufacturer's model or part number (MPN) |
-| Description | No | Free text for customers and staff |
-| Condition | Yes | New, Refurbished or Used |
-| Unit of measure | Yes | Piece by default; set for items sold otherwise |
-| Images | Yes (at least one) | Several per product, one marked primary; JPG, PNG or WebP; size limit enforced |
-| Selling price | Yes | Held in the price list (section 3.7) |
-| Cost price | No | Recorded at receipt; restricted visibility |
+| Name | Yes | Clear display name |
+| Category | Yes | A user-defined category (CR1) |
+| Category attributes | Per attribute | Validated against the attribute definitions |
+| Base price range | Yes before activation | Minimum and maximum (section 3.7) |
+| Cost price | No | Recorded at receipt; visible to Super Admin and Warehouse Admin only |
 | Currency | Yes | Ghana cedi (GHS) |
-| Tax category | No | Applied if taxes are configured |
-| Reorder level | No | Set per location; drives low-stock alerts |
-| Warranty terms | No | Type (manufacturer, shop or none) and period in months; used to calculate the warranty end date of an item sold |
-| Supplier | No | One or more preferred suppliers |
-| Show on website | Yes | Yes or no; controls whether the item appears in the website API |
-| Search keywords | No | Alternative names and common misspellings |
-| Status | Yes | Draft, Active or Discontinued |
+| Unit of measure | Yes | Piece by default |
+| Pictures | Optional | Several, one marked primary; JPG, PNG or WebP; size limit enforced (F15.14) |
+| Notes | No | Free text |
+| Reorder level | No | Optional, per item per location |
+| Status | Yes | Draft, Active or Discontinued (deactivated) |
 | Audit fields | Auto | Created by, created at, last changed by, last changed at |
 
-### 3.3 Laptops
+Warranty terms, supplier link and website visibility are later additions (see `tasks.md`); they are UNKNOWN in the current model.
 
-Each distinct configuration is its own SKU.
+### 3.3 Former fixed category sections (removed)
 
-| Group | Fields captured |
-|---|---|
-| Identity | Brand; series or product line; model name; manufacturer part number (MPN); segment (consumer, business, gaming, workstation, ultrabook, Chromebook, 2-in-1, rugged); form factor (clamshell, convertible, detachable); release year |
-| Processor | Brand (Intel, AMD, Apple, Qualcomm); family (for example Core i5, Ryzen 5); exact model; generation; total cores, performance and efficiency cores; threads; base and maximum turbo speed (GHz); cache (MB); power rating (TDP, W) |
-| Memory (RAM) | Size (GB); type (DDR3, DDR4, DDR5, LPDDR4X, LPDDR5); speed (MHz); soldered or removable; total slots and slots used; maximum supported (GB); upgradable yes or no |
-| Storage | Primary drive: type (NVMe SSD, SATA SSD, HDD, eMMC), capacity, interface, form factor (M.2 2280, 2.5 in); second drive details; free storage slots; optical drive |
-| Display | Size (in); resolution; aspect ratio; panel type (IPS, TN, VA, OLED); brightness (nits); refresh rate (Hz); touchscreen; matte or glossy; colour coverage (sRGB %) |
-| Graphics | Integrated model; dedicated model; video memory (GB); graphics power (W) |
-| Battery and charger | Battery capacity (Wh) and cell count; removable yes or no; claimed battery life; charger wattage; charger connector (barrel, USB-C, proprietary); charger included |
-| Operating system | Name, version and edition; licence status (genuine, activated, none); language |
-| Keyboard and input | Layout (US, UK, other); backlit; numeric keypad; fingerprint reader; trackpad type; pointing stick |
-| Connectivity | Wi-Fi standard; Bluetooth version; Ethernet speed; mobile broadband or SIM slot |
-| Ports | USB-A (count, version); USB-C (count, Thunderbolt, charging, display); HDMI; DisplayPort; Ethernet (RJ-45); audio jack; SD or microSD reader; VGA or other legacy; docking connector |
-| Audio and camera | Webcam resolution; IR camera; microphones; speakers |
-| Security | TPM; fingerprint reader; Kensington lock slot |
-| Physical | Colour; chassis material; weight (kg); dimensions (mm) |
-
-### 3.4 Laptop parts
-
-Common to all parts:
-
-- Part type and sub-type
-- Brand and manufacturer part number (MPN)
-- OEM number and cross-reference numbers for equivalent parts
-- Quality type: original (OEM), compatible (aftermarket) or used (pulled from another machine)
-- Quality grade, where suppliers grade parts (for example A+ for screens)
-- Compatibility list (below)
-- Colour, dimensions and weight, where relevant
-- Pack quantity, where sold in packs
-- Warranty and dead-on-arrival (DOA) terms
-- Supplier, GRN reference and cost
-
-**Compatibility list.** Each part links to the laptop brands, series and models it fits, so staff can search "parts for HP 15-dw". The link is many-to-many, and a part can also list the part numbers it replaces.
-
-Type-specific fields:
-
-| Part type | Specifications captured |
-|---|---|
-| Battery | Voltage (V); capacity (mAh and Wh); cell count; chemistry; connector type and pin count; internal or external; colour |
-| Charger or adapter | Output wattage, voltage and current; connector type and tip size; USB-C PD yes or no; cable length; power cord included yes or no; plug type |
-| Screen (LCD or LED panel) | Size (in); resolution; panel type; connector type and pin count; refresh rate; matte or glossy; touch yes or no; with or without frame; brightness |
-| Touch digitiser or assembly | Size; fits models; with or without bezel |
-| Keyboard | Layout (US, UK, other); backlit yes or no; with or without frame; connector; colour |
-| Trackpad | Fits models; with or without cable; click type |
-| RAM module | Type (DDR3, DDR4, DDR5); capacity (GB); speed (MHz); form factor (SO-DIMM or DIMM); voltage; ECC or non-ECC |
-| SSD or HDD | Interface (SATA, NVMe, PCIe); form factor (M.2 2230, 2242, 2280, or 2.5 in); capacity; thickness; speed rating |
-| Caddy or enclosure | Drive size supported; interface; fits models |
-| Motherboard | Board number; chipset; processor supported; integrated or dedicated graphics; RAM type; test result |
-| Processor or graphics chip | Model; socket or package; speed; tested yes or no |
-| Cooling fan or heatsink | Fits models; connector pins; with or without heatsink; voltage |
-| Casing and covers | Cover (A, B, C or D); colour; material; fits models; with or without parts attached |
-| Hinges and brackets | Left or right; fits models; set or single |
-| Speakers and microphones | Impedance; connector; left or right; fits models |
-| Webcam module | Resolution; connector; fits models |
-| Wi-Fi or Bluetooth card | Standard; form factor; interface; chipset |
-| DC jack or charging port | Port type; wire length; connector; fits models |
-| Display cable | Connector types and pin counts; length; fits models |
-| Power button or fingerprint board | Fits models; with or without cable |
-| CMOS battery | Type; voltage; connector |
-| Optical drive | Interface; thickness; type (DVD, Blu-ray) |
-| Screws and small parts | Kit contents; fits models |
-
-### 3.5 Accessories
-
-Common to all accessories:
-
-- Accessory type and sub-type
-- Brand, model and manufacturer part number (MPN)
-- Colour, material, dimensions and weight
-- Connectivity (wired, Bluetooth, 2.4 GHz receiver, USB-A, USB-C)
-- Compatibility notes (operating system, laptop size or port type)
-- Power (battery or mains, wattage), where relevant
-- What is included in the box
-- Warranty
-
-| Accessory type | Specifications captured |
-|---|---|
-| Bags, backpacks and sleeves | Type; fits-up-to screen size (in); material; colour; water resistant; compartments |
-| Mice | Wired or wireless; connection (receiver, Bluetooth, USB-C); DPI; button count; battery type; ergonomic; gaming yes or no |
-| Keyboards | Wired or wireless; layout; backlit; mechanical or membrane; numeric keypad; size |
-| Keyboard and mouse combos | Fields of both items; shared receiver |
-| Headsets, headphones and earbuds | Type (over-ear, on-ear, in-ear); wired or wireless; connector (3.5 mm, USB, USB-C); microphone; noise cancelling; battery life |
-| Speakers and microphones | Wired or wireless; power; connector; channels |
-| Webcams | Resolution; frame rate; microphone; connection; autofocus |
-| Flash drives | Capacity; USB version; connector (USB-A, USB-C, dual); speed |
-| External drives | Type (HDD or SSD); capacity; interface; speed; shock resistant |
-| Memory cards and card readers | Card type (SD, microSD); capacity; speed class; reader ports |
-| Laptop chargers (universal and brand) | Wattage; voltage; connector tip or USB-C PD; compatible brands; cable length |
-| Phone and USB chargers | Output wattage; ports (count and type); fast-charge standard; cable included |
-| Power banks | Capacity (mAh); output wattage; ports; fast charging; cable included |
-| Cables | Type (HDMI, DisplayPort, USB, Ethernet, power cord, VGA, audio); connector at each end; version; length (m); shielded |
-| Adapters, hubs and docking stations | Connector types in and out; number and type of ports; power delivery; video output and resolution; compatible OS |
-| Monitors | Size; resolution; panel; refresh rate; inputs; stand type; VESA mount |
-| Stands, cooling pads and mounts | Fits-up-to size; adjustable; fan count; material; power |
-| Screen protectors and privacy filters | Fits size or model; type (tempered, privacy, anti-glare) |
-| Keyboard covers, skins and cases | Fits model; material; colour |
-| Surge protectors, extension leads and UPS | Outlets; rated power (VA or W); battery runtime (UPS); cable length; plug type |
-| Networking (routers, switches, Wi-Fi adapters) | Standard (Wi-Fi 5, 6, 6E); speed; ports; range; interface (USB, PCIe) |
-| Printers and consumables | Type; connectivity; compatible models; ink or toner code; yield |
-| Presenters, controllers and other peripherals | Type; connection; battery; compatibility |
-| Security locks and cleaning kits | Lock type and cable length; kit contents |
-
-**Bundles [NEW, later phase]:** a bundle SKU (for example, laptop plus bag plus mouse) that deducts each component from stock when sold.
-
+The earlier fixed Laptop, Laptop Part and Accessory field tables, sub-types, condition and grade lists were removed by CR1. They survive only as example attribute sets an admin may create, for instance in the first end-to-end test (category "Laptops" with a single-select Brand and a numeric RAM attribute in GB, X15.4).
 ### 3.6 Images and documents
 
 - Multiple images per product, with a primary image.
@@ -181,15 +73,17 @@ Common to all accessories:
 
 ### 3.7 Pricing
 
-- A central price list sets the selling price per SKU, with price history (old price, new price, who changed it, when).
-- Optional branch price override, as confirmed in the Overview and sprints tab.
-- Only Super Admin, or a role granted a "Manage prices" permission, can change prices.
-- Front staff cannot override a price during a sale unless given that permission.
-- Cost is recorded at warehouse receipt. An average-cost method is used for margin and stock valuation reports, and any other method needs to be confirmed.
+- **Price range (CR8):** every price record has a minimum and a maximum. The maximum is the list price; there is no separate price field. 0 < min <= max. There is one base range that applies to all branches, and Super Admin or Warehouse Admin can add branch overrides (own min and max; bulk branch selection; prefilled from the base range; reason required, D7). The effective range of a branch is its override, else the base.
+- The effective range is used everywhere: items, stock views, sales, receipts, reports and the public API.
+- **Visibility (D8):** Super Admin and Warehouse Admin see all ranges. Branch Admin and Front Staff see only the effective range of their own selling branch, enforced in the API response. Another branch's stock view shows that branch's maximum only. The public API returns the maximum only, never the minimum.
+- Only Super Admin and Warehouse Admin set ranges and overrides (CR2); the per-person "Manage prices" grant is removed (D12). Every price change is audit-logged (who, item, branch, old and new values, reason).
+- Branch Admin may submit a price change request for their own branch (item, proposed max and min, reason); Super Admin and Warehouse Admin approve or reject (reject reason). One pending request per item per branch, withdrawable, notified through the single notification system, audit-logged (CR6b, P2, B15.7). Effective-dated prices are P2.
+- Price history screens come in Sprint 7 (B32.1, F33.1).
+- Cost is recorded at warehouse receipt. An average-cost method is used for margin and valuation reports. Cost is visible to Super Admin and Warehouse Admin only.
 
 ### 3.8 Stock per location
 
-Each SKU at each location carries: on hand, reserved, in transit, quarantined or damaged, and available, where available equals on hand minus reserved. Movements follow the specification's movement rules (Functional Workflow Specification section 11.2): a dispatch moves quantity from available to reserved at the sender and marks it in transit; receipt clears the reservation and credits the destination's on hand with the approved quantity only. An optional bin or shelf label is kept for warehouse locations. Reorder level is set per location, and low-stock alerts fire when available quantity falls to or below it.
+Each SKU at each location carries: on hand, reserved, quarantined, and available, where available equals on hand minus reserved. In transit is derived from open assignments; the sender's stock stays with the sender until the receiving Branch Admin approves. On a rejection the stock returns to the sender (section 5). An optional bin or shelf label is kept on stock rows. An optional reorder level is set per item per location (Super Admin or Warehouse Admin, also via CSV); low-stock alerts fire when available quantity falls to or below it. Every change goes through one stock service with ledger and audit rows.
 
 ### 3.9 Item lifecycle
 
@@ -200,66 +94,64 @@ Each SKU at each location carries: on hand, reserved, in transit, quarantined or
 
 ### 3.10 Search and filtering [NEW]
 
-- Search by name, SKU, brand or model.
-- Filter by category, brand, condition and price range.
-- Laptop filters by processor, RAM, storage, screen size and operating system.
-- Part filters by part type and compatible laptop model.
+- Search by name, SKU and searchable attributes.
+- Filter by category and by the category's searchable or filterable attributes (type-aware).
 - Filter by stock availability, by branch and by low stock.
+- The public API supports search and filter by category and searchable attributes, availability and branch prices (maximum only).
 
 ### 3.11 Bulk import and export [NEW]
 
-- Downloadable CSV templates per category (laptops, parts, accessories), each with that category's full specification columns.
+- CSV import for any category: category plus its attribute keys as columns, no fixed laptop columns and no `condition` column (B14.10, F15.13).
 - Import validates every row, reports errors with row numbers, and supports a dry run before committing.
-- Opening balances: existing stock is loaded through an "opening balance" import that writes stock ledger movements, never by editing balances directly.
-- Exports are available for products, stock balances and ledger history, and every export is audited.
+- Opening balances: existing stock is loaded through an "opening balance" import that writes stock ledger movements, never by editing balances directly. Unit cost feeds average cost and is visible to Super Admin and Warehouse Admin only.
+- Exports are audited. Audited exports of products, stock and ledger history arrive in Sprint 9.
+- A one-off data migration of existing laptop, accessory and part data into the generic model is a task (B11.4, D2): review and approve before it runs; the destructive drop is a separate release.
 
 ### 3.12 Validation rules
 
 - Quantities are positive whole numbers unless the unit of measure allows decimals.
-- Required fields depend on category, as set out above.
-- Prices cannot be negative. A selling price below cost triggers a warning.
-- Enumerated fields (condition, grade, RAM type, storage type) use managed lists, not free text.
+- Required fields depend on the category's attribute definitions; the server validates every value against its type, options and required flag.
+- Prices: 0 < minimum <= maximum for every price record; no negative prices.
+- Select and multi-select values must be among the defined options.
 - Stock balances cannot go negative.
 
-## 4. Warehouse requirements
+## 4. Warehouse requirements (CR7)
 
-Follow the specification's receiving workflow and GRN, with these additions:
+- **Warehouse page** per item: total, unassigned, in transit, assigned; search and filters by category attributes; low and zero flags. Visible to Super Admin and Warehouse Admin; a Branch Admin sees only their own branch's assignments; Front Staff get 403.
+- **Intake** (Super Admin, Warehouse Admin) creates unassigned warehouse stock. **Assign** to one or more branches in one action. **Adjustments** (damage, loss, found, count) with a reason, append-only. A **movement ledger** records every change. Notifications reuse the single notification system. Quantity-based tracking (D9). Concurrency-safe: every stock change goes through the one stock service with row locks, ledger and audit rows. Branch stock with no warehouse source is reconciled; reports include the warehouse.
+- **Supplier records** with name, contacts and terms, plus attachments (Sprint 11).
+- **Inspection and grading on receipt** for used and refurbished laptops: Sprint 11 (F52.1), as an ordinary category attribute set, not a fixed field.
+- **Stock states:** on hand, reserved, quarantined, available (available equals on hand minus reserved); in transit is derived from open assignments.
+- Receipts cannot be silently edited. Corrections use a reversal or adjustment. Duplicate submissions are prevented, and balances and ledger entries commit together.
 
-- **[NEW] Inspection and grading on receipt** for used and refurbished laptops, recorded per receipt line (grade, test results, condition notes and photos).
-- **Supplier records** with name, contacts and terms, plus attachments for the invoice and delivery note.
-- **Stock states:** available, reserved, in transit, quarantined or damaged.
-- Receipts cannot be silently edited. Corrections use a reversal or adjustment.
-- Duplicate submissions are prevented, and balances and ledger entries commit together.
+## 5. Transfers and assignments
 
-## 5. Transfers
+Warehouse to branch ("assign warehouse stock to branches": Super Admin and Warehouse Admin) and branch to branch ("assign stock to another branch": Super Admin, and Branch Admin for their own branch's stock only; D11). Warehouse Admin cannot assign between branches; Front Staff cannot assign.
 
-Warehouse to branch (Warehouse Admin only) and branch to branch (Branch Admin) both follow the same pattern:
-
-1. Sender chooses the destination, items and quantities (and, for branch transfers, a reason).
-2. The system validates available stock and reserves the quantities. They show as In transit.
-3. The destination is notified in the app.
-4. The destination enters the quantity that actually arrived for each item, then chooses approve all, approve partially (with a note) or reject (with a reason). Any shortfall is a discrepancy.
-5. Only the approved quantities are credited to the destination. The sender cannot approve receipt.
-6. An unresolved shortfall stays linked to the transfer as a discrepancy until resolved by one of: return to sender, confirm loss, record damage, or another authorised disposition. Any admin role (Super Admin, Warehouse Admin, Branch Admin) may resolve it, within the branches they are allowed to act in. Front staff cannot.
-7. **[NEW]** Transfers not confirmed within a configurable time (suggested 48 hours) trigger a reminder and appear on dashboards as overdue.
-8. **[NEW]** Discrepancy resolution paths are part of the Phase 1 acceptance criteria, since partial receipts will occur from day one.
+1. The sender chooses the destination (one or several branches for a warehouse assignment), items and quantities. Over-assignment is blocked.
+2. The system validates available stock. The stock stays with the sender (the warehouse or the sending branch) and shows as in transit until the receiving Branch Admin approves.
+3. The destination is notified in the app (single notification system, D14).
+4. The receiving Branch Admin of that branch (or Super Admin) approves or rejects. Front Staff and Warehouse Admin cannot approve receipts.
+5. **Rejection (CR3):** the stock returns to the sender (the warehouse unassigned stock for a warehouse transfer, the sending branch for a branch transfer). A reason is required, the status becomes Rejected, and the event is audit-logged. Rejected stock does not stay reserved as a flagged discrepancy any more.
+6. Only approved quantities are credited to the destination. Partial or short receipts keep the manual resolution path until decided otherwise (D13).
+7. Transfers not confirmed within a configurable time (suggested 48 hours) trigger a reminder and appear on dashboards as overdue (Sprint 4).
+8. Assignments are listed with their status; a Branch Admin sees only their own branch's assignments.
 
 ## 6. Sales
 
-- Users record sales in the system, in the branch they are working in. Staff search for the item, enter the quantity and confirm. The system blocks a sale if any item's quantity is more than the stock available at that branch.
-- Prices come from the price list.
-- Payment methods: cash, mobile money, card, and split payments across methods. Methods are configurable.
-- **[NEW] Customer details:** optional for most sales, with name and phone required for warranty-bearing items so claims can be traced.
-- **[NEW] Receipt:** unique reference, branch, staff, items, prices, total, payment method and time. It can be printed or shared digitally.
-- **[NEW] Discounts:** only by a role with discount permission, with a mandatory reason and a recorded limit.
-- **[NEW] Daily close:** each branch reconciles cash and mobile money totals against recorded sales at the end of the day, with variances logged.
-- Sale confirmation, stock deduction, ledger entry and audit event succeed or fail together.
-- Completed sales are never edited. Cancellations, refunds and exchanges use reversal workflows linked to the original sale. Sale statuses are Completed, Cancelled, Refunded and Exchanged.
-- Sales history filters by branch, staff, date, item and payment method.
+- Users record sales in the branch they are working in (Super Admin, Branch Admin of that branch, Front Staff at the selected branch; Warehouse Admin cannot sell). The system blocks a sale if any item's quantity is more than the stock available at that branch.
+- **Price per line (CR8):** the line price is prefilled with the branch's effective maximum; the seller may lower it. The sale is rejected on the server if any line is outside the branch's effective [min, max] range, inclusive, and no role is exempt (Super Admin included; D6). Each line snapshots the maximum, minimum, actual price and discount. Entered against list price and blocked attempts are audit-logged.
+- **Customer details (CR5a, D4):** name and contact required on every sale, email optional but prompted, formats validated, stored with the sale, visible only to roles that can view the sale, changes audit-logged. A repeat-customer match by phone is P2. Data protection (Ghana DPA 2012): consent wording stored with each sale, retention and role access (D17, UNKNOWN until the owner and legal confirm).
+- **E-receipt (CR5b, D5):** a unique, sequential, gap-free, immutable receipt number (counter under a lock). Contents: shop, branch, date and time, number, served by, customer name and contact, items with name, category, key attributes, quantity and actual price, totals and a thank-you. A PDF is downloadable from the sale by anyone who can view the sale (Super Admin all, Branch Admin and Front Staff own branch). Sharing by email and by a secure, unguessable, expiring and revocable link to a mobile-friendly public page; downloads and shares are audit-logged. A receipt never shows the minimum price or a discount against the range.
+- **Void or reverse (CR5b):** completed sales are never edited in place. Super Admin and Branch Admin (own branch) can void with a reason; this creates a reversal linked to the original and issues a new receipt or credit note.
+- Payment methods: cash, mobile money, card; split payments in Sprint 6 (F27.1).
+- Sale confirmation, stock deduction, ledger entry, receipt number and audit event succeed or fail together.
+- **Daily close** (Sprint 6) and **returns and refunds** (partial, Sprint 6).
+- Sales history filters by branch, staff, date, item and payment method (richer filters in Sprint 7).
 
 ## 7. Adjustments, returns and reversals
 
-- Adjustment types: damaged, expired, count variance, found stock, entry correction, restockable return.
+- Adjustment types: damage, loss, found stock, count variance (warehouse adjustments, CR7, Super Admin and Warehouse Admin) plus entry correction and restockable return (Sprint 4 and later).
 - Every adjustment needs a mandatory reason and, where policy requires, approval.
 - Reversals create a separate compensating movement linked to the original, which stays visible.
 - **[NEW] Stock counts:** a basic stocktake workflow (count, compare, approve variances) is planned for after launch.
@@ -270,29 +162,26 @@ Warehouse to branch (Warehouse Admin only) and branch to branch (Branch Admin) b
 
 **Dashboard data:** endpoints return the figures each dashboard needs (stock per branch, quantities in transit, low stock, recent activity), scoped to the user's role and branch. How they are shown is described in the Frontend tab.
 
-**Reports:**
+**Reports (CR5c, B14.15, B15.3):**
 
-- Sales summaries by day, week and month, and by branch, staff, product and payment method
-- Stock balance by location, low stock and stock-outs
-- GRN and supplier receiving history
-- Dispatch and transfer history, discrepancies and overdue in-transit stock
-- Adjustment, return and reversal history
-- User activity and approval history
-- **[NEW]** Stock valuation and gross margin (visible to authorised roles only)
-- **[NEW]** Ageing stock, showing items that have not moved in a set number of days
+- **Sales reports:** by period, items, totals, staff, category and discount totals.
+- **Stock reports:** levels per category and item, low and zero stock, transfers and assignments in and out, and warehouse stock and movements.
+- Daily, weekly and monthly reports are generated on a schedule, kept as downloadable history, and can also be generated on demand for any range. Formats: PDF and CSV or Excel (D3). Stored immutably with a checksum; generation and download are audit-logged.
+- **Scope:** Super Admin all branches (filters: branch, category, staff); Branch Admin own branch, sales and stock; Warehouse Admin stock only, all branches and the warehouse; Front Staff none.
+- Later (Sprints 8 and 9): ageing, valuation, margin, operational history, audited exports.
 
 ## 9. Audit and tracking
 
-- The audit trail is append-only. No application role can edit or delete it.
-- Each event records user ID, role and workspace, active branch, action, reference, previous and new values, timestamp, and IP or device.
-- Events include logins, failed logins, logouts, account and role changes, branch access and switches, receipts, dispatches, receiving decisions, transfers, sales, cancellations, refunds, exchanges, role switches, shortfall resolutions, adjustments, approvals, exports and sensitive admin changes.
-- **User track record:** each user's page shows their full timeline of logins, branch switches, sales, adjustments, transfers and approvals, filterable by date, branch and action type.
+- The audit trail is append-only and read-only for everyone. No application role can edit or delete it.
+- Each event records user ID, role and workspace, active branch, action, reference, previous and new values (who, what, when, before, after), timestamp, and IP or device.
+- **Access (CR4):** Front Staff have no audit access (403 on every audit endpoint). Branch Admin sees actions of users in their own branch. Warehouse Admin sees actions of warehouse users. Super Admin sees everything with filters (job type or role, date range, branch, action type, user). Scope is applied in the backend query, not the frontend. Menus, pages, endpoints, dashboard widgets and exports outside a role's scope are removed.
+- Events include category, attribute, item, price and range changes; warehouse intake, adjustment, assignment, receipt and rejection; sales (entered price against list price, blocked out-of-range attempts); receipt downloads and shares; report generation and download; price change requests; user changes; and logins, role and branch changes, exports and sensitive admin changes.
 - The stock ledger is append-only. Each movement references its source transaction and carries location, item, quantity, user and time.
 
 ## 10. Integrations [NEW]
 
-- **Read-only API for the website:** product search, product detail and availability by branch, secured with an API key and rate limits. It exposes no costs, customers or sales data.
-- **Lead capture and AI agent:** consume the same API so recommendations reflect live stock. Not scheduled in this plan: they can start once the website API is released in Sprint 9.
+- **Read-only API for the website:** product search by category and searchable attributes, product detail and availability by branch with the branch's maximum price, secured with an API key and rate limits (Sprint 10 hardening). It never returns the minimum price, costs, customers or sales data.
+- **Lead capture and AI agent:** consume the same API so recommendations reflect live stock. Not scheduled in this plan.
 
 ## 11. Non-functional requirements
 
@@ -303,122 +192,35 @@ Warehouse to branch (Warehouse Admin only) and branch to branch (Branch Admin) b
 - **Testing:** automated tests for permissions, branch isolation (with the cross-branch exception), partial receiving, concurrency and reversals.
 - **DevOps:** the project has no established setup, so allow time for hosting, deployment, migrations, rollback and monitoring.
 
-## 12. Backend sprint plan
+## 12. Backend plan by sprint
 
-Each sprint is 5 working days. Days below list the backend work only. The Frontend tab has the matching screens, and the Overview and sprints tab has the sprint goals and release points. Anything not listed here (barcodes, scanning, POS and the other items in section 14) is not scheduled.
+The authoritative plan (task IDs, days, dependencies, acceptance criteria) is `tasks.md` at the workspace root. This is a summary. In this working copy it is context for the frontend: the contract the backend publishes gates the frontend sync step (F14.2).
 
-### Sprint 1 (Days 1 to 5)
-
-- **Day 1:** scope and permission table (4 roles, plus per-person permissions such as Receive stock, Manage prices and discount), for owner approval; data model (users, roles, branches, items, stock balances, stock movements, dispatches, sales); endpoint list as the API contract (OpenAPI); repo, environments and CI; one check command; short requirements digest.
-- **Day 2:** schema and migrations; user model and ID generator (SA- and USR-); login, logout, hashing, sessions, rate limit and login log; permission checks by role and branch; seed data (SA-0001, 3 branches, sample items with stock).
-- **Day 3:** working-branch selection and switching endpoints; branch management API; user management API (auto ID, role, branch, deactivate, reset password, grant per-person permissions such as Receive stock); dashboard shell data.
-- **Day 4:** item API (common fields, key specs, draft or active) with the item field definitions per category; one image upload; stock balances and the movement log (one service for every stock change, atomic with row locks); stock query API.
-- **Day 5:** warehouse receipt API (supplier name, items, quantities, cost); dispatch API (Warehouse Admin only, quantities in transit); branch receiving API (quantity per line, shortfall flagged); queries for what is waiting at each branch.
-
-### Sprint 2 (Days 6 to 10)
-
-- **Day 6:** sale API (price from the item, payment method, stock deducted, overselling blocked) and sales list per branch; find and search API including other branches' quantities; CSV import API (items and opening quantity per location, with an error report); cancel sale API (Super Admin and Branch Admin, reason required, reversal entry).
-- **Day 7:** dashboard and activity log endpoints; basic discrepancy resolution for dispatch shortfalls (return to sender, confirm loss, record damage), with a mandatory note, through the stock service with ledger and audit entries.
-- **Day 8:** end-to-end, permission and branch-isolation tests; bug fixes.
-- **Day 9:** performance check, security check of the MVP endpoints, backups and restore test, and fixes.
-- **Day 10:** production deployment (after the owner's go-ahead); load real data and create users; short admin notes. MVP release (`v1.0.0`).
-
-### Sprint 3 (Days 11 to 15)
-
-- **Day 11:** fixes from real use (data, performance) and scheduled backups.
-- **Day 12:** typed laptop specification fields with validation and filter columns.
-- **Day 13:** part specifications, the compatibility catalogue, and "parts for laptop model X" search.
-- **Day 14:** accessory specifications and filters; warranty terms on items (type and months) and the warranty end date calculated on each sale line.
-- **Day 15:** split items into product and variant, with data migration; several images per product with a primary image, and spec-sheet attachments. Release `v1.1.0`.
-
-### Sprint 4 (Days 16 to 20)
-
-- **Day 16:** branch-to-branch transfers: create, validate and reserve, in transit.
-- **Day 17:** transfers: receive, shortfalls, and the Sprint 2 discrepancy resolution extended to branch-to-branch transfers (plus any other authorised disposition).
-- **Day 18:** stock adjustments and reversals with a mandatory reason and approval.
-- **Day 19:** notifications (incoming stock, shortfalls, low stock, pending approvals) and their API; the overdue-transfer reminder job (configurable, suggested 48 hours, section 5 step 7), run by the scheduler set up in DevOps step O4.1.
-- **Day 20:** buffer, regression and release. Release `v1.2.0`.
-
-### Sprint 5 (Days 21 to 25)
-
-- **Day 21:** branch access requests and approvals.
-- **Day 22:** multi-role assignment by Super Admin, role switching (the selected role's permissions and dashboard only, switch logged), and a permissions review.
-- **Day 23:** price history, the manage prices permission, and the below-cost warning.
-- **Day 24:** user activity and stock movement history endpoints.
-- **Day 25:** security review, performance check, tests, documentation and buffer. Release `v1.3.0`. Phase 1 complete.
-
-### Sprint 6 (Days 26 to 30)
-
-- **Day 26:** price lists.
-- **Day 27:** branch price override.
-- **Day 28:** discounts with permission and a reason.
-- **Day 29:** receipt data (reference, items, totals, warranty end date where applicable).
-- **Day 30:** customer details (required for warranty items). Release `v2.1.0`.
-
-### Sprint 7 (Days 31 to 35)
-
-- **Day 31:** split payments.
-- **Day 32:** daily close (cash-up).
-- **Day 33:** returns and refunds through reversals.
-- **Day 34:** sales history filters and role dashboard data.
-- **Day 35:** hardening and release `v2.2.0`.
-
-### Sprint 8 (Days 36 to 40)
-
-- **Day 36:** sales reports (by period, branch, staff, product, payment method).
-- **Day 37:** stock balance, low stock and ageing reports.
-- **Day 38:** receipt, supplier, transfer and shortfall reports.
-- **Day 39:** adjustment and reversal history, stock valuation and margin.
-- **Day 40:** audited CSV exports and release `v2.3.0`.
-
-### Sprint 9 (Days 41 to 45)
-
-- **Day 41:** read-only website API: search and product detail.
-- **Day 42:** availability by branch, API keys and rate limits (no cost or customer data exposed).
-- **Day 43:** inspection and grading per receipt line (warranty terms moved to Sprint 3).
-- **Day 44:** supplier records.
-- **Day 45:** security review, buffer and release `v2.4.0`. Phase 2 complete.
+- **Sprints 1 and 2 (Days 1 to 10):** built and verified, MVP `v1.0.0`.
+- **Sprint 3 (Days 11 to 15), `v1.1.0`: all change requests.** B11.1 and B11.2 done; B11.3 partial (legacy `Item.key_specs`, catalog and mandatory Brand remain); B11.4 migrations exist but the review and approval gate is missing. Then: B12.1 permission matrix (CR2), B12.2 to B12.5 generic categories and attributes (CR1), B12.6 warehouse model, B12.7 to B12.9 price ranges, overrides and notifications, B13.1 rejection returns stock (CR3), B13.2 permissions, B13.6 to B13.9 range enforcement and customer on sales, B13.10 to B13.14 warehouse assignment, adjustments and levels, B13.13 filter layer, B14.1 scoped audit (CR4), B14.2 contract 0.10.0, B14.10 CSV import for generic categories, B14.11 to B14.16 receipts, reports and void, B14.17 public API maximum price only, B15.x reports, scheduler, price change requests and release.
+- **Sprint 4 (Days 16 to 20), `v1.2.0`:** B16.1 branch adjustments and reversals; reminders; carry-over.
+- **Sprint 5 (Days 21 to 25), `v1.3.0`:** B21.1 branch access requests, B22.1 SA-only role assignment, security review.
+- **Sprint 6 (Days 26 to 30), `v2.1.0`:** split payments, daily close, partial returns and refunds.
+- **Sprints 7 to 9 (Days 31 to 45), `v2.2.0` to `v2.4.0`:** role dashboards and history, extended reports (ageing, valuation, margin), audited exports, structured logging, media policy.
+- **Sprint 10 (Days 46 to 50), `v2.5.0`:** website integration with hashed API keys, rate limits, product detail and caching.
+- **Sprint 11 (Days 51 to 55), `v2.6.0`:** inspection and grading, supplier records, final hardening.
 
 ## 13. Backend acceptance criteria
 
-Grouped by the release points in the Overview sprint plan, to match the Frontend acceptance criteria and DevOps section 12.
+### Sprint 3 (`v1.1.0`, change requests CR1 to CR9)
 
-### MVP (end of Sprint 2, `v1.0.0`)
+- No hard-coded categories or fields; a fresh install has none; categories and attributes are managed by Super Admin and Warehouse Admin only; item attributes are validated server-side.
+- The CR2 matrix is enforced by server-side 403 responses, with a test for every role and action.
+- Every price has a minimum and maximum; a sale is rejected if any line is outside the branch's effective range (no role exempt); Branch Admin and Front Staff never receive a range other than their own branch's effective range; the public API returns the maximum only.
+- Rejecting a transfer returns stock to the sender, with a reason and an audit entry.
+- Every sale carries customer details; every completed sale has an immutable e-receipt with a sequential number; void creates a reversal with a new receipt or credit note.
+- Reports (sales and stock) are generated on schedule and on demand, stored immutably and scoped per role; audit entries are scoped per role and Front Staff get 403.
+- The warehouse module (intake, assignment to several branches, adjustments, movement ledger, levels) works with concurrency-safe stock changes.
 
-- Each user has one unique generated login ID (SA format for Super Admins, neutral format for everyone else).
-- Front staff can select their working branch after login and see only that branch's data. Other users can access only their authorised branches.
-- Items can be created with the common fields and key specs, saved as Draft and activated.
-- Warehouse Admin can record receipts, and the system updates warehouse balances and ledger entries.
-- Warehouse Admin can dispatch stock to a branch, and the stock becomes in transit.
-- The destination branch can approve full or partial quantities, or reject with a reason, and any shortfall is flagged as a discrepancy linked to the dispatch.
-- A dispatch discrepancy can be resolved by any admin role (not front staff) by return to sender, confirmed loss or recorded damage, and stays traceable.
-- Front staff can complete a sale only for items in stock at their working branch, and each sale deducts stock and writes a sales record, ledger movement and audit event together.
-- Super Admin and Branch Admin can cancel a sale with a reason, through a reversal linked to the original.
-- Any user can look up other branches' stock for a selected item (branch name and quantity only).
-- Existing stock can be loaded by CSV as opening balances.
-- All movements and decisions are traceable by user, branch, role and time.
+### Later releases
 
-### Phase 1 complete (end of Sprint 5, `v1.3.0`)
-
-- Every item can be created with its full specification (laptops, parts, accessories) and warranty terms, items are split into product and variant, and products hold several images and spec sheets.
-- A user with more than one role can switch role, and only the selected role's permissions apply.
-- Branch Admin can start a branch-to-branch transfer with stock validation. The destination approves fully, approves partially or rejects, and only approved quantities are credited.
-- Partial and rejected receipts on branch-to-branch transfers create a discrepancy that can be resolved by return, confirmed loss or recorded damage, and stays traceable.
-- Authorised users can submit and approve adjustments and reversals, and no one other than a Super Admin can approve their own request.
-- Notifications are generated for the configured workflow events, including overdue transfers.
-- Users other than front staff can request temporary access to another branch, and only the destination Branch Admin or a Super Admin can approve it.
-- Only Super Admins can assign multiple roles.
-- Price history is kept, only authorised roles can change prices, and a selling price below cost triggers a warning.
-- Each user's track record shows their logins, branch switches, sales, adjustments, transfers and approvals.
-- Automated tests cover role permissions, branch isolation (with the cross-branch exception), partial receiving, transfer discrepancies, stock concurrency and reversals.
-
-### Phase 2 complete (end of Sprint 9, `v2.4.0`)
-
-- Selling supports price lists with branch overrides, discounts with permission and a reason, receipts, customer details (required for warranty items), split payments, daily close, and returns and refunds through reversals.
-- Dashboards and reports show accurate branch and warehouse data, and exports are audited.
-- The website API returns search results and availability by branch without exposing costs, customers or sales data.
-- Inspection and grading are recorded per receipt line, and supplier records are kept.
-
+- Phase 1 (`v1.3.0`): branch-level adjustments and reversals, notification centre, branch access requests, SA-only multi-role assignment, security review.
+- Phase 2 (`v2.6.0`): split payments, daily close, returns and refunds, extended reports and exports, website API with hashed keys, inspection and grading, supplier records.
 ## 14. Deferred for a later update
 
 These were specified earlier and are left out for now. They will be added in a later update.
@@ -429,7 +231,7 @@ These were specified earlier and are left out for now. They will be added in a l
 - Per-piece warranty and repair tracking.
 - **POS integration:** tills, receipt printers and scanners connected to the sales screen, to be planned.
 - **Hardware:** a label printer and barcode scanners.
-- **Bundles:** a bundle SKU that deducts each component when sold (section 3.5).
+- **Bundles:** a bundle SKU that deducts each component when sold.
 - **Stocktake workflow:** count, compare, approve variances (section 7).
 - **Email and SMS notifications:** in-app notifications only for now (section 8).
 - **Offline mode:** the system is online-only (Overview, confirmed assumptions).

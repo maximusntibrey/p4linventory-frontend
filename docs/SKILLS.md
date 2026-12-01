@@ -1,6 +1,6 @@
 # SKILLS.md: Technical Reference for the Inventory & Warehouse System
 
-> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [TASKS](TASKS.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
+> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Tasks, sprints and decisions D1 to D22 are in `tasks.md` at the workspace root (the only task file). Updated 2026-11-30 to the verified state and change requests CR1 to CR9; change requests win over older text.
 >
 > Section references such as "BE s3.8" use the abbreviations in Appendix C.
 
@@ -13,26 +13,27 @@
 - Move stock from the warehouse to branches, and later between branches, with a clear trail and handling of shortfalls
 - Record sales so stock reduces automatically
 - Give every action an owner, a time and a branch
-- Show stock on the company website through a read-only API (Sprint 9)
+- Show stock and the maximum price on the company website through a read-only API (Sprint 10)
 
 **Main modules:**
 - accounts, roles - Users, login IDs, roles, default workspace
 - branches, branch_access - Locations, permanent branch, temporary access requests and switch log
-- inventory - Products, variants (SKU), categories, specifications, stock balances
-- warehouse - Suppliers, goods receipts (GRN)
+- inventory - Items (SKU), user-defined categories and attribute definitions, price ranges and branch overrides, stock balances (the product and variant split is no longer scheduled)
+- warehouse - Intake, assignment to branches, adjustments, movement ledger (CR7); suppliers later (Sprint 11)
 - transfers - Dispatches and branch-to-branch transfers, receiving decisions, discrepancies
-- sales - Sales, payments, customers, receipts, cancellations
+- sales - Sales with customer details, price per line within the branch range, immutable e-receipts, shares and void or reversal
 - stock_ledger - The append-only record of every stock movement
 - approvals - Approval requests and decisions
 - notifications - In-app notifications
-- reports - Dashboards, report queries, exports
+- reports - Dashboards, scheduled and on-demand sales and stock reports with stored history, exports
 - audit - The append-only audit trail
 
-**Intended users:**
-- Super Admin (everything, every branch)
-- Warehouse Admin (items, receipts, dispatch, sees cost)
-- Branch Admin (runs a branch, receives, sells, cancels sales, no cost)
-- Front Staff (sells, finds items, receives where permitted, no cost)
+**Roles and what each sees and does in the UI (CR2, final matrix; the server enforces it with 403):**
+- **Super Admin (SA).** Everything in every branch. Menu includes Items, Categories, Warehouse, Stock, Sales, Reports, Audit log, Users, Branches and Price requests (planned menu; the real `/me` menu per role is verified by X13.1). Manages categories, attributes and items; sets base price ranges and branch overrides; runs warehouse intake, adjustments and assignment; assigns stock between branches; approves or rejects receipts; sells within the range; voids sales; downloads and shares e-receipts for all branches; sees all sales and stock reports; sees the whole audit log with filters; approves or rejects price change requests, including their own. Sees cost.
+- **Warehouse Admin (WA).** Manages categories, attributes and items; sets price ranges and overrides; runs intake, adjustments and assignment to branches; approves or rejects price change requests; sees stock reports for all branches and the warehouse; audit log limited to warehouse users. Sees cost. Cannot sell, cannot approve or reject receipts, cannot assign between branches, no sales reports.
+- **Branch Admin (BA).** Runs one branch. Sees items, specs and the effective price range of the own branch only (other branches show the maximum); sees stock of own and other branches; sees the warehouse page for the own branch's assignments only; approves or rejects incoming receipts for the own branch (a rejection needs a reason and returns stock to the sender); assigns the own branch's stock to another branch; sells; downloads and shares own-branch e-receipts; voids own-branch sales; sees own-branch sales and stock reports; submits and tracks price change requests for the own branch; audit log limited to own-branch users. No cost, cannot manage items or ranges.
+- **Front Staff (FS).** Chooses a working branch after login. Sells at that branch (customer details required, price per line within the range), downloads and shares that branch's e-receipts, sees items, specs, own-branch range and stock of own and other branches. No Warehouse page, no reports, no audit log, no approvals, no void, no cost.
+- `central_warehouse` is the all-warehouses role (owner decision 2026-11-30): Super-Admin-level view and management of every warehouse, no selling, no user management; planned in F12.1 (D10); today it is built read-only. Only Super Admins can assign more than one role (planned F23.1).
 
 ## Technology Stack
 
@@ -42,12 +43,12 @@
 | Database | PostgreSQL | Approved |
 | Frontend | React | Approved |
 | Frontend tooling | TypeScript, Vite, React Router, TanStack Query, react-hook-form with zod | Proposed |
-| Styling and icons | Tailwind CSS with the design tokens in FE s2; Lucide icons | Proposed (Tailwind); Approved (Lucide) |
+| Styling and icons | Verified in code: MUI 9 (Mantis template shell) with project design tokens, `@fontsource` fonts, `@ant-design/icons`. The earlier Tailwind and Lucide proposal was not adopted | Built |
 | API style | REST over JSON, versioned URLs, session-based login | Approved |
 | API contract | OpenAPI document, published by the backend first | Approved (OVR s3); generator drf-spectacular [P] |
 | Tests | pytest with pytest-django and factory-boy; Vitest, React Testing Library, Playwright, axe | Proposed |
 | Quality tools | ruff, mypy or django-stubs, bandit, pip-audit; ESLint, Prettier, npm audit | Proposed |
-| Hosting, domains, object storage | Not chosen | Open (DEVOPS s12, step O1.1; GAP-H01) |
+| Hosting | Railway (production and staging live); uploads on a Railway Volume | Decided (O1.1 done) |
 | Error monitoring | Sentry on both sides | Proposed (BE s11 requires "error monitoring"; DEVOPS s8) |
 
 ## System Architecture
@@ -115,7 +116,7 @@ Browser (React)  --HTTPS, session cookie, JSON-->  Django REST API  -->  Postgre
 - Front staff choose a working branch after login. Every request then uses that branch. They can switch during the day and each switch is logged.
 - Other users have one permanent branch. Working at another branch needs an approved request with a reason, approved by the destination Branch Admin or a Super Admin.
 - Combined roles: a user with more than one role switches between them. Switching changes the whole view (menu, home dashboard, screens) to the selected role, the server applies only that role's permissions, and each switch is logged.
-- Per-person permissions (Receive stock, Manage prices, discount) are granted by a Super Admin, from the user edit screen until the Sprint 5 role screen.
+- Per-person permission grants for prices and receiving are removed by CR2 (D12): `manage_prices` can no longer be granted to Branch Admin or Front Staff and Front Staff cannot approve receipts. The permission matrix is the CR2 matrix in [3-Backend-Requirements.md](3-Backend-Requirements.md) section 2.
 - Cross-branch stock lookup: any logged-in user may see other branches' quantity for an item, branch name and quantity only. This is an explicit exception to branch isolation.
 
 **Enforcement.** Every protected action is checked on the server against role, active branch and any approved access. Use permission classes plus service-layer checks for critical operations.
@@ -129,50 +130,52 @@ Only rules approved in the current documents are listed as approved. Anything ma
 **Locations and branches**
 - One central warehouse and multiple branches. Each location holds its own stock balances.
 - Branches can be activated and deactivated. Deactivation keeps history.
-- Warehouse-to-branch assignment is restricted to Warehouse Admin and Super Admin.
+- Assigning warehouse stock to branches: Super Admin and Warehouse Admin. Assigning stock between branches: Super Admin, and Branch Admin for the own branch's stock only (D11). Warehouse Admin and Front Staff cannot assign between branches.
 
 **Items**
-- Categories are Laptop, Laptop Part and Accessory, each with a sub-type.
+- **Categories are user-defined (CR1).** No hard-coded categories, sub-types, brand, condition or grade lists; nothing is seeded. Super Admin and Warehouse Admin manage categories and attribute definitions (label, auto key, type, required, unit, options, searchable, show-in-list, order, help text). Brand, type, model and specs are ordinary attributes. A category with items is deactivated, never deleted.
 - Item status is Draft, Active or Discontinued. Only Active items can be received, assigned or sold.
-- An item needs at least one image.
+- Item core: name, SKU, category, status, base price range, pictures and notes, plus category attributes validated on the server. Pictures are optional until F15.14 decides otherwise (UNKNOWN).
 - Items with transaction history cannot be deleted. Edits are audited with before and after values. Duplicate warnings fire on matching SKU or near-identical name and model.
 - Stock is a quantity per SKU at each location. Individual pieces are not tracked.
 
 **Pricing**
-- A price list sets the selling price per SKU with history, and an optional branch override. Only Super Admin or a role with Manage prices can change prices.
-- A selling price below cost triggers a warning.
+- **Price ranges (CR6, CR8).** Every price has a minimum and a maximum (0 < min <= max); the maximum is the list price and there is no separate price. A base range applies to all branches; Super Admin and Warehouse Admin add branch overrides (reason required). The effective range (override, else base) is used everywhere. Super Admin and Warehouse Admin see all ranges; Branch Admin and Front Staff see only the own branch's effective range; other branches show the maximum only; the public API returns the maximum only. A sale line outside the effective range is rejected for every role.
+- Price changes are audit-logged. Price change requests (Branch Admin proposes for the own branch, Super Admin or Warehouse Admin decides, one pending per item per branch) are P2 (CR6b). Price history screens and the below-cost warning belong to Sprint 7 and later.
 - Cost is recorded at warehouse receipt. Average cost is used for valuation and margin.
 
 **Warehouse receiving**
 - A receipt records supplier, items, quantities and cost, and gets a unique reference. Balance and ledger entries commit together. Duplicate submission is blocked. Receipts are never silently edited.
 
 **Transfers**
-- Warehouse Admin dispatches to a branch. Branch Admin starts a branch-to-branch transfer, with a reason.
-- The system validates available stock and reserves it. It shows as in transit. In-transit stock cannot be sold by the sender or the receiver.
-- The destination enters the quantity that arrived and chooses approve all, approve partially with a note, or reject with a reason. Only approved quantities are credited. The sender cannot approve receipt.
-- At a branch, receiving is done by Branch Admin and by front staff who hold the Receive stock permission, granted per person by a Super Admin.
-- A shortfall stays linked to the transfer as a discrepancy until resolved by return to sender, confirmed loss, recorded damage, or another authorised disposition. Any admin role (Super Admin, Warehouse Admin, Branch Admin) may resolve it within its allowed branches; front staff cannot. Basic resolution for dispatch shortfalls is in the MVP (Sprint 2), extended to branch transfers in Sprint 4.
+- Warehouse intake creates unassigned stock; Super Admin or Warehouse Admin assigns it to one or more branches in one action (over-assignment blocked). Branch Admin starts a branch-to-branch transfer of the own branch's stock, with a reason.
+- The system validates available stock. The stock stays with the sender and shows as in transit until the receiving Branch Admin approves. In-transit stock cannot be sold by the sender or the receiver.
+- The receiving Branch Admin (or Super Admin) enters the quantity that arrived and approves, or rejects with a reason. Only approved quantities are credited. The sender, Warehouse Admin and Front Staff cannot approve receipt.
+- **Rejection (CR3):** a rejection returns the stock to the sender (warehouse for warehouse-to-branch, sending branch for branch-to-branch), status Rejected, reason required, audit-logged. Rejected stock no longer stays reserved as a discrepancy.
+- Partial or short receipts keep the manual resolution path (return to sender, confirmed loss, recorded damage) for now (D13). Any admin role resolves within its allowed branches; Front Staff cannot.
 - Transfers not confirmed within a set time (suggested 48 hours) trigger a reminder and appear as overdue.
 
 **Sales**
-- Sales are recorded in the branch the user is working in. The system blocks a sale when any quantity exceeds stock available at that branch.
-- Prices come from the price list. Front staff cannot override a price without permission.
+- Sales are recorded in the branch the user is working in (Super Admin, Branch Admin own branch, Front Staff at the selected branch; Warehouse Admin cannot sell). The system blocks a sale when any quantity exceeds stock available at that branch.
+- The line price is prefilled with the branch maximum; the seller may lower it within the effective range (CR8). Entered against list price and blocked attempts are audit-logged.
 - Payment methods: cash, mobile money, card, and split payments. Methods are configurable.
-- Customer name and phone are required for warranty-bearing items. Otherwise optional.
+- Customer name and contact are required on every sale, email is optional but prompted (CR5a, D4). Customer details are visible only to roles that can view the sale; changes are audit-logged; consent wording and retention follow the Ghana DPA 2012 (D17, retention UNKNOWN).
 - Discounts only by a role with discount permission, with a mandatory reason and a recorded limit.
 - Sale confirmation, stock deduction, ledger entry and audit event succeed or fail together.
-- Completed sales are never edited. Cancel, refund and exchange use reversal workflows linked to the original sale. Super Admin and Branch Admin may cancel with a reason.
+- Completed sales are never edited in place. Super Admin and Branch Admin (own branch) can void or reverse with a reason, which issues a new receipt or credit note (CR5b). Refunds and exchanges follow in Sprint 6. Every sale has an immutable e-receipt with a unique sequential number (D5), PDF download, email share and a secure expiring revocable link to a mobile-friendly public page; a receipt never shows the minimum price.
 - Daily close: each branch reconciles cash and mobile money totals with recorded sales; variances are logged.
 
 **Adjustments and reversals**
-- Adjustment types: damaged, expired, count variance, found stock, entry correction, restockable return. Every adjustment has a mandatory reason and approval where policy requires.
+- Warehouse adjustment types (CR7): damage, loss, found, count, reason mandatory, append-only, Super Admin and Warehouse Admin. Other types (expired, entry correction, restockable return) and branch-level adjustments come in Sprint 4. Every adjustment has a mandatory reason and approval where policy requires.
 - A reversal is a separate compensating movement linked to the original, which stays visible.
 
-**Notifications.** In-app only for now. Events: incoming transfers, transfer status changes, access requests and decisions, low stock, discrepancies, overdue transfers and pending approvals. Notifications never grant permissions or approve anything.
+**Notifications.** One in-app system (D14), optional email later. Events: assignments and incoming transfers, decisions, price change requests, low stock, discrepancies, overdue transfers and pending approvals. Notifications never grant permissions or approve anything.
 
-**Audit.** Append-only. Each event records user ID, role and workspace, active branch, action, reference, previous and new values, timestamp and IP or device. Events include logins, failed logins, logouts, account and role changes, branch access and switches, receipts, dispatches, receiving decisions, transfers, sales, cancellations, refunds, exchanges, role switches, shortfall resolutions, adjustments, approvals, exports and sensitive admin changes.
+**Audit (CR4).** Append-only and read-only for everyone. Access: Front Staff none (403), Branch Admin own-branch users, Warehouse Admin warehouse users, Super Admin all with filters (job type or role, date range, branch, action type, user); scope is applied in the backend query. Each event records user ID, role and workspace, active branch, action, reference, previous and new values, timestamp and IP or device. Events include category, attribute, item, price and range changes, warehouse intake, adjustment, assignment, receipt and rejection, sales (entered against list price, blocked attempts), receipt downloads and shares, report generation and downloads, price change requests, user changes, logins, role changes and exports.
 
-**Website API.** Read-only: product search, product detail, availability by branch. Secured by API key with rate limits. Exposes no costs, customers or sales data.
+**Reports (CR5c).** Sales and stock reports, scheduled daily, weekly and monthly plus on demand, stored immutably with downloadable history in PDF and CSV or Excel. Super Admin all branches; Branch Admin own branch, sales and stock; Warehouse Admin stock only (all branches and warehouse); Front Staff none.
+
+**Website API.** Read-only: product search and filter by category and searchable attributes, product detail, availability by branch and the branch maximum price. Secured by API key with rate limits. Exposes no costs, customers, sales data or minimum price.
 
 ## Workflow Implementation Standards
 
@@ -181,9 +184,9 @@ Only rules approved in the current documents are listed as approved. Anything ma
 | Object | Statuses | Source |
 |---|---|---|
 | Item | Draft, Active, Discontinued | BE s3.2 |
-| Transfer | Draft, Dispatched, In transit, Partially received, Completed, Rejected, Under investigation | SPEC s5.4, decided 2026-11-18 (no separate "pending") |
+| Transfer | Draft, Dispatched, In transit, Partially received, Completed, Rejected (stock returns to the sender, CR3), Under investigation | SPEC s5.4, decided 2026-11-18, revised by CR3 |
 | Branch access request | Pending, Approved, Rejected, Expired, Revoked | SPEC s3.3 |
-| Sale | Completed, Cancelled, Refunded, Exchanged | Decided 2026-11-18 (replaces SPEC s7.1; "Voided" is not used) |
+| Sale | Completed, Cancelled, Refunded, Exchanged (built today). After CR5b a void or reversal replaces plain cancel; exact words UNKNOWN until contract 0.10.0 | Decided 2026-11-18, to be revised by B14.14 |
 | Account | Active, Pending activation, Suspended, Deactivated | Proposed from SPEC s2.1, s2.5 |
 
 **Rules for every workflow:**
@@ -246,10 +249,10 @@ All of these are approved unless marked proposed.
 
 These are mandatory.
 
-1. **Check the development gate.** Read TASKS.md rule 0.7 and the status of the critical gaps in PROJECT_GAPS_AND_ACTIONS.md. If development is not authorised, write no application code.
+1. **Check the development gate.** Read tasks.md rule 0.7 and the status of the critical gaps in PROJECT_GAPS_AND_ACTIONS.md. If development is not authorised, write no application code.
 2. **Inspect before changing.** Always read the existing code and the files you will touch before modifying them.
-3. **Read the requirements.** Before implementing a feature, read the relevant sections of the requirements documents (files 1 to 4), this file, and the matching step in TASKS.md.
-4. **Never invent business rules.** If a rule is missing, vague or tagged open, stop, add a line under "Open questions" in TASKS.md, and ask the owner.
+3. **Read the requirements.** Before implementing a feature, read the relevant sections of the requirements documents (files 1 to 4), this file, and the matching step in tasks.md.
+4. **Never invent business rules.** If a rule is missing, vague or tagged open, stop, add a line under "Open questions" in tasks.md, and ask the owner.
 5. **Flag incomplete requirements before implementing**, not halfway through.
 6. **Never bypass permissions.** No shortcut, backdoor, debug switch or temporary override that skips a permission, branch or approval check.
 7. **Never duplicate existing functionality** without writing down why. Reuse the stock service, the audit service and the shared UI components.
@@ -260,7 +263,7 @@ These are mandatory.
 12. **Test affected workflows** after every change, and run the repo's single check command.
 13. **Never claim a feature is complete without evidence:** passing tests, the check command output, and for screens a look at the running page.
 14. **Respect the two repositories.** Backend work only in `eqp4l-backend`. Frontend work only in `p4linventory-frontend`. Never edit one while in the other.
-15. **Follow the git rules** in TASKS.md section 1: identity, branches, one commit per step, pull requests, no force pushes. Fixes, patches and updates follow section 1.7. _(Applied in the end-of-day cycle (owner, 2026-11-23))_
+15. **Follow the git rules** in tasks.md section 1: identity, branches, one commit per step, pull requests, no force pushes. Fixes, patches and updates follow section 1.7. _(Applied in the end-of-day cycle (owner, 2026-11-23))_
 16. **Do not install or add dependencies** that are not vetted. Record every install in Appendix A.
 17. **Never expose or log secrets, passwords or personal data.**
 18. **Stop and ask** if any of these happens: a rule seems wrong, two documents disagree, a task needs data or access you do not have, a step would delete data, or a change would affect production.
@@ -273,48 +276,48 @@ These are mandatory.
 3. Tests exist for the happy path, each rejection path, each permission, and each failure path. They were run and passed, and the real output is recorded.
 4. The repo's single check command is green (lint, type check, security scan, tests, build).
 5. It writes the right ledger and audit entries where relevant.
-6. Documentation is updated: requirements, workflow, API contract, this file, TASKS.md ticks.
+6. Documentation is updated: requirements, workflow, API contract, this file, tasks.md ticks.
 7. For screens: works at 360 px, tap targets at least 44 px, every icon labelled, keyboard use works, status not shown by colour alone.
-8. The change went through a pull request, was merged by the rules in TASKS.md section 1, and the step was ticked in the same pull request.
+8. The change went through a pull request, was merged by the rules in tasks.md section 1, and the step was ticked in the same pull request.
 
 ## Appendix A: Install register
 
-One register per repository. Record every tool, package and skill installed. Nothing is installed without vetting (TASKS.md 2.1). Frontend packages were registered in the Day 1 end-of-day cycle (FIX-2, 2026-11-23).
+One register per repository. Record every tool, package and skill installed. Nothing is installed without vetting (tasks.md 2.1). Frontend packages were registered in the Day 1 end-of-day cycle (FIX-2, 2026-11-23).
 
 | Date | Repo | Name | Version | Purpose | Vetted by | Notes |
 |---|---|---|---|---|---|---|
-| 2026-11-23 | p4linventory-frontend | @eslint/js | 9.39.5 | ESLint core rules (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @fontsource/bebas-neue | 5.3.0 | Self-hosted Bebas Neue (display font, CLAUDE.md decision) | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @fontsource/inter | 5.3.0 | Self-hosted Inter (body font, CLAUDE.md decision) | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @playwright/test | 1.65.1 | End-to-end and 360 px layout tests | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @tailwindcss/vite | 4.3.5 | Tailwind Vite plugin (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @tanstack/react-query | 5.108.4 | Server-state cache for API calls | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @testing-library/react | 16.3.3 | Component tests | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @types/node | 26.6.6 | Node types for config and scripts (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @types/react | 19.3.0 | React types (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @types/react-dom | 19.3.0 | React DOM types (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | @vitejs/plugin-react | 6.3.0 | Vite React plugin (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | axe-core | 4.14.1 | Accessibility engine used by vitest-axe | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @eslint/js | 9.39.5 | ESLint core rules (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @fontsource/bebas-neue | 5.3.0 | Self-hosted Bebas Neue (display font, CLAUDE.md decision) | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @fontsource/inter | 5.3.0 | Self-hosted Inter (body font, CLAUDE.md decision) | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @playwright/test | 1.65.1 | End-to-end and 360 px layout tests | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @tailwindcss/vite | 4.3.5 | Tailwind Vite plugin (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @tanstack/react-query | 5.108.4 | Server-state cache for API calls | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @testing-library/react | 16.3.3 | Component tests | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @types/node | 26.6.6 | Node types for config and scripts (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @types/react | 19.3.0 | React types (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @types/react-dom | 19.3.0 | React DOM types (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | @vitejs/plugin-react | 6.3.0 | Vite React plugin (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | axe-core | 4.14.1 | Accessibility engine used by vitest-axe | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
 | 2026-11-23 | p4linventory-frontend | eslint | 9.39.5 | Linting | Day 1 end-of-day cycle; npm audit (high+) in check | Owner approved 2026-11-23: deprecated 9.39.5 accepted until eslint-plugin-jsx-a11y supports ESLint 10. Exact version pinned. |
-| 2026-11-23 | p4linventory-frontend | eslint-plugin-jsx-a11y | 6.10.2 | Accessibility lint rules | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | eslint-plugin-react-hooks | 7.1.1 | Hooks lint rules (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | globals | 17.14.0 | Global names for ESLint (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | jsdom | 31.0.1 | DOM for Vitest (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | lucide-react | 1.78.0 | The one icon set (every icon has a text label) | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | msw | 3.0.7 | Mock API from the contract (mock mode and tests); dev only, never in production output | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | openapi-typescript | 7.13.0 | Generates the typed client and runs the drift check | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | prettier | 3.10.1 | Formatting | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | react | 19.3.1 | UI library | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | react-dom | 19.3.1 | React DOM renderer | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | react-hook-form | 7.92.0 | Forms | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | react-router-dom | 7.18.6 | Routing | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | tailwindcss | 4.3.5 | Styling with the orange accent tokens | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | typescript | 5.9.3 | Type checking | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | typescript-eslint | 8.73.0 | TypeScript lint rules (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (TASKS decision log). Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | vite | 8.3.8 | Dev server and build | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | vitest | 5.1.1 | Unit and component test runner | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | vitest-axe | 0.1.0 | Accessibility assertions in tests | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
-| 2026-11-23 | p4linventory-frontend | zod | 4.6.7 | Client-side input validation (hints only; the server decides) | Day 1 end-of-day cycle; npm audit (high+) in check | In TASKS section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | eslint-plugin-jsx-a11y | 6.10.2 | Accessibility lint rules | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | eslint-plugin-react-hooks | 7.1.1 | Hooks lint rules (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | globals | 17.14.0 | Global names for ESLint (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | jsdom | 31.0.1 | DOM for Vitest (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | lucide-react | 1.78.0 | The one icon set (every icon has a text label) | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | msw | 3.0.7 | Mock API from the contract (mock mode and tests); dev only, never in production output | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | openapi-typescript | 7.13.0 | Generates the typed client and runs the drift check | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | prettier | 3.10.1 | Formatting | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | react | 19.3.1 | UI library | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | react-dom | 19.3.1 | React DOM renderer | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | react-hook-form | 7.92.0 | Forms | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | react-router-dom | 7.18.6 | Routing | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | tailwindcss | 4.3.5 | Styling with the orange accent tokens | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | typescript | 5.9.3 | Type checking | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | typescript-eslint | 8.73.0 | TypeScript lint rules (supporting) | Day 1 end-of-day cycle; npm audit (high+) in check | Supporting package; owner approved 2026-11-23 (tasks.md decision log). Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | vite | 8.3.8 | Dev server and build | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | vitest | 5.1.1 | Unit and component test runner | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | vitest-axe | 0.1.0 | Accessibility assertions in tests | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
+| 2026-11-23 | p4linventory-frontend | zod | 4.6.7 | Client-side input validation (hints only; the server decides) | Day 1 end-of-day cycle; npm audit (high+) in check | In tasks.md section 2 list. Exact version pinned in package.json and lockfile. |
 | 2026-11-24 | p4linventory-frontend | (none) | n/a | Day 3 F3.1 to F3.4 installed no package | `npm audit` 0 vulnerabilities in check | Built with react-query, react-hook-form, lucide-react, msw and Playwright already registered above. |
 | UI run 1 | p4linventory-frontend | @ant-design/colors | 8.0.1 | Ant colour presets used by the Mantis palette | Owner decision: Mantis Free template, exact version from the template package.json; npm audit (high+) in check | MIT |
 | UI run 1 | p4linventory-frontend | @ant-design/icons | 6.2.3 | Icons (Mantis icon set) | Owner decision: Mantis Free template, exact version from the template package.json; npm audit (high+) in check | MIT |
@@ -357,7 +360,7 @@ Proposed wording. The documents use several words for the same thing. Use these 
 
 ## Appendix C: Source documents and precedence
 
-Order of authority (decided by the owner on 2026-11-18): OVR, FE, BE and DEVOPS win. DET and SPEC are background and are kept in sync with them. This file and TASKS follow OVR, FE, BE and DEVOPS.
+Order of authority: change requests CR1 to CR9 (2026-11-30) win over everything. Then OVR, FE, BE and DEVOPS (decided by the owner on 2026-11-18); DET and SPEC are background and are marked superseded where they conflict. This file follows OVR, FE, BE, DEVOPS and `tasks.md` (workspace root).
 
 | Abbrev. | File | Date | Role in this file |
 |---|---|---|---|
@@ -365,16 +368,16 @@ Order of authority (decided by the owner on 2026-11-18): OVR, FE, BE and DEVOPS 
 | FE | [2-Frontend-Requirements.md](2-Frontend-Requirements.md) | Undated | Current |
 | BE | [3-Backend-Requirements.md](3-Backend-Requirements.md) | Undated | Current |
 | DEVOPS | [4-DevOps-Requirements.md](4-DevOps-Requirements.md) | 2026-11-17 | Proposed DevOps plan, not owner-approved |
-| DET | [5-Detailed-Requirements.md](5-Detailed-Requirements.md) | 11 November 2026 | Background, synced 2026-11-18 (barcodes deferred, no dates, sprint plan) |
-| SPEC | [6-Functional-Workflow-Specification.md](6-Functional-Workflow-Specification.md) | Undated, synced 2026-11-18 | Background, in sync. Source of workflows, stock movement rules and Django app layout |
-| TASKS | [TASKS.md](TASKS.md) | 2026-11-17, synced 2026-11-18 | Task list for Sprints 1 to 9 and enforced rules, derived from the current documents |
+| DET | [5-Detailed-Requirements.md](5-Detailed-Requirements.md) | 11 November 2026 | Background, superseded by change requests where marked |
+| SPEC | [6-Functional-Workflow-Specification.md](6-Functional-Workflow-Specification.md) | Undated | Background, superseded by change requests where marked. Source of workflows, stock movement rules and Django app layout |
+| tasks.md | workspace root, not copied here | 2026-11-30 | The only task file: verified status, Sprint 1 to 11 task IDs, decisions D1 to D22 |
 | GAPS | [PROJECT_GAPS_AND_ACTIONS.md](PROJECT_GAPS_AND_ACTIONS.md) | 2026-11-18 | Open decisions and gaps |
 
 All documents were converted from PDF to Markdown on 2026-11-18. The original PDFs are kept in `_source-pdfs/`.
 
 ## Appendix D: Critical decisions
 
-All critical gaps were decided by the owner on 2026-11-18 and development is authorised (TASKS rule 0.7). The answers, the remaining high and medium gaps, and the decision log are in [PROJECT_GAPS_AND_ACTIONS.md](PROJECT_GAPS_AND_ACTIONS.md).
+All critical gaps were decided by the owner on 2026-11-18 and development is authorised (tasks.md rule 0.7). Several are superseded by the change requests (see the decisions log below). The answers, the remaining high and medium gaps, and the decision log are in [PROJECT_GAPS_AND_ACTIONS.md](PROJECT_GAPS_AND_ACTIONS.md).
 
 | Gap | Decision |
 |---|---|
@@ -383,15 +386,15 @@ All critical gaps were decided by the owner on 2026-11-18 and development is aut
 | GAP-C03 | The 9-sprint plan in OVR, no calendar dates, sales in the MVP |
 | GAP-C04 | OVR, FE, BE and DEVOPS win; DET and SPEC are background and kept in sync |
 | GAP-C05 | Front staff pick any active branch; combined roles use a role switcher that changes the whole view |
-| GAP-C06 | Permission matrix approved on Sprint 1 Day 1; per-person permissions granted by Super Admin from the user edit screen until Sprint 5 |
+| GAP-C06 | Permission matrix approved on Sprint 1 Day 1; per-person grants superseded by the CR2 matrix (D12) |
 | GAP-C07 | Stock buckets and movements follow SPEC s11.2 |
-| GAP-C08 | Basic dispatch shortfall resolution in the MVP, branch transfers in Sprint 4; any admin role resolves, front staff cannot |
+| GAP-C08 | Basic dispatch shortfall resolution in the MVP; rejection now returns stock to the sender (CR3); partial or short receipts keep the manual path (D13) |
 
 ## DECISION LOG (working copy)
 
 | Date | Decision | By |
 |---|---|---|
-| 2026-11-23 | No git workflow DURING a day: no branches, PRs or worktrees while building. Git runs only in /sync, the END-OF-DAY CYCLE, /emergency-push, or when the owner says "push". TASKS 0.1 steps 2-3, the git parts of 0.5, section 1, the G and S*.G steps, and SKILLS rule 15 apply there. They are marked "Applied in the end-of-day cycle (owner, 2026-11-23)" and are not deleted. Everything else stays in force: scope, quality, testing, security, honesty, gates, stock/ledger/audit/permission rules, accessibility, and "done only with evidence". | Owner |
+| 2026-11-23 | No git workflow DURING a day: no branches, PRs or worktrees while building. Git runs only in /sync, the END-OF-DAY CYCLE, /emergency-push, or when the owner says "push". tasks.md 0.1 steps 2-3, the git parts of 0.5, section 1, the G and S*.G steps, and SKILLS rule 15 apply there. They are marked "Applied in the end-of-day cycle (owner, 2026-11-23)" and are not deleted. Everything else stays in force: scope, quality, testing, security, honesty, gates, stock/ledger/audit/permission rules, accessibility, and "done only with evidence". | Owner |
 | 2026-11-23 | B1.1 permission table (eqp4l-backend/docs/design/PERMISSION_TABLE.md) approved. | Owner |
 | 2026-11-23 | B1.2 ERD (eqp4l-backend/docs/design/ERD.md) approved, including new tables idempotency_keys and dispatch_resolutions. | Owner |
 | 2026-11-23 | OQ-4 to OQ-19: proposed answers approved as written. | Owner |
@@ -412,3 +415,7 @@ All critical gaps were decided by the owner on 2026-11-18 and development is aut
 | 2026-11-24 | FIX-34 kept: Sentry uses sentry-sdk 3.0.0 `data_collection` (user_info false, stack_frame_variables false, cookies off, http_bodies []) because include_local_variables/send_default_pii do not exist in 3.0.0. | Owner |
 | 2026-11-24 | Approved for the next contract version: /me `all_branches` (true when the user works across all branches, e.g. Super Admin), so the frontend stops inferring it. | Owner |
 | - | No new installs for the real-API e2e work (Playwright already registered). A contract-shape test of mock responses against openapi.yaml was not added: it needs a YAML parser that is not an approved dependency. |
+
+| 2026-11-30 | Change requests CR1 to CR9 win over older documents. Sprint 3 delivers all of them (tasks.md D19). Release label v1.1.0 (D18). | Owner |
+| 2026-11-30 | tasks.md decisions D1 to D22 apply as defaults: D1 attribute storage (JSONB plus indexes), D2 data migration with approval gate, D3 report formats, D4 customer details, D5 gap-free receipt numbers, D6 no role exempt from the range, D7 override prefilled from base, D8 range visibility, D9 quantity-based stock, D10 `central_warehouse` read-only pending review, D11 assignment wording, D12 per-person grants removed, D13 partial receipts keep manual resolution, D14 single notification system, D15 scheduler, D16 PDF engine, D17 retention placeholder, D18 release label, D19 Sprint 3 scope, D20 subagent concurrency, D21 single task file, D22 hosting note stale. | Pending owner review |
+| 2026-11-30 | Earlier log rows above that mention brands, selling price, shortfall resolution, `Manage prices` grants or per-category rules are historical; CR1, CR2, CR3, CR6 and CR8 supersede them. | Owner (change requests) |
