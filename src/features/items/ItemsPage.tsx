@@ -145,6 +145,11 @@ export function ItemsPage() {
               </LinkButton>
             )}
             {canManage && (
+              <LinkButton to="/categories" icon={Tag} variant="secondary">
+                Manage categories
+              </LinkButton>
+            )}
+            {canManage && (
               <LinkButton to="/items/new" icon={Plus}>
                 Add an item
               </LinkButton>

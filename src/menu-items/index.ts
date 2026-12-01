@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import ApartmentOutlined from '@ant-design/icons/ApartmentOutlined';
 import AppstoreOutlined from '@ant-design/icons/AppstoreOutlined';
 import AuditOutlined from '@ant-design/icons/AuditOutlined';
 import CarOutlined from '@ant-design/icons/CarOutlined';
@@ -19,6 +20,7 @@ import type { Me } from '../auth/session';
 const byKey: Record<string, ComponentType> = {
   home: DashboardOutlined,
   items: TagsOutlined,
+  categories: ApartmentOutlined,
   warehouse: DatabaseOutlined,
   stock: DatabaseOutlined,
   branches: ShopOutlined,
