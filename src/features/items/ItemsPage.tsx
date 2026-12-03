@@ -7,6 +7,7 @@ import { api, ApiError, rowsOf } from '../../api';
 import type { components } from '../../api';
 import { useCurrentMe } from '../../auth/guards';
 import { describeError } from '../../components/ErrorSummary';
+import { FirstRun, useFirstRun } from '../../components/FirstRun';
 import {
   activeAttributes,
   attributeText,
@@ -43,6 +44,7 @@ export function ItemsPage() {
   const canImport = me.permissions.includes('items.import');
   // The cost list is asked for only when /me says this user may see cost; the base list never has it.
   const withCost = me.permissions.includes('items.view_cost');
+  const firstRun = useFirstRun();
   const [filters, setFilters] = useState(none);
   const [draft, setDraft] = useState(none);
   const [page, setPage] = useState(1);
@@ -157,85 +159,91 @@ export function ItemsPage() {
           </>
         }
       />
-      <FilterForm
-        onSubmit={() => {
-          setFilters(draft);
-          setPage(1);
-        }}
-        search={
-          <TextField
-            label="Search by name, SKU or brand"
-            value={draft.q}
-            onChange={(e) => setDraft({ ...draft, q: e.target.value })}
+      {firstRun ? (
+        <FirstRun />
+      ) : (
+        <>
+          <FilterForm
+            onSubmit={() => {
+              setFilters(draft);
+              setPage(1);
+            }}
+            search={
+              <TextField
+                label="Search by name, SKU or brand"
+                value={draft.q}
+                onChange={(e) => setDraft({ ...draft, q: e.target.value })}
+              />
+            }
+          >
+            <SelectField
+              label="Category"
+              value={draft.category}
+              onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+            >
+              <option value="">All</option>
+              {(categories.data ?? [])
+                // Deactivated categories stay filterable only while they are the chosen one.
+                .filter((c) => c.is_active || String(c.id) === draft.category)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </SelectField>
+            <SelectField
+              label="Brand"
+              value={draft.brand}
+              onChange={(e) => setDraft({ ...draft, brand: e.target.value })}
+            >
+              <option value="">All</option>
+              {(brands.data ?? []).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                  {b.is_active ? '' : ' (deactivated)'}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              label="Status"
+              value={draft.status}
+              onChange={(e) => setDraft({ ...draft, status: e.target.value as Filters['status'] })}
+            >
+              <option value="">All</option>
+              {itemStatuses.map((s) => (
+                <option key={s} value={s}>
+                  {itemStatusBadge[s].label}
+                </option>
+              ))}
+            </SelectField>
+          </FilterForm>
+          <DataTable
+            caption="Items"
+            columns={columns}
+            rows={data ? rowsOf(data) : []}
+            rowKey={(i) => String(i.id)}
+            state={list.isPending ? 'loading' : list.isError && !data ? 'error' : 'ready'}
+            errorMessage={list.isError ? describeError(list.error).title : undefined}
+            onRetry={() => void list.refetch()}
+            empty={
+              <EmptyState
+                icon={Tag}
+                title="No items match"
+                description="Change the search or the filters."
+              />
+            }
+            pagination={
+              data && data.count > data.page_size
+                ? {
+                    page: data.page,
+                    pageCount: Math.ceil(data.count / data.page_size),
+                    onPageChange: setPage,
+                  }
+                : undefined
+            }
           />
-        }
-      >
-        <SelectField
-          label="Category"
-          value={draft.category}
-          onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-        >
-          <option value="">All</option>
-          {(categories.data ?? [])
-            // Deactivated categories stay filterable only while they are the chosen one.
-            .filter((c) => c.is_active || String(c.id) === draft.category)
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-        </SelectField>
-        <SelectField
-          label="Brand"
-          value={draft.brand}
-          onChange={(e) => setDraft({ ...draft, brand: e.target.value })}
-        >
-          <option value="">All</option>
-          {(brands.data ?? []).map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-              {b.is_active ? '' : ' (deactivated)'}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          label="Status"
-          value={draft.status}
-          onChange={(e) => setDraft({ ...draft, status: e.target.value as Filters['status'] })}
-        >
-          <option value="">All</option>
-          {itemStatuses.map((s) => (
-            <option key={s} value={s}>
-              {itemStatusBadge[s].label}
-            </option>
-          ))}
-        </SelectField>
-      </FilterForm>
-      <DataTable
-        caption="Items"
-        columns={columns}
-        rows={data ? rowsOf(data) : []}
-        rowKey={(i) => String(i.id)}
-        state={list.isPending ? 'loading' : list.isError && !data ? 'error' : 'ready'}
-        errorMessage={list.isError ? describeError(list.error).title : undefined}
-        onRetry={() => void list.refetch()}
-        empty={
-          <EmptyState
-            icon={Tag}
-            title="No items match"
-            description="Change the search or the filters."
-          />
-        }
-        pagination={
-          data && data.count > data.page_size
-            ? {
-                page: data.page,
-                pageCount: Math.ceil(data.count / data.page_size),
-                onPageChange: setPage,
-              }
-            : undefined
-        }
-      />
+        </>
+      )}
     </Box>
   );
 }

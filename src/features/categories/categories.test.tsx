@@ -32,19 +32,21 @@ describe('Category Manager', () => {
   it('lists categories with their attributes (count and names) and status in words; axe clean', async () => {
     const { container } = renderApp('/categories', { as: 'super_admin' });
     await h1();
-    await screen.findByText('Laptop Part');
-    expect(names()).toEqual(['Laptop', 'Laptop Part', 'Accessory']);
-    const laptop = rowOf('Laptop');
+    await screen.findByText('Category Two');
+    expect(names()).toEqual(['Category One', 'Category Two', 'Category Three']);
+    const firstCategory = rowOf('Category One');
     expect(
-      within(laptop).getByText(/10 attributes: Type, Model, Part number \(MPN\) and 7 more/),
+      within(firstCategory).getByText(/10 attributes: Type, Model, Part number \(MPN\) and 7 more/),
     ).toBeTruthy();
-    expect(within(laptop).getByText('laptop')).toBeTruthy();
-    expect(within(laptop).getByText('Active')).toBeTruthy();
-    expect(screen.queryByText('Business laptop')).toBeNull();
+    expect(within(firstCategory).getByText('category-one')).toBeTruthy();
+    expect(within(firstCategory).getByText('Active')).toBeTruthy();
+    expect(screen.queryByText('Type A')).toBeNull();
     // every control has a visible text label as well as the aria-label
-    expect(within(laptop).getByText('Edit')).toBeTruthy();
+    expect(within(firstCategory).getByText('Edit')).toBeTruthy();
     expect(
-      within(laptop).getByRole('link', { name: 'Attributes of Laptop' }).getAttribute('href'),
+      within(firstCategory)
+        .getByRole('link', { name: 'Attributes of Category One' })
+        .getAttribute('href'),
     ).toBe('/categories/1/attributes');
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -87,7 +89,7 @@ describe('Category Manager', () => {
     );
     server.use(sent.handler);
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Laptop Part');
+    await screen.findByText('Category Two');
     click('Add a category');
     click('Save category');
     expect(await screen.findByText('Enter an internal key.')).toBeTruthy();
@@ -108,13 +110,15 @@ describe('Category Manager', () => {
 
   it('writes persist: an added category is in the list the next time it is read', async () => {
     const view = renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Laptop Part');
+    await screen.findByText('Category Two');
     click('Add a category');
     type('Internal key', 'monitor');
     type('Category name', 'Monitor');
     click('Save category');
     await screen.findByText('Category saved.');
-    await waitFor(() => expect(names()).toEqual(['Laptop', 'Laptop Part', 'Accessory', 'Monitor']));
+    await waitFor(() =>
+      expect(names()).toEqual(['Category One', 'Category Two', 'Category Three', 'Monitor']),
+    );
     expect(within(rowOf('Monitor')).getByText('No attributes')).toBeTruthy();
     view.unmount();
     renderApp('/categories', { as: 'super_admin' });
@@ -123,10 +127,10 @@ describe('Category Manager', () => {
 
   it('a duplicate name is a 409 shown on the name field; the form stays open', async () => {
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Laptop Part');
+    await screen.findByText('Category Two');
     click('Add a category');
     type('Internal key', 'notebook');
-    type('Category name', 'laptop');
+    type('Category name', 'category one');
     click('Save category');
     expect(
       (await screen.findAllByText('A category with this name already exists.')).length,
@@ -137,9 +141,9 @@ describe('Category Manager', () => {
 
   it('a duplicate internal key is a 409 shown on the key field', async () => {
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Laptop Part');
+    await screen.findByText('Category Two');
     click('Add a category');
-    type('Internal key', 'laptop');
+    type('Internal key', 'category-one');
     type('Category name', 'Notebook');
     click('Save category');
     await waitFor(() =>
@@ -154,7 +158,7 @@ describe('Category Manager', () => {
     const sent = capture('patch', '/api/v1/categories/:id/', () =>
       HttpResponse.json({
         id: 3,
-        internal_key: 'accessory',
+        internal_key: 'category-three',
         name: 'Peripheral',
         is_active: true,
         display_order: 3,
@@ -163,10 +167,10 @@ describe('Category Manager', () => {
     );
     server.use(sent.handler);
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    click('Edit Accessory');
+    await screen.findByText('Category Three');
+    click('Edit Category Three');
     expect(screen.queryByLabelText('Internal key')).toBeNull();
-    expect(screen.getByText('accessory', { selector: 'strong' })).toBeTruthy();
+    expect(screen.getByText('category-three', { selector: 'strong' })).toBeTruthy();
     type('Category name', 'Peripheral');
     click('Save category');
     await screen.findByText('Category saved.');
@@ -176,9 +180,9 @@ describe('Category Manager', () => {
 
   it('a rename that clashes with another name (409) shows on the name field', async () => {
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    click('Edit Accessory');
-    type('Category name', 'laptop part');
+    await screen.findByText('Category Three');
+    click('Edit Category Three');
+    type('Category name', 'category two');
     click('Save category');
     await waitFor(() =>
       expect(screen.getByLabelText('Category name').getAttribute('aria-invalid')).toBe('true'),
@@ -190,8 +194,8 @@ describe('Category Manager', () => {
       http.patch('/api/v1/categories/:id/', () => apiError(409, 'conflict', 'That name is taken.')),
     );
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    click('Edit Accessory');
+    await screen.findByText('Category Three');
+    click('Edit Category Three');
     type('Category name', 'Taken');
     click('Save category');
     await waitFor(() =>
@@ -206,8 +210,8 @@ describe('Category Manager', () => {
       ),
     );
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    click('Edit Accessory');
+    await screen.findByText('Category Three');
+    click('Edit Category Three');
     type('Category name', 'Peripheral');
     click('Save category');
     expect(await screen.findByRole('alert')).toBeTruthy();
@@ -219,26 +223,30 @@ describe('Category Manager', () => {
     const spy = reorderSpy();
     server.use(spy.handler);
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    expect(disabled('Move Laptop up')).toBe(true);
-    expect(disabled('Move Accessory down')).toBe(true);
-    click('Move Accessory up');
-    await waitFor(() => expect(names()).toEqual(['Laptop', 'Accessory', 'Laptop Part']));
+    await screen.findByText('Category Three');
+    expect(disabled('Move Category One up')).toBe(true);
+    expect(disabled('Move Category Three down')).toBe(true);
+    click('Move Category Three up');
+    await waitFor(() =>
+      expect(names()).toEqual(['Category One', 'Category Three', 'Category Two']),
+    );
     expect(spy.seen).toEqual([{ ids: [1, 3, 2] }]);
-    await waitFor(() => expect(announced()).toBe('Accessory moved up to position 2 of 3.'));
+    await waitFor(() => expect(announced()).toBe('Category Three moved up to position 2 of 3.'));
   });
 
   it('Down sends the full id list too, and keeps focus on the buttons for the next press', async () => {
     const spy = reorderSpy();
     server.use(spy.handler);
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    const down = screen.getByRole('button', { name: 'Move Laptop down' });
+    await screen.findByText('Category Three');
+    const down = screen.getByRole('button', { name: 'Move Category One down' });
     down.focus();
     fireEvent.click(down);
-    await waitFor(() => expect(names()).toEqual(['Laptop Part', 'Laptop', 'Accessory']));
+    await waitFor(() =>
+      expect(names()).toEqual(['Category Two', 'Category One', 'Category Three']),
+    );
     expect(spy.seen).toEqual([{ ids: [2, 1, 3] }]);
-    await waitFor(() => expect(announced()).toBe('Laptop moved down to position 2 of 3.'));
+    await waitFor(() => expect(announced()).toBe('Category One moved down to position 2 of 3.'));
     await waitFor(() => expect(document.activeElement?.getAttribute('data-move')).toBe('1-down'));
   });
 
@@ -249,8 +257,8 @@ describe('Category Manager', () => {
       ),
     );
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    const up = screen.getByRole('button', { name: 'Move Accessory up' });
+    await screen.findByText('Category Three');
+    const up = screen.getByRole('button', { name: 'Move Category Three up' });
     fireEvent.click(up);
     const first = await screen.findByRole('alert');
     expect(first.textContent).toContain('The order changed.');
@@ -264,25 +272,25 @@ describe('Category Manager', () => {
 
   it('deactivates after a confirm, then the item form stops offering it; activate brings it back', async () => {
     const view = renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    click('Deactivate Accessory');
+    await screen.findByText('Category Three');
+    click('Deactivate Category Three');
     click('Cancel');
-    expect(within(rowOf('Accessory')).getByText('Active')).toBeTruthy();
-    click('Deactivate Accessory');
+    expect(within(rowOf('Category Three')).getByText('Active')).toBeTruthy();
+    click('Deactivate Category Three');
     click('Yes, deactivate');
-    await screen.findByText('Accessory is now deactivated.');
-    expect(await within(rowOf('Accessory')).findByText('Deactivated')).toBeTruthy();
+    await screen.findByText('Category Three is now deactivated.');
+    expect(await within(rowOf('Category Three')).findByText('Deactivated')).toBeTruthy();
     view.unmount();
 
     const form = renderApp('/items/new', { as: 'super_admin' });
-    await screen.findByRole('option', { name: 'Laptop' });
-    expect(screen.queryByRole('option', { name: 'Accessory' })).toBeNull();
+    await screen.findByRole('option', { name: 'Category One' });
+    expect(screen.queryByRole('option', { name: 'Category Three' })).toBeNull();
     form.unmount();
 
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    click('Activate Accessory');
-    await screen.findByText('Accessory is now active.');
+    await screen.findByText('Category Three');
+    click('Activate Category Three');
+    await screen.findByText('Category Three is now active.');
   });
 
   it('reports a server rejection of a change', async () => {
@@ -292,8 +300,8 @@ describe('Category Manager', () => {
       ),
     );
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
-    click('Deactivate Accessory');
+    await screen.findByText('Category Three');
+    click('Deactivate Category Three');
     click('Yes, deactivate');
     expect(await screen.findByText(/in use and cannot be changed/)).toBeTruthy();
   });
@@ -314,7 +322,7 @@ describe('Category Manager', () => {
     );
     server.use(sent.handler);
     renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
+    await screen.findByText('Category Three');
     const add = screen.getByRole('button', { name: 'Add a category' });
     add.focus();
     expect(document.activeElement).toBe(add);
@@ -336,14 +344,14 @@ describe('Category Manager', () => {
 
   it('axe: no violations with the add form open, with an error showing, and at the deactivate confirm', async () => {
     const { container } = renderApp('/categories', { as: 'super_admin' });
-    await screen.findByText('Accessory');
+    await screen.findByText('Category Three');
     click('Add a category');
     expect(await axe(container)).toHaveNoViolations();
     click('Save category');
     await screen.findByText('Enter an internal key.');
     expect(await axe(container)).toHaveNoViolations();
     click('Cancel');
-    click('Deactivate Accessory');
+    click('Deactivate Category Three');
     await screen.findByRole('button', { name: 'Yes, deactivate' });
     expect(await axe(container)).toHaveNoViolations();
   });

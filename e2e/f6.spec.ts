@@ -19,7 +19,7 @@ const stockRows = [
     location_name: 'Accra Branch',
     item_id: 1,
     sku: 'SKU-000001',
-    item_name: 'HP 250 G9',
+    item_name: 'Item One',
     on_hand: 4,
     reserved: 1,
     available: 3,
@@ -85,7 +85,7 @@ test('find: my stock, other branches by name and quantity, no sideways scroll, 4
   await page.goto('/find');
   await expect(page.getByRole('heading', { level: 1, name: 'Find' })).toBeVisible();
   await expect(page.getByText('3 available')).toBeVisible();
-  const btn = page.getByRole('button', { name: /other branches for HP 250 G9/ });
+  const btn = page.getByRole('button', { name: /other branches for Item One/ });
   expect((await btn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await btn.focus();
   await page.keyboard.press('Enter');
@@ -110,7 +110,7 @@ const hpSale = {
       id: 1,
       item_id: 1,
       sku: 'SKU-000001',
-      item_name: 'HP 250 G9',
+      item_name: 'Item One',
       quantity: 2,
       unit_price: '1250.00',
       line_total: '2500.00',
@@ -129,7 +129,7 @@ test('sell: three steps, a running total, the server total at the end; 360 px an
       json: {
         id: 1,
         sku: 'SKU-000001',
-        name: 'HP 250 G9',
+        name: 'Item One',
         selling_price: '1250.00',
         status: 'active',
       },
@@ -141,10 +141,10 @@ test('sell: three steps, a running total, the server total at the end; 360 px an
   });
   await page.goto('/sell');
   await expect(page.getByRole('heading', { level: 1, name: 'Sell' })).toBeVisible();
-  await page.getByLabel('Find an item to sell').fill('HP');
+  await page.getByLabel('Find an item to sell').fill('One');
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Add HP 250 G9' }).click();
-  await page.getByLabel('Quantity: HP 250 G9').fill('2');
+  await page.getByRole('button', { name: 'Add Item One' }).click();
+  await page.getByLabel('Quantity: Item One').fill('2');
   await expect(page.getByText('GHS 2500.00')).toBeVisible();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   const next = page.getByRole('button', { name: 'Next: payment' });
@@ -193,11 +193,11 @@ test('sales list: cancel needs a reason and a confirm, then shows the Cancelled 
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Cancel this sale' }).click();
   await expect(page.getByText('Give a reason for cancelling.')).toBeVisible();
-  await page.getByLabel('Reason').fill('Wrong laptop');
+  await page.getByLabel('Reason').fill('Wrong item');
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   await page.getByRole('button', { name: 'Cancel this sale' }).click();
   await expect(page.locator('span', { hasText: /^Cancelled$/ }).last()).toBeVisible();
-  await expect(page.getByText(/Reason: Wrong laptop/)).toBeVisible();
+  await expect(page.getByText(/Reason: Wrong item/)).toBeVisible();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 

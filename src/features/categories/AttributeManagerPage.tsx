@@ -60,6 +60,10 @@ type Values = {
   /** One option per line. */
   options: string;
   required: boolean;
+  unit: string;
+  help_text: string;
+  is_searchable: boolean;
+  show_in_list: boolean;
 };
 
 const parseOptions = (text: string) =>
@@ -91,6 +95,10 @@ function AttributeForm({
       data_type: attribute?.data_type ?? 'text',
       options: attribute?.options.join('\n') ?? '',
       required: attribute?.required ?? false,
+      unit: attribute?.unit ?? '',
+      help_text: attribute?.help_text ?? '',
+      is_searchable: attribute?.is_searchable ?? false,
+      show_in_list: attribute?.show_in_list ?? false,
     },
   });
   const type = useWatch({ control, name: 'data_type' });
@@ -101,8 +109,15 @@ function AttributeForm({
         ? parseOptions(v.options)
         : undefined;
       const key = keys.forAction(JSON.stringify([attribute?.id ?? 'new', v]));
+      const fields = {
+        required: v.required,
+        unit: v.unit.trim(),
+        help_text: v.help_text.trim(),
+        is_searchable: v.is_searchable,
+        show_in_list: v.show_in_list,
+      };
       return attribute
-        ? updateAttribute(categoryId, attribute.id, { name, options, required: v.required }, key)
+        ? updateAttribute(categoryId, attribute.id, { name, options, ...fields }, key)
         : createAttribute(
             categoryId,
             {
@@ -110,7 +125,7 @@ function AttributeForm({
               name,
               data_type: v.data_type,
               options,
-              required: v.required,
+              ...fields,
             },
             key,
           );
@@ -145,7 +160,7 @@ function AttributeForm({
           <>
             <TextField
               label="Internal key"
-              hint="Lower-case letters, digits and underscores, starting with a letter, for example ram_gb. It cannot be changed later."
+              hint="Lower-case letters, digits and underscores, starting with a letter, for example size_cm. It cannot be changed later."
               autoComplete="off"
               autoCapitalize="none"
               error={errors.internal_key?.message ?? server?.fieldError('internal_key')}
@@ -197,7 +212,28 @@ function AttributeForm({
             })}
           />
         )}
+        <TextField
+          label="Unit"
+          hint="Optional. Shown next to the field on the item form, for example cm or kg."
+          autoComplete="off"
+          error={errors.unit?.message ?? server?.fieldError('unit')}
+          {...register('unit', {
+            maxLength: { value: 20, message: 'Use 20 characters or fewer.' },
+          })}
+        />
+        <TextField
+          label="Help text"
+          hint="Optional. A short explanation shown under the field on the item form."
+          multiline
+          autoComplete="off"
+          error={errors.help_text?.message ?? server?.fieldError('help_text')}
+          {...register('help_text', {
+            maxLength: { value: 300, message: 'Use 300 characters or fewer.' },
+          })}
+        />
         <CheckField label="Needed to activate an item" {...register('required')} />
+        <CheckField label="Searchable" {...register('is_searchable')} />
+        <CheckField label="Show in the items list" {...register('show_in_list')} />
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           <Button type="submit" icon={Save} disabled={save.isPending}>
             {save.isPending ? 'Saving…' : 'Save attribute'}
@@ -291,10 +327,21 @@ function Attributes({ categoryId, name }: { categoryId: number; name: string }) 
       header: 'Options',
       cell: (a) => (hasOptions(a.data_type) ? a.options.join(', ') : '—'),
     },
+    { id: 'unit', header: 'Unit', cell: (a) => a.unit || '—' },
     {
       id: 'required',
       header: 'Needed to activate',
       cell: (a) => (a.required ? 'Yes' : 'No'),
+    },
+    {
+      id: 'searchable',
+      header: 'Searchable',
+      cell: (a) => (a.is_searchable ? 'Searchable' : 'Not searchable'),
+    },
+    {
+      id: 'list',
+      header: 'In the items list',
+      cell: (a) => (a.show_in_list ? 'In the list' : 'Not in the list'),
     },
     {
       id: 'status',

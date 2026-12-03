@@ -36,8 +36,8 @@ describe('api client', () => {
         });
       }),
     );
-    await api('get', '/api/v1/items/', { query: { q: 'hp', page: 2 } });
-    expect(seen).toBe('?q=hp&page=2');
+    await api('get', '/api/v1/items/', { query: { q: 'item', page: 2 } });
+    expect(seen).toBe('?q=item&page=2');
   });
 
   it('turns a 400 body into field errors', async () => {
@@ -296,17 +296,17 @@ describe('Idempotency-Key (contract v0.1.1)', () => {
   it('is sent on keyed calls and the mock accepts them', async () => {
     mockSession.loggedIn = true;
     const brand = await api('post', '/api/v1/brands/', {
-      body: { name: 'Lenovo' },
+      body: { name: 'Brand D' },
       idempotencyKey: newIdempotencyKey(),
     });
-    expect(brand).toMatchObject({ name: 'Lenovo', is_active: true });
+    expect(brand).toMatchObject({ name: 'Brand D', is_active: true });
   });
 
   it('is rejected with 400 by the mock when missing, so a client that forgets it is caught', async () => {
     mockSession.loggedIn = true;
     const err = await catchError(
       // @ts-expect-error the type demands idempotencyKey on this operation
-      api('post', '/api/v1/brands/', { body: { name: 'Lenovo' } }),
+      api('post', '/api/v1/brands/', { body: { name: 'Brand D' } }),
     );
     expect(err).toMatchObject({ status: 400, kind: 'validation' });
   });

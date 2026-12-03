@@ -155,3 +155,37 @@ export async function logOut(page: Page) {
   await openProfileItem(page, 'Log out');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 }
+
+/**
+ * The real backend starts empty (no seeded categories or items), so a spec builds what it needs.
+ * As Super Admin: a category with one required number attribute, an item of it with a picture, activated.
+ * Returns the item name (unique per run). Needs a Super Admin session already signed in.
+ */
+export async function createActiveItem(page: Page): Promise<{ item: string; category: string }> {
+  const tag = unique();
+  const category = `E2E Category ${tag}`;
+  const item = `E2E Item ${tag}`;
+  await open(page, '/categories');
+  await page.getByRole('button', { name: 'Add a category' }).click();
+  await page.getByLabel('Internal key').fill(`e2e-${tag.toLowerCase()}`);
+  await page.getByLabel('Category name').fill(category);
+  await page.getByRole('button', { name: 'Save category' }).click();
+  await expect(page.getByText(category).first()).toBeVisible();
+
+  await open(page, '/items/new');
+  await page.getByLabel('Name', { exact: true }).fill(item);
+  await page.getByLabel('Category', { exact: true }).selectOption({ label: category });
+  await pickFirst(page, 'Brand');
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect(page.getByRole('heading', { name: item, level: 1 })).toBeVisible();
+  await page.getByLabel('Add a picture').setInputFiles(PNG);
+  const uploaded = page.waitForResponse(
+    (r) => r.url().includes('/image/') && r.request().method() === 'PUT',
+  );
+  await page.getByRole('button', { name: 'Upload picture' }).click();
+  expect((await uploaded).status()).toBe(200);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Activate item' }).click();
+  await expect(page.getByText(/is now Active/)).toBeVisible();
+  return { item, category };
+}

@@ -62,7 +62,7 @@ test('Super Admin manages categories with the keyboard; the item form follows; n
 
   await go(page, '/items/new');
   const options = page.getByLabel('Category').locator('option');
-  await expect(options.filter({ hasText: 'Laptop' }).first()).toBeAttached();
+  await expect(options.filter({ hasText: 'Category One' }).first()).toBeAttached();
   await expect(options.filter({ hasText: 'Monitor' })).toHaveCount(0);
 });
 
@@ -72,7 +72,7 @@ test('attribute manager: add a select attribute, reorder with Up and keep focus,
   await signIn(page, LOGINS.super_admin);
   await go(page, '/categories/3/attributes');
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Attributes of Accessory' }),
+    page.getByRole('heading', { level: 1, name: 'Attributes of Category Three' }),
   ).toBeVisible();
   await expect(page.getByRole('table', { name: 'Attributes' })).toBeVisible();
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
@@ -109,7 +109,7 @@ test('attribute manager: add a select attribute, reorder with Up and keep focus,
 
   // the item form for the category offers it, as a Choose-one list
   await go(page, '/items/new');
-  await page.getByLabel('Category').selectOption({ label: 'Accessory' });
+  await page.getByLabel('Category').selectOption({ label: 'Category Three' });
   await expect(page.getByLabel('Colour')).toBeVisible();
   await expect(page.getByLabel('Colour').locator('option')).toHaveText([
     'Not set',

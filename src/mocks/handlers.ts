@@ -1,5 +1,6 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { components } from '../api/schema';
+import type { AttributeX, CategoryX } from '../api/attributeExt';
 import { checkCsv, parseCsv } from './csvReport';
 import * as d from './data';
 
@@ -130,7 +131,7 @@ export const mockStore = {
   activity: structuredClone(d.activityEvents),
   branches: structuredClone(d.branches),
   /** Categories with their attributes (contract 0.9.0). */
-  categories: structuredClone(d.categories),
+  categories: structuredClone(d.categories) as CategoryX[],
   /** Resolutions per dispatch line id (the shortfall id). */
   resolutions: {} as Record<number, S['Shortfall']['resolutions']>,
   resolutionCount: 0,
@@ -150,6 +151,18 @@ export const resetMockStore = () => {
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
   mockStore.imports = 0;
+};
+/**
+ * A fresh install: no categories, items, stock, movements, receipts, dispatches or sales (branches and
+ * users stay). The dev server starts like this; tests that need data use the neutral fixtures in data.ts.
+ */
+export const emptyMockStore = () => {
+  mockStore.items = [];
+  mockStore.stock = [];
+  mockStore.dispatches = [];
+  mockStore.receipts = [];
+  mockStore.sales = [];
+  mockStore.categories.splice(0, mockStore.categories.length);
 };
 const withoutCost = (row: S['ItemWithCost']) =>
   Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'average_cost')) as S['Item'];
@@ -189,6 +202,16 @@ const cleanAttributes = (
     }
     if (v === '' || v === null || (Array.isArray(v) && v.length === 0)) continue;
     const bad = (message: string) => errors.push({ field, message });
+    if (a.data_type === 'date') {
+      // ISO yyyy-mm-dd and a real calendar day.
+      const real =
+        typeof v === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+        new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
+      if (real) values[key] = v;
+      else bad('Enter a real date as yyyy-mm-dd.');
+      continue;
+    }
     switch (a.data_type) {
       case 'text':
         if (typeof v !== 'string' || v.length > 200) bad('Enter text of at most 200 characters.');
@@ -320,7 +343,15 @@ const categoryAdmin =
   (fn: Resolver): Resolver =>
   (info) =>
     me().permissions.includes('items.manage') ? fn(info) : forbidden();
-const dataTypes = ['text', 'number', 'decimal', 'boolean', 'select', 'multiselect'] as const;
+const dataTypes = [
+  'text',
+  'number',
+  'decimal',
+  'boolean',
+  'select',
+  'multiselect',
+  'date',
+] as const;
 /** 409 like the contract's Error body, with the clashing field named. */
 const conflict = (field: string, message: string) =>
   HttpResponse.json(
@@ -333,6 +364,15 @@ const sameIds = (sent: unknown, rows: { id: number }[]): sent is number[] =>
   sent.length === rows.length &&
   new Set(sent).size === sent.length &&
   rows.every((r) => sent.includes(r.id));
+/** The CR1 text fields: a unit up to 20 characters and help text up to 300. */
+const fieldErrors = (b: Record<string, unknown>): S['Error']['errors'] => [
+  ...(typeof b.unit === 'string' && b.unit.trim().length > 20
+    ? [{ field: 'unit', message: 'Use 20 characters or fewer.' }]
+    : []),
+  ...(typeof b.help_text === 'string' && b.help_text.trim().length > 300
+    ? [{ field: 'help_text', message: 'Use 300 characters or fewer.' }]
+    : []),
+];
 /** select and multiselect need a non-empty list of distinct options; other types take none. */
 const optionErrors = (type: string | undefined, options: string[]): S['Error']['errors'] => {
   if (type !== 'select' && type !== 'multiselect') return [];
@@ -962,11 +1002,11 @@ export const handlers: RequestHandler[] = [
         if (!name || name.length > 100)
           errors.push({ field: 'name', message: 'Enter a name of 1 to 100 characters.' });
         if (!type) errors.push({ field: 'data_type', message: 'Choose a data type.' });
-        errors.push(...optionErrors(type, options));
+        errors.push(...optionErrors(type, options), ...fieldErrors(b));
         if (errors.length || !type) return invalid(errors);
         if (row.attributes.some((a) => a.internal_key === internal_key))
           return conflict('internal_key', 'This key is already used in this category.');
-        const made: S['Attribute'] = {
+        const made: AttributeX = {
           id:
             Math.max(0, ...mockStore.categories.flatMap((c) => c.attributes.map((a) => a.id))) + 1,
           internal_key,
@@ -976,6 +1016,10 @@ export const handlers: RequestHandler[] = [
           required: flag(b.required, false),
           is_active: true,
           display_order: row.attributes.length + 1,
+          unit: text(b.unit, '').trim(),
+          help_text: text(b.help_text, '').trim(),
+          is_searchable: flag(b.is_searchable, false),
+          show_in_list: flag(b.show_in_list, false),
         };
         row.attributes.push(made);
         return HttpResponse.json(made, { status: 201 });
@@ -996,7 +1040,16 @@ export const handlers: RequestHandler[] = [
         if (b.data_type !== undefined)
           errors.push({ field: 'data_type', message: 'The data type cannot be changed.' });
         if (
-          ['name', 'options', 'required', 'is_active'].every((k) => b[k] === undefined) &&
+          [
+            'name',
+            'options',
+            'required',
+            'is_active',
+            'unit',
+            'help_text',
+            'is_searchable',
+            'show_in_list',
+          ].every((k) => b[k] === undefined) &&
           !errors.length
         )
           errors.push({ field: null, message: 'Send at least one field to change.' });
@@ -1004,12 +1057,32 @@ export const handlers: RequestHandler[] = [
         if (!name || name.length > 100)
           errors.push({ field: 'name', message: 'Enter a name of 1 to 100 characters.' });
         const options = Array.isArray(b.options) ? b.options.map(String) : attr.options;
-        errors.push(...optionErrors(attr.data_type, options));
+        errors.push(...optionErrors(attr.data_type, options), ...fieldErrors(b));
         if (errors.length) return invalid(errors);
+        // An option some item of the category still carries cannot go (409 with the count).
+        if (attr.data_type === 'select' || attr.data_type === 'multiselect') {
+          for (const removed of attr.options.filter((o) => !options.includes(o))) {
+            const used = mockStore.items.filter((i) => {
+              const v = (i.dynamic_attributes ?? {})[attr.internal_key];
+              return (
+                i.category_id === row.id && (Array.isArray(v) ? v.includes(removed) : v === removed)
+              );
+            }).length;
+            if (used > 0)
+              return conflict(
+                'options',
+                `The option "${removed}" is used by ${used} ${used === 1 ? 'item' : 'items'} and cannot be removed. Change those items first, or keep the option.`,
+              );
+          }
+        }
         attr.name = name;
         if (attr.data_type === 'select' || attr.data_type === 'multiselect') attr.options = options;
         attr.required = flag(b.required, attr.required);
         attr.is_active = flag(b.is_active, attr.is_active);
+        attr.unit = b.unit === undefined ? attr.unit : text(b.unit, '').trim();
+        attr.help_text = b.help_text === undefined ? attr.help_text : text(b.help_text, '').trim();
+        attr.is_searchable = flag(b.is_searchable, attr.is_searchable ?? false);
+        attr.show_in_list = flag(b.show_in_list, attr.show_in_list ?? false);
         return HttpResponse.json(attr);
       }),
     ),

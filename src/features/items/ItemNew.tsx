@@ -7,6 +7,7 @@ import { api } from '../../api';
 import type { components } from '../../api';
 import { useIdempotencyKey } from '../../api/idempotency';
 import { ApiProblem } from '../../components/ApiProblem';
+import { FirstRun, useFirstRun } from '../../components/FirstRun';
 import { ItemForm } from './ItemForm';
 import { Card, LinkButton, PageHeader } from '../../components/ui';
 
@@ -16,6 +17,7 @@ export function ItemNew() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const keys = useIdempotencyKey();
+  const firstRun = useFirstRun();
   const create = useMutation({
     mutationFn: (body: components['schemas']['ItemWrite']) =>
       api('post', '/api/v1/items/', { body, idempotencyKey: keys.forAction(JSON.stringify(body)) }),
@@ -43,14 +45,18 @@ export function ItemNew() {
         }
       />
       <ApiProblem error={create.error} at={create.submittedAt} />
-      <Card>
-        <ItemForm
-          pending={create.isPending}
-          error={create.error}
-          submitLabel="Save as Draft"
-          onSubmit={(body) => create.mutate(body)}
-        />
-      </Card>
+      {firstRun ? (
+        <FirstRun />
+      ) : (
+        <Card>
+          <ItemForm
+            pending={create.isPending}
+            error={create.error}
+            submitLabel="Save as Draft"
+            onSubmit={(body) => create.mutate(body)}
+          />
+        </Card>
+      )}
       <Box
         component={Link}
         to="/items"

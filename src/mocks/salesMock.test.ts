@@ -143,7 +143,7 @@ describe('sales mock enforces the contract', () => {
 describe('checkCsv (the mock of the server dry run)', () => {
   const head = 'sku,name,category,condition,opening_quantity,unit_cost';
   it('counts new and existing items and the opening quantity', () => {
-    const r = checkCsv(`${head}\nSKU-000001,,,,5,900.00\n,Dell 5420,Laptop,used,3,700`, [
+    const r = checkCsv(`${head}\nSKU-000001,,,,5,900.00\n,Item Four,Category One,used,3,700`, [
       'SKU-000001',
     ]);
     expect(r).toMatchObject({
@@ -155,9 +155,10 @@ describe('checkCsv (the mock of the server dry run)', () => {
     });
   });
   it('reports errors with the CSV row number (header is row 1)', () => {
-    const r = checkCsv(`${head}\nSKU-000001,,,,x,900.00\n,Dell,Laptop,used,3,abc\n,,,,1,1`, [
-      'SKU-000001',
-    ]);
+    const r = checkCsv(
+      `${head}\nSKU-000001,,,,x,900.00\n,Item Four,Category One,used,3,abc\n,,,,1,1`,
+      ['SKU-000001'],
+    );
     expect(r.errors.map((e) => [e.row, e.field])).toEqual([
       [2, 'opening_quantity'],
       [3, 'unit_cost'],

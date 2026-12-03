@@ -30,7 +30,7 @@ describe('FIX-48 shortfall quantity above what remains is refused in the form', 
     const sent = capture('post', '/api/v1/shortfalls/4/resolve/', () => HttpResponse.json({}));
     server.use(sent.handler);
     renderApp('/shortfalls', { as: 'super_admin' });
-    fireEvent.click(await screen.findByRole('button', { name: /Resolve shortfall of HP 250 G9/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Resolve shortfall of Item One/ }));
     type('Resolution', 'confirm_loss');
     type('Quantity', '3');
     type('Note', 'x');

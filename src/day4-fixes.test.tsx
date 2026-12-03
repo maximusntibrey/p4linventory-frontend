@@ -30,16 +30,16 @@ describe('FIX-28 cost never appears for a user without items.view_cost', () => {
       http.put('/api/v1/items/:id/image/', () => leak({ image_url: '/media/x.png' })),
     );
     const { client } = renderApp('/items/2', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Dell 65W charger' });
-    await screen.findByLabelText('Wattage (W)');
-    type('Wattage (W)', '65');
+    await screen.findByRole('heading', { level: 1, name: 'Item Two' });
+    await screen.findByLabelText('Length (cm)');
+    type('Length (cm)', '65');
     // The item has no Type value yet: the form offers the category's options for it.
-    await screen.findByRole('option', { name: 'Charger' });
-    type('Type', 'Charger');
+    await screen.findByRole('option', { name: 'Type E' });
+    type('Type', 'Type E');
     click('Save changes');
     expect(await screen.findByText('Changes saved.')).toBeTruthy();
     click('Activate item');
-    expect(await screen.findByText('Dell 65W charger is now Active.')).toBeTruthy();
+    expect(await screen.findByText('Item Two is now Active.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Add a picture'), {
       target: { files: [new File([new ArrayBuffer(5)], 'a.png', { type: 'image/png' })] },
     });
@@ -67,7 +67,7 @@ describe('FIX-28 cost never appears for a user without items.view_cost', () => {
       ),
     );
     renderApp('/items', { as: 'super_admin' });
-    await screen.findByRole('link', { name: 'HP 250 G9' });
+    await screen.findByRole('link', { name: 'Item One' });
     expect(screen.queryByText(/Average cost/)).toBeNull();
   });
 });
@@ -81,16 +81,16 @@ describe('FIX-29 the price is built from the typed text', () => {
       }),
     );
     renderApp('/items/new', { as: 'super_admin' });
-    await screen.findByRole('option', { name: 'Laptop' });
-    await screen.findByRole('option', { name: 'Dell' });
+    await screen.findByRole('option', { name: 'Category One' });
+    await screen.findByRole('option', { name: 'Brand B' });
     type('Name', 'X');
     type('Category', '1');
-    await screen.findByRole('option', { name: 'Business laptop' });
+    await screen.findByRole('option', { name: 'Type A' });
     type('Type', '1');
     type('Brand', '1');
     type('Model', 'M');
     type('Part number (MPN)', 'P');
-    type('Condition', 'new');
+    type('Variant', 'alpha');
     type('Selling price (GHS)', '12345678901234567.5');
     click('Save as Draft');
     await waitFor(() => expect(seen).toHaveLength(1));
@@ -106,7 +106,7 @@ describe('FIX-29 the price is built from the typed text', () => {
     );
     renderApp('/items/1', { as: 'super_admin' });
     const price = await screen.findByLabelText('Selling price (GHS)');
-    await screen.findByLabelText('RAM (GB)');
+    await screen.findByLabelText('Size (cm)');
     fireEvent.change(price, { target: { value: '' } });
     expect(screen.getByText(/can be changed but not removed/)).toBeTruthy();
     click('Save changes');

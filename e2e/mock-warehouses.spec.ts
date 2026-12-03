@@ -20,11 +20,11 @@ test('one warehouse: no Warehouse select; after a second one is added, receipt a
 
   await go(page, '/goods-receipts');
   await page.getByLabel('Supplier').fill('Accra Wholesale');
-  await page.getByLabel('Find an item to receive').fill('HP');
+  await page.getByLabel('Find an item to receive').fill('One');
   await page.getByLabel('Find an item to receive').press('Enter');
-  await page.getByRole('button', { name: 'Add HP 250 G9' }).click();
-  await page.getByLabel('Quantity: HP 250 G9').fill('6');
-  await page.getByLabel('Unit cost (GHS): HP 250 G9').fill('900');
+  await page.getByRole('button', { name: 'Add Item One' }).click();
+  await page.getByLabel('Quantity: Item One').fill('6');
+  await page.getByLabel('Unit cost (GHS): Item One').fill('900');
   await page.getByRole('button', { name: 'Review receipt' }).click();
   await expect(page.getByText('Choose a warehouse.')).toBeVisible();
   await page.getByLabel('Warehouse', { exact: true }).selectOption({ label: 'North Warehouse' });
@@ -36,10 +36,10 @@ test('one warehouse: no Warehouse select; after a second one is added, receipt a
   await go(page, '/dispatches/new');
   await page.getByLabel('Warehouse', { exact: true }).selectOption({ label: 'North Warehouse' });
   await page.getByLabel('Destination branch').selectOption({ label: 'Accra Branch' });
-  await page.getByLabel('Find an item in the warehouse').fill('HP');
+  await page.getByLabel('Find an item in the warehouse').fill('One');
   await page.getByLabel('Find an item in the warehouse').press('Enter');
-  await page.getByRole('button', { name: 'Add HP 250 G9' }).click();
-  await page.getByLabel('Quantity: HP 250 G9').fill('2');
+  await page.getByRole('button', { name: 'Add Item One' }).click();
+  await page.getByLabel('Quantity: Item One').fill('2');
   await page.getByRole('button', { name: 'Review dispatch' }).click();
   await page.getByRole('button', { name: 'Confirm dispatch' }).click();
   await expect(page.getByText(/to Accra Branch is on its way/)).toBeVisible();

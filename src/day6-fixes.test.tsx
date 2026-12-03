@@ -78,10 +78,10 @@ describe('FIX-42: import file input is cleared when the confirm is cancelled', (
 describe('FIX-43: an unpriced line is said so, and a 400 on a line returns to the items step', () => {
   async function addHp() {
     await screen.findByRole('heading', { level: 1, name: 'Sell' });
-    type('Find an item to sell', 'HP');
+    type('Find an item to sell', 'One');
     click('Search');
-    fireEvent.click(await screen.findByRole('button', { name: 'Add HP 250 G9' }));
-    await screen.findByLabelText('Quantity: HP 250 G9');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
+    await screen.findByLabelText('Quantity: Item One');
   }
   it('the running total says how many lines have no price; the server 400 shows on the line', async () => {
     mockStore.items[0] = { ...mockStore.items[0], selling_price: null };
@@ -94,7 +94,7 @@ describe('FIX-43: an unpriced line is said so, and a 400 on a line returns to th
     click('Next: confirm');
     await screen.findByRole('heading', { level: 2, name: 'Confirm sale' });
     click('Confirm sale');
-    const field = await screen.findByLabelText('Quantity: HP 250 G9');
+    const field = await screen.findByLabelText('Quantity: Item One');
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getAllByText('This item has no price yet.').length).toBeGreaterThan(0);
     expect(mockStore.sales).toHaveLength(2);
@@ -102,14 +102,14 @@ describe('FIX-43: an unpriced line is said so, and a 400 on a line returns to th
 });
 
 describe('FIX-44: a line error follows its item, not its position', () => {
-  it('409 on the second line, then removing the first: the error stays on the Dell line', async () => {
+  it('409 on the second line, then removing the first: the error stays on the Item Two line', async () => {
     mockStore.items[1] = { ...mockStore.items[1], status: 'active', selling_price: '500.00' };
     mockStore.stock.push({
       location_id: d.branchA.id,
       location_name: d.branchA.name,
       item_id: 2,
       sku: 'SKU-000002',
-      item_name: 'Dell 65W charger',
+      item_name: 'Item Two',
       on_hand: 1,
       reserved: 0,
       available: 1,
@@ -120,42 +120,40 @@ describe('FIX-44: a line error follows its item, not its position', () => {
     renderApp('/sell', { as: 'front_staff' });
     await screen.findByRole('heading', { level: 1, name: 'Sell' });
     for (const [q, name] of [
-      ['HP', 'HP 250 G9'],
-      ['Dell', 'Dell 65W charger'],
+      ['One', 'Item One'],
+      ['Two', 'Item Two'],
     ]) {
       type('Find an item to sell', q);
       click('Search');
       fireEvent.click(await screen.findByRole('button', { name: `Add ${name}` }));
       await screen.findByLabelText(`Quantity: ${name}`);
     }
-    type('Quantity: Dell 65W charger', '5');
+    type('Quantity: Item Two', '5');
     click('Next: payment');
     await screen.findByRole('heading', { level: 2, name: 'Payment' });
     type('Payment method', 'cash');
     click('Next: confirm');
     click('Confirm sale');
-    const dell = await screen.findByLabelText('Quantity: Dell 65W charger');
-    expect(dell.getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByLabelText('Quantity: HP 250 G9').getAttribute('aria-invalid')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove HP 250 G9' }));
-    expect(screen.queryByLabelText('Quantity: HP 250 G9')).toBeNull();
-    expect(screen.getByLabelText('Quantity: Dell 65W charger').getAttribute('aria-invalid')).toBe(
-      'true',
-    );
-    expect(screen.getAllByText('Only 1 of Dell 65W charger available.').length).toBeGreaterThan(0);
+    const itemTwo = await screen.findByLabelText('Quantity: Item Two');
+    expect(itemTwo.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Quantity: Item One').getAttribute('aria-invalid')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Item One' }));
+    expect(screen.queryByLabelText('Quantity: Item One')).toBeNull();
+    expect(screen.getByLabelText('Quantity: Item Two').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getAllByText('Only 1 of Item Two available.').length).toBeGreaterThan(0);
   });
 
   it('a format problem on a quantity goes away with its line and does not move to the next one', async () => {
     renderApp('/sell', { as: 'front_staff' });
     await screen.findByRole('heading', { level: 1, name: 'Sell' });
-    type('Find an item to sell', 'HP');
+    type('Find an item to sell', 'One');
     click('Search');
-    fireEvent.click(await screen.findByRole('button', { name: 'Add HP 250 G9' }));
-    await screen.findByLabelText('Quantity: HP 250 G9');
-    type('Quantity: HP 250 G9', '0');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
+    await screen.findByLabelText('Quantity: Item One');
+    type('Quantity: Item One', '0');
     click('Next: payment');
     expect(await screen.findByText('Enter a whole number, 1 or more.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove HP 250 G9' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Item One' }));
     expect(screen.queryByText('Enter a whole number, 1 or more.')).toBeNull();
   });
 });
@@ -164,7 +162,7 @@ describe('FIX-45: Find keeps the other-branches panel per location and item', ()
   it('two locations of the same item open one at a time', async () => {
     renderApp('/find', { as: 'super_admin' });
     await screen.findByText('Central Warehouse:');
-    const buttons = await screen.findAllByRole('button', { name: /other branches for HP 250 G9/ });
+    const buttons = await screen.findAllByRole('button', { name: /other branches for Item One/ });
     expect(buttons.length).toBeGreaterThan(1);
     fireEvent.click(buttons[0]);
     await waitFor(() => expect(buttons[0].getAttribute('aria-expanded')).toBe('true'));
@@ -179,20 +177,20 @@ describe('FIX-46: a committed import changes what the mock shows', () => {
     const csv =
       'sku,name,category,condition,opening_quantity,unit_cost\n' +
       'SKU-000001,,,,5,900.00\n' +
-      ',Lenovo T14,Laptop,used,3,700.00';
+      ',Item Three,Category One,used,3,700.00';
     const before = mockStore.stock.find((r) => r.location_id === 1 && r.item_id === 1)!.on_hand;
     commitCsv(csv, d.warehouse.id);
     const get = async (path: string) =>
       (await fetch(new URL(path, globalThis.location.origin))).json();
-    const stock = await get('/api/v1/stock/?q=Lenovo');
+    const stock = await get('/api/v1/stock/?q=Item Three');
     expect(stock.results).toHaveLength(1);
     expect(stock.results[0]).toMatchObject({ location_id: 1, on_hand: 3, available: 3 });
-    const hp = await get('/api/v1/stock/?q=SKU-000001');
-    expect(hp.results.find((r: { location_id: number }) => r.location_id === 1).on_hand).toBe(
+    const itemOne = await get('/api/v1/stock/?q=SKU-000001');
+    expect(itemOne.results.find((r: { location_id: number }) => r.location_id === 1).on_hand).toBe(
       before + 5,
     );
-    const items = await get('/api/v1/items/?q=Lenovo');
-    expect(items.results[0]).toMatchObject({ name: 'Lenovo T14', status: 'draft' });
+    const items = await get('/api/v1/items/?q=Item Three');
+    expect(items.results[0]).toMatchObject({ name: 'Item Three', status: 'draft' });
     expect(items.results[0].selling_price).toBeNull();
   });
 });

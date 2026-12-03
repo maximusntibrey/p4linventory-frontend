@@ -9,14 +9,14 @@ import { renderApp } from '../../test/renderApp';
 
 const sellH1 = () => screen.findByRole('heading', { level: 1, name: 'Sell' });
 
-/** Search "HP", add it and set the quantity. */
+/** Search "One", add it and set the quantity. */
 async function addHp(quantity = '2') {
   await sellH1();
-  type('Find an item to sell', 'HP');
+  type('Find an item to sell', 'One');
   click('Search');
-  fireEvent.click(await screen.findByRole('button', { name: 'Add HP 250 G9' }));
-  const q = await screen.findByLabelText('Quantity: HP 250 G9');
-  type('Quantity: HP 250 G9', quantity);
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
+  const q = await screen.findByLabelText('Quantity: Item One');
+  type('Quantity: Item One', quantity);
   return q;
 }
 const toReview = async (method = 'cash') => {
@@ -46,7 +46,7 @@ describe('sell screen', () => {
     click('Confirm sale');
     expect(await screen.findByText('Sale SAL-000003 is recorded.')).toBeTruthy();
     expect(screen.getByText(/Total/).textContent).toContain('GHS 2500.00');
-    expect(screen.getByText(/2 × HP 250 G9 at GHS 1250.00 = GHS 2500.00/)).toBeTruthy();
+    expect(screen.getByText(/2 × Item One at GHS 1250.00 = GHS 2500.00/)).toBeTruthy();
     expect(screen.queryByText(/cost/i)).toBeNull();
     expect(screen.getByRole('link', { name: 'Sales list' }).getAttribute('href')).toBe('/sales');
     click('Sell again');
@@ -78,9 +78,9 @@ describe('sell screen', () => {
     click('Confirm sale');
     expect(await screen.findByText('Not enough stock for this sale.')).toBeTruthy();
     // back on the items step, the message sits on the quantity
-    const field = await screen.findByLabelText('Quantity: HP 250 G9');
+    const field = await screen.findByLabelText('Quantity: Item One');
     expect(field.getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getAllByText('Only 3 of HP 250 G9 available.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Only 3 of Item One available.').length).toBeGreaterThan(0);
     expect(mockStore.sales).toHaveLength(2);
   });
 
@@ -117,19 +117,19 @@ describe('sell screen', () => {
     await addHp('0');
     click('Next: payment');
     expect(await screen.findByText('Enter a whole number, 1 or more.')).toBeTruthy();
-    type('Quantity: HP 250 G9', '1');
+    type('Quantity: Item One', '1');
     click('Next: payment');
     await screen.findByRole('heading', { level: 2, name: 'Payment' });
     click('Next: confirm');
     expect(await screen.findByText('Choose a payment method.')).toBeTruthy();
     click('Back');
-    expect(await screen.findByLabelText('Quantity: HP 250 G9')).toBeTruthy();
+    expect(await screen.findByLabelText('Quantity: Item One')).toBeTruthy();
   });
 
   it('lists only what the API holds at my branch and shows no cost, whatever the role', async () => {
     renderApp('/sell', { as: 'branch_admin' });
     await sellH1();
-    type('Find an item to sell', 'HP');
+    type('Find an item to sell', 'One');
     click('Search');
     expect(await screen.findByText(/SKU-000001/)).toBeTruthy();
     expect(screen.queryByText(/900|cost/i)).toBeNull();
@@ -149,9 +149,9 @@ describe('sell screen', () => {
   it('keyboard only: Enter in the search box searches and the add button is reachable', async () => {
     renderApp('/sell', { as: 'front_staff' });
     await sellH1();
-    type('Find an item to sell', 'HP');
+    type('Find an item to sell', 'One');
     fireEvent.keyDown(screen.getByLabelText('Find an item to sell'), { key: 'Enter' });
-    const add = await screen.findByRole('button', { name: 'Add HP 250 G9' });
+    const add = await screen.findByRole('button', { name: 'Add Item One' });
     add.focus();
     expect(document.activeElement).toBe(add);
   });

@@ -112,7 +112,7 @@ function CategoryForm({
         ) : (
           <TextField
             label="Internal key"
-            hint="Lower-case letters, digits and hyphens, starting with a letter, for example laptop-part. It cannot be changed later."
+            hint="Lower-case letters, digits and hyphens, starting with a letter, for example category-two. It cannot be changed later."
             autoComplete="off"
             autoCapitalize="none"
             error={errors.internal_key?.message ?? server?.fieldError('internal_key')}

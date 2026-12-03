@@ -1,8 +1,20 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { expectNotBlank, open, pickFirst, PNG, signIn, unique, watch } from './real-helpers';
+import {
+  createActiveItem,
+  expectNotBlank,
+  open,
+  pickFirst,
+  PNG,
+  signIn,
+  unique,
+  watch,
+} from './real-helpers';
 
 test.describe.configure({ mode: 'serial' });
+
+/** The category and item the first test built; the others open it. */
+let seeded: { item: string; category: string } | undefined;
 
 /**
  * The item form is driven by the category attributes (contract 0.9.0), so the real attribute list is
@@ -30,23 +42,26 @@ test('Super Admin: items list, search, filters; add, view, edit, picture, activa
 }) => {
   const w = watch(page);
   await signIn(page, 'super_admin');
+  // The system may start empty: build a category and an active item of its own first.
+  const made = await createActiveItem(page);
+  seeded = made;
   await open(page, '/items');
   await expect(page.getByRole('heading', { name: 'Items', level: 1 })).toBeVisible();
-  await expect(page.getByRole('link', { name: /HP 250 G9/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: made.item })).toBeVisible();
 
   // search + filters
-  await page.getByLabel('Search by name, SKU or brand').fill('Dell');
+  await page.getByLabel('Search by name, SKU or brand').fill(made.item);
   await page.getByRole('button', { name: 'Search' }).click();
-  await expect(page.getByRole('link', { name: /Dell Latitude/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: made.item })).toBeVisible();
   await page.getByLabel('Status').selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Search' }).click();
   await expectNotBlank(page);
 
   // ADD item
-  const name = `E2E Laptop ${unique()}`;
+  const name = `E2E Item ${unique()}`;
   await open(page, '/items/new');
   await page.getByLabel('Name', { exact: true }).fill(name);
-  await pickFirst(page, 'Category');
+  await page.getByLabel('Category', { exact: true }).selectOption({ label: seeded!.category });
   await pickFirst(page, 'Brand');
   await page.getByLabel('Selling price (GHS)').fill('1999.00');
   await fillCategoryDetails(page);
@@ -77,16 +92,18 @@ test('Super Admin: items list, search, filters; add, view, edit, picture, activa
 test('Warehouse Admin sees items without cost and can open an item', async ({ page }) => {
   const w = watch(page);
   await signIn(page, 'warehouse_admin');
-  await open(page, '/items/1');
-  await expect(page.getByRole('heading', { name: /HP 250 G9/, level: 1 })).toBeVisible();
+  await open(page, '/items');
+  await page.getByRole('link', { name: seeded!.item }).click();
+  await expect(page.getByRole('heading', { name: seeded!.item, level: 1 })).toBeVisible();
   await w.assertClean();
 });
 
 test('Front Staff: items are view-only; no add button, detail opens', async ({ page }) => {
   const w = watch(page);
   await signIn(page, 'front_staff');
-  await open(page, '/items/1');
-  await expect(page.getByRole('heading', { name: /HP 250 G9/, level: 1 })).toBeVisible();
+  await open(page, '/items');
+  await page.getByRole('link', { name: seeded!.item }).click();
+  await expect(page.getByRole('heading', { name: seeded!.item, level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
   await w.assertClean();
 });

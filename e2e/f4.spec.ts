@@ -6,17 +6,17 @@ import { sideways, stubAuth, stubData } from './stub';
 
 type S = components['schemas'];
 const t = '2026-11-23T14:05:00Z';
-const hp = {
+const itemOne = {
   id: 1,
   sku: 'SKU-000001',
-  name: 'HP 250 G9',
+  name: 'Item One',
   category_id: 1,
   brand_id: 1,
-  brand_name: 'HP',
+  brand_name: 'Brand A',
   unit_of_measure: 'piece',
   status: 'active',
   key_specs: {},
-  dynamic_attributes: { model_name: '250 G9', condition: 'refurbished', ram_gb: 8 },
+  dynamic_attributes: { model_name: 'M-100', variant: 'beta', size_cm: 8 },
   image_url: null,
   show_on_website: true,
   selling_price: '1250.00',
@@ -52,28 +52,28 @@ const page1 = <T>(results: T[]) => ({
 
 /** Items, categories, brands, field definitions and stock for the F4 screens. A created item shows up afterwards. */
 async function stubItems(page: Page) {
-  const items: S['ItemWithCost'][] = [hp];
+  const items: S['ItemWithCost'][] = [itemOne];
   await page.route('**/api/v1/categories/', (r) =>
     r.fulfill({
       json: [
         {
           id: 1,
-          internal_key: 'laptop',
-          name: 'Laptop',
+          internal_key: 'category-one',
+          name: 'Category One',
           is_active: true,
           display_order: 1,
           attributes: [
             attr(1, 'model_name', 'Model', 'text', [], false),
             attr(2, 'mpn', 'Part number (MPN)', 'text', [], false),
-            attr(3, 'condition', 'Condition', 'select', ['new', 'used'], false),
-            attr(4, 'ram_gb', 'RAM (GB)', 'number', [], true),
+            attr(3, 'condition', 'Variant', 'select', ['alpha', 'gamma'], false),
+            attr(4, 'size_cm', 'Size (cm)', 'number', [], true),
           ],
         },
       ] satisfies S['Category'][],
     }),
   );
   await page.route('**/api/v1/brands/', (r) =>
-    r.fulfill({ json: [{ id: 1, name: 'HP', is_active: true }] }),
+    r.fulfill({ json: [{ id: 1, name: 'Brand A', is_active: true }] }),
   );
   await page.route('**/api/v1/costed-items/**', (r) => {
     const id = Number(new URL(r.request().url()).pathname.split('/').filter(Boolean).at(-1));
@@ -85,7 +85,7 @@ async function stubItems(page: Page) {
     if (req.method() === 'POST') {
       const b = req.postDataJSON() as Partial<S['ItemWrite']>;
       const made = {
-        ...hp,
+        ...itemOne,
         id: 2,
         sku: 'SKU-000002',
         name: b.name ?? '',
@@ -110,7 +110,7 @@ async function stubItems(page: Page) {
           location_name: 'Central Warehouse',
           item_id: 1,
           sku: 'SKU-000001',
-          item_name: 'HP 250 G9',
+          item_name: 'Item One',
           on_hand: 12,
           reserved: 2,
           available: 10,
@@ -123,7 +123,7 @@ async function stubItems(page: Page) {
           location_name: 'Kumasi Branch',
           item_id: 1,
           sku: 'SKU-000001',
-          item_name: 'HP 250 G9',
+          item_name: 'Item One',
           on_hand: 2,
           reserved: 2,
           available: 0,
@@ -151,7 +151,7 @@ test('item list: cards, cost from the API, labelled actions, no sideways scroll'
   await setup(page);
   await page.goto('/items');
   await expect(page.getByRole('heading', { level: 1, name: 'Items' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'HP 250 G9' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Item One' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'GHS 900.00' })).toBeVisible();
   await expect(page.getByRole('row').getByText('Active', { exact: true })).toBeVisible();
   await openActions(page);
@@ -164,7 +164,7 @@ test('item list: cards, cost from the API, labelled actions, no sideways scroll'
       ? search
       : page.getByRole('button', { name: 'Filters', exact: true }),
   );
-  await tall(page.getByRole('link', { name: 'HP 250 G9' }));
+  await tall(page.getByRole('link', { name: 'Item One' }));
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
@@ -174,8 +174,8 @@ test('add an item with the keyboard, save as Draft, then see the picture message
   await setup(page);
   await page.goto('/items/new');
   await expect(page.getByRole('heading', { level: 1, name: 'Add an item' })).toBeVisible();
-  await expect(page.getByRole('option', { name: 'Laptop' })).toBeAttached();
-  await expect(page.getByRole('option', { name: 'HP' })).toBeAttached();
+  await expect(page.getByRole('option', { name: 'Category One' })).toBeAttached();
+  await expect(page.getByRole('option', { name: 'Brand A' })).toBeAttached();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 
   // Required fields: Enter in the name field submits the form and the messages appear.
@@ -184,30 +184,30 @@ test('add an item with the keyboard, save as Draft, then see the picture message
   await expect(page.getByText('Enter the item name.')).toBeVisible();
   await expect(page.getByText('Choose a category.')).toBeVisible();
 
-  await page.getByLabel('Name').fill('Lenovo T14');
-  await page.getByLabel('Category').selectOption({ label: 'Laptop' });
-  await expect(page.getByLabel('RAM (GB)')).toBeVisible();
+  await page.getByLabel('Name').fill('Item Three');
+  await page.getByLabel('Category').selectOption({ label: 'Category One' });
+  await expect(page.getByLabel('Size (cm)')).toBeVisible();
   await expect(page.getByText('Needed to activate this item.')).toBeVisible();
-  await page.getByLabel('Brand').selectOption({ label: 'HP' });
+  await page.getByLabel('Brand').selectOption({ label: 'Brand A' });
   await page.getByLabel('Model').fill('T14 G3');
   await page.getByLabel('Part number (MPN)').fill('21AH');
-  await page.getByLabel('Condition').selectOption({ label: 'used' });
+  await page.getByLabel('Variant').selectOption({ label: 'gamma' });
   await page.getByLabel('Selling price (GHS)').fill('-1');
   await page.getByLabel('Selling price (GHS)').press('Enter');
   await expect(page.getByText(/It cannot be negative/)).toBeVisible();
   await page.getByLabel('Selling price (GHS)').fill('2500');
-  await page.getByLabel('RAM (GB)').fill('abc');
-  await page.getByLabel('RAM (GB)').press('Enter');
+  await page.getByLabel('Size (cm)').fill('abc');
+  await page.getByLabel('Size (cm)').press('Enter');
   await expect(page.getByText('Enter a whole number.')).toBeVisible();
-  await page.getByLabel('RAM (GB)').fill('16');
-  for (const label of ['Name', 'Category', 'Brand', 'Model', 'Condition', 'RAM (GB)']) {
+  await page.getByLabel('Size (cm)').fill('16');
+  for (const label of ['Name', 'Category', 'Brand', 'Model', 'Variant', 'Size (cm)']) {
     await tall(page.getByLabel(label, { exact: true }));
   }
   expect(await sideways(page)).toBeLessThanOrEqual(0);
-  await page.getByLabel('RAM (GB)').press('Enter');
+  await page.getByLabel('Size (cm)').press('Enter');
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Lenovo T14' })).toBeVisible();
-  await expect(page.getByText('Lenovo T14 was saved as a Draft.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Item Three' })).toBeVisible();
+  await expect(page.getByText('Item Three was saved as a Draft.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Activate item' })).toBeVisible();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 

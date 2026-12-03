@@ -7,7 +7,7 @@ import { apiError, capture, click, type } from '../../test/helpers';
 import { renderApp } from '../../test/renderApp';
 
 const PATH = '/categories/3/attributes';
-const h1 = () => screen.findByRole('heading', { level: 1, name: 'Attributes of Accessory' });
+const h1 = () => screen.findByRole('heading', { level: 1, name: 'Attributes of Category Three' });
 const names = () =>
   within(screen.getByRole('table'))
     .getAllByRole('row')
@@ -32,14 +32,14 @@ describe('Attribute manager', () => {
   it('lists the category attributes with data type, options, required and status; axe clean', async () => {
     const { container } = renderApp(PATH, { as: 'super_admin' });
     await h1();
-    await screen.findByText('Wattage (W)');
-    expect(names()).toEqual(['Model', 'Wattage (W)', 'Type', 'Part number (MPN)', 'Condition']);
+    await screen.findByText('Length (cm)');
+    expect(names()).toEqual(['Model', 'Length (cm)', 'Type', 'Part number (MPN)', 'Variant']);
     const type_ = rowOf('Type');
     expect(within(type_).getByText('Choose one')).toBeTruthy();
-    expect(within(type_).getByText('Charger, Mouse')).toBeTruthy();
+    expect(within(type_).getByText('Type E, Type F')).toBeTruthy();
     expect(within(type_).getByText('Active')).toBeTruthy();
-    expect(within(rowOf('Wattage (W)')).getByText('Whole number')).toBeTruthy();
-    expect(within(rowOf('Wattage (W)')).getByText('Yes')).toBeTruthy();
+    expect(within(rowOf('Length (cm)')).getByText('Whole number')).toBeTruthy();
+    expect(within(rowOf('Length (cm)')).getByText('Yes')).toBeTruthy();
     expect(within(type_).getByText('Edit')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to categories' })).toBeTruthy();
     expect(await axe(container)).toHaveNoViolations();
@@ -76,7 +76,7 @@ describe('Attribute manager', () => {
     );
     server.use(sent.handler);
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     click('Add an attribute');
     click('Save attribute');
     expect(await screen.findByText('Enter an internal key.')).toBeTruthy();
@@ -100,7 +100,7 @@ describe('Attribute manager', () => {
 
   it('adds a select attribute with options and required, sends an Idempotency-Key, and it stays in the list', async () => {
     const view = renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     const sent = capture('post', '/api/v1/categories/:id/attributes/', () =>
       HttpResponse.json(attr({}), { status: 201 }),
     );
@@ -119,6 +119,10 @@ describe('Attribute manager', () => {
       data_type: 'select',
       options: ['Black', 'Silver'],
       required: true,
+      unit: '',
+      help_text: '',
+      is_searchable: false,
+      show_in_list: false,
     });
     expect(sent.seen[0].key).toBeTruthy();
     view.unmount();
@@ -126,25 +130,25 @@ describe('Attribute manager', () => {
 
   it('mock writes persist: a new attribute is listed on the next visit, with its options', async () => {
     const view = renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     click('Add an attribute');
-    type('Internal key', 'ports');
-    type('Attribute name', 'Ports');
+    type('Internal key', 'tags');
+    type('Attribute name', 'Tags');
     type('Data type', 'multiselect');
-    type('Options', 'HDMI\nUSB-C');
+    type('Options', 'Red\nGreen');
     click('Save attribute');
     await screen.findByText('Attribute saved.');
-    await waitFor(() => expect(names().at(-1)).toBe('Ports'));
-    expect(within(rowOf('Ports')).getByText('Choose several')).toBeTruthy();
+    await waitFor(() => expect(names().at(-1)).toBe('Tags'));
+    expect(within(rowOf('Tags')).getByText('Choose several')).toBeTruthy();
     view.unmount();
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Ports');
-    expect(screen.getByText('HDMI, USB-C')).toBeTruthy();
+    await screen.findByText('Tags');
+    expect(screen.getByText('Red, Green')).toBeTruthy();
   });
 
   it('hides options for a data type that has none', async () => {
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     click('Add an attribute');
     expect(screen.queryByLabelText('Options')).toBeNull();
     type('Data type', 'multiselect');
@@ -155,9 +159,9 @@ describe('Attribute manager', () => {
 
   it('a duplicate key in the category is a 409 on the key field', async () => {
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     click('Add an attribute');
-    type('Internal key', 'wattage');
+    type('Internal key', 'length_cm');
     type('Attribute name', 'Power');
     click('Save attribute');
     await waitFor(() =>
@@ -174,20 +178,24 @@ describe('Attribute manager', () => {
     );
     server.use(sent.handler);
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     click('Edit Type');
     expect(screen.queryByLabelText('Internal key')).toBeNull();
     expect(screen.queryByLabelText('Data type')).toBeNull();
     expect(screen.getByText('(both fixed)', { exact: false })).toBeTruthy();
     type('Attribute name', 'Kind');
-    type('Options', 'Charger\nMouse\nCable');
+    type('Options', 'Type E\nType F\nCable');
     fireEvent.click(screen.getByLabelText('Needed to activate an item'));
     click('Save attribute');
     await screen.findByText('Attribute saved.');
     expect(sent.seen[0].body).toEqual({
       name: 'Kind',
-      options: ['Charger', 'Mouse', 'Cable'],
+      options: ['Type E', 'Type F', 'Cable'],
       required: true,
+      unit: '',
+      help_text: '',
+      is_searchable: false,
+      show_in_list: false,
     });
     expect(sent.seen[0].key).toBeTruthy();
   });
@@ -199,7 +207,7 @@ describe('Attribute manager', () => {
       ),
     );
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     click('Edit Model');
     type('Attribute name', 'Model name');
     click('Save attribute');
@@ -215,23 +223,23 @@ describe('Attribute manager', () => {
       }),
     );
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     expect(
       (screen.getByRole('button', { name: 'Move Model up' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(
-      (screen.getByRole('button', { name: 'Move Condition down' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'Move Variant down' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     const i = ids();
-    click('Move Condition up');
+    click('Move Variant up');
     await waitFor(() =>
-      expect(names()).toEqual(['Model', 'Wattage (W)', 'Type', 'Condition', 'Part number (MPN)']),
+      expect(names()).toEqual(['Model', 'Length (cm)', 'Type', 'Variant', 'Part number (MPN)']),
     );
-    expect(seen).toEqual([{ ids: [i.model, i.wattage, i.type, i.condition, i.mpn] }]);
-    await waitFor(() => expect(announced()).toBe('Condition moved up to position 4 of 5.'));
+    expect(seen).toEqual([{ ids: [i.model, i.length_cm, i.type, i.variant, i.mpn] }]);
+    await waitFor(() => expect(announced()).toBe('Variant moved up to position 4 of 5.'));
     click('Move Model down');
-    await waitFor(() => expect(names()[0]).toBe('Wattage (W)'));
-    expect(seen[1]).toEqual({ ids: [i.wattage, i.model, i.type, i.condition, i.mpn] });
+    await waitFor(() => expect(names()[0]).toBe('Length (cm)'));
+    expect(seen[1]).toEqual({ ids: [i.length_cm, i.model, i.type, i.variant, i.mpn] });
     await waitFor(() => expect(announced()).toBe('Model moved down to position 2 of 5.'));
     // the row moved in the DOM; focus is put back on the same button for the next press
     await waitFor(() =>
@@ -246,8 +254,8 @@ describe('Attribute manager', () => {
       ),
     );
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
-    click('Move Wattage (W) up');
+    await screen.findByText('Length (cm)');
+    click('Move Length (cm) up');
     expect((await screen.findByRole('alert')).textContent).toContain('The order changed.');
   });
 
@@ -259,7 +267,7 @@ describe('Attribute manager', () => {
       }),
     );
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     click('Deactivate Part number (MPN)');
     expect(screen.getByText(/Values already stored are kept/)).toBeTruthy();
     click('Cancel');
@@ -282,7 +290,7 @@ describe('Attribute manager', () => {
 
   it('keyboard only: Enter in a field is a submit of the form, Cancel closes it', async () => {
     renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     const add = screen.getByRole('button', { name: 'Add an attribute' });
     add.focus();
     fireEvent.click(add);
@@ -295,7 +303,7 @@ describe('Attribute manager', () => {
 
   it('axe: no violations with the add form open (select type), an error showing, and at the confirm', async () => {
     const { container } = renderApp(PATH, { as: 'super_admin' });
-    await screen.findByText('Wattage (W)');
+    await screen.findByText('Length (cm)');
     click('Add an attribute');
     type('Data type', 'select');
     expect(await axe(container)).toHaveNoViolations();
@@ -309,7 +317,7 @@ describe('Attribute manager', () => {
   });
 });
 
-/** The mock's attribute ids for the Accessory category (they follow the seed order in mocks/data.ts). */
+/** The mock's attribute ids for the Category Three category (they follow the seed order in mocks/data.ts). */
 function ids() {
-  return { model: 14, wattage: 15, type: 16, mpn: 17, condition: 18 };
+  return { model: 14, length_cm: 15, type: 16, mpn: 17, variant: 18 };
 }

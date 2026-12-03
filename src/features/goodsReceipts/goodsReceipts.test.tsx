@@ -11,17 +11,17 @@ import { renderApp } from '../../test/renderApp';
 const h1 = () => screen.findByRole('heading', { level: 1, name: 'Receive stock' });
 
 async function addHp() {
-  type('Find an item to receive', 'HP');
+  type('Find an item to receive', 'One');
   click('Search');
-  fireEvent.click(await screen.findByRole('button', { name: 'Add HP 250 G9' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
 }
 
 async function fillValid() {
   await h1();
   type('Supplier', ' Accra Wholesale ');
   await addHp();
-  type('Quantity: HP 250 G9', '5');
-  type('Unit cost (GHS): HP 250 G9', '910.5');
+  type('Quantity: Item One', '5');
+  type('Unit cost (GHS): Item One', '910.5');
 }
 
 describe('receive stock screen (F5.1)', () => {
@@ -50,8 +50,8 @@ describe('receive stock screen (F5.1)', () => {
     expect(screen.getByText('Add at least one item.')).toBeTruthy();
     await addHp();
     type('Supplier', 'S');
-    type('Quantity: HP 250 G9', '0');
-    type('Unit cost (GHS): HP 250 G9', '-3');
+    type('Quantity: Item One', '0');
+    type('Unit cost (GHS): Item One', '-3');
     click('Review receipt');
     expect(screen.getByText('Enter a whole number, 1 or more.')).toBeTruthy();
     expect(screen.getByText('Enter a cost such as 900.00.')).toBeTruthy();
@@ -60,11 +60,11 @@ describe('receive stock screen (F5.1)', () => {
   it('searching works from the keyboard (Enter in the box); the API decides which items it lists', async () => {
     renderApp('/goods-receipts', { as: 'warehouse_admin' });
     await h1();
-    type('Find an item to receive', 'HP');
+    type('Find an item to receive', 'One');
     fireEvent.keyDown(screen.getByLabelText('Find an item to receive'), { key: 'Enter' });
-    expect(await screen.findByText('HP 250 G9')).toBeTruthy();
+    expect(await screen.findByText('Item One')).toBeTruthy();
     // The mock's only other item is a Draft, so the Active filter leaves nothing for it.
-    type('Find an item to receive', 'charger');
+    type('Find an item to receive', 'item two');
     fireEvent.keyDown(screen.getByLabelText('Find an item to receive'), { key: 'Enter' });
     expect(await screen.findByText('No matching items.')).toBeTruthy();
   });
@@ -74,12 +74,12 @@ describe('receive stock screen (F5.1)', () => {
     await fillValid();
     click('Review receipt');
     expect(screen.getByText('Supplier:')).toBeTruthy();
-    expect(screen.getByText(/5 × HP 250 G9 \(SKU-000001\) at GHS 910\.50 each/)).toBeTruthy();
+    expect(screen.getByText(/5 × Item One \(SKU-000001\) at GHS 910\.50 each/)).toBeTruthy();
     expect(screen.getByText(/A confirmed receipt cannot be edited/)).toBeTruthy();
     expect(await axe(container)).toHaveNoViolations();
     click('Confirm receipt');
     expect(await screen.findByText(/Receipt GRN-000002 is confirmed/)).toBeTruthy();
-    expect(screen.getByText(/5 × HP 250 G9/)).toBeTruthy();
+    expect(screen.getByText(/5 × Item One/)).toBeTruthy();
     const warehouseRow = mockStore.stock.find((r) => r.location_id === 1 && r.item_id === 1)!;
     expect(warehouseRow.on_hand).toBe(17);
     click('Receive another delivery');

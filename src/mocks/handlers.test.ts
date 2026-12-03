@@ -57,7 +57,7 @@ describe('mock server behaviour', () => {
     name: 'N',
     category_id: 1,
     brand_id: 1,
-    dynamic_attributes: { model_name: 'M', condition: 'new' },
+    dynamic_attributes: { model_name: 'M', variant: 'alpha' },
   };
 
   it.each([
@@ -157,7 +157,7 @@ describe('mock server behaviour', () => {
     ['POST', '/api/v1/users/2/status/', { status: 'suspended' }],
     ['PUT', '/api/v1/users/2/permissions/', { permissions: [] }],
     ['POST', '/api/v1/categories/', { internal_key: 'zz', name: 'ZZ' }],
-    ['PATCH', '/api/v1/categories/1/', { name: 'Laptops' }],
+    ['PATCH', '/api/v1/categories/1/', { name: 'Category Ones' }],
     ['POST', '/api/v1/categories/reorder/', { ids: [1, 2, 3] }],
     [
       'POST',
@@ -324,8 +324,8 @@ describe('mock server behaviour', () => {
       const twin = await (
         await send('POST', '/api/v1/items/', K, {
           ...validItem,
-          name: 'hp 250 g9',
-          dynamic_attributes: { model_name: '250 G9' },
+          name: 'item one',
+          dynamic_attributes: { model_name: 'M-100' },
         })
       ).json();
       expect(twin.warnings[0]).toMatchObject({ code: 'duplicate_name_model', item_id: 1 });
@@ -360,7 +360,7 @@ describe('mock server behaviour', () => {
         (await (await send('GET', `/api/v1/items/${qs}`)).json()).results.map(
           (r: { id: number }) => r.id,
         );
-      expect(await ids('?q=65w')).toEqual([2]);
+      expect(await ids('?q=item two')).toEqual([2]);
       expect(await ids('?status=active')).toEqual([1]);
       expect(await ids('?category_id=3')).toEqual([2]);
       expect(await ids('?brand_id=1')).toEqual([1]);
@@ -402,10 +402,10 @@ describe('mock server behaviour', () => {
 
     it('creates an active brand, and rejects blank or duplicate names with 400', async () => {
       mockSession.loggedIn = true;
-      const ok = await send('POST', '/api/v1/brands/', K, { name: 'Lenovo' });
+      const ok = await send('POST', '/api/v1/brands/', K, { name: 'Brand D' });
       expect(ok.status).toBe(201);
-      expect(await ok.json()).toMatchObject({ name: 'Lenovo', is_active: true });
-      for (const name of ['', 'hp']) {
+      expect(await ok.json()).toMatchObject({ name: 'Brand D', is_active: true });
+      for (const name of ['', 'brand a']) {
         const bad = await send('POST', '/api/v1/brands/', K, { name });
         expect(bad.status).toBe(400);
         expect((await bad.json()).errors[0].field).toBe('name');
@@ -415,14 +415,14 @@ describe('mock server behaviour', () => {
     it('renames, deactivates and reactivates; 404 for an unknown brand', async () => {
       mockSession.loggedIn = true;
       const off = await (await send('PATCH', '/api/v1/brands/1/', K, { is_active: false })).json();
-      expect(off).toEqual({ id: 1, name: 'HP', is_active: false });
+      expect(off).toEqual({ id: 1, name: 'Brand A', is_active: false });
       const on = await (await send('PATCH', '/api/v1/brands/3/', K, { is_active: true })).json();
-      expect(on).toEqual({ id: 3, name: 'Acer', is_active: true });
+      expect(on).toEqual({ id: 3, name: 'Brand C', is_active: true });
       const renamed = await (
-        await send('PATCH', '/api/v1/brands/1/', K, { name: 'HP Inc' })
+        await send('PATCH', '/api/v1/brands/1/', K, { name: 'Brand A Inc' })
       ).json();
-      expect(renamed.name).toBe('HP Inc');
-      expect((await send('PATCH', '/api/v1/brands/1/', K, { name: 'Dell' })).status).toBe(400);
+      expect(renamed.name).toBe('Brand A Inc');
+      expect((await send('PATCH', '/api/v1/brands/1/', K, { name: 'Brand B' })).status).toBe(400);
       expect((await send('PATCH', '/api/v1/brands/99/', K, {})).status).toBe(404);
     });
 
@@ -509,9 +509,9 @@ describe('categories and attributes (contract 0.9.0)', () => {
     for (const path of ['/api/v1/categories/', '/api/v1/item-categories/']) {
       const list = await (await call('GET', path)).json();
       expect(list.map((c: { internal_key: string }) => c.internal_key)).toEqual([
-        'laptop',
-        'laptop-part',
-        'accessory',
+        'category-one',
+        'category-two',
+        'category-three',
       ]);
       expect(list[0]).toMatchObject({ is_active: true, display_order: 1 });
       expect(list[0]).not.toHaveProperty('subtypes');
@@ -549,12 +549,12 @@ describe('categories and attributes (contract 0.9.0)', () => {
     expect(await errorFields(bad)).toEqual(['internal_key', 'name']);
     const dupName = await call('POST', '/api/v1/categories/', {
       internal_key: 'new-one',
-      name: 'laptop',
+      name: 'category one',
     });
     expect(dupName.status).toBe(409);
     expect(await dupName.json()).toMatchObject({ code: 'conflict', errors: [{ field: 'name' }] });
     const dupKey = await call('POST', '/api/v1/categories/', {
-      internal_key: 'laptop',
+      internal_key: 'category-one',
       name: 'Other',
     });
     expect(dupKey.status).toBe(409);
@@ -577,19 +577,19 @@ describe('categories and attributes (contract 0.9.0)', () => {
     login();
     expect((await call('PATCH', '/api/v1/categories/3/', {})).status).toBe(400);
     expect((await call('PATCH', '/api/v1/categories/3/', { internal_key: 'x' })).status).toBe(400);
-    const clash = await call('PATCH', '/api/v1/categories/3/', { name: 'LAPTOP PART' });
+    const clash = await call('PATCH', '/api/v1/categories/3/', { name: 'CATEGORY TWO' });
     expect(clash.status).toBe(409);
     expect((await clash.json()).errors[0].field).toBe('name');
     expect((await call('PATCH', '/api/v1/categories/99/', { name: 'X' })).status).toBe(404);
     const off = await (await call('PATCH', '/api/v1/categories/3/', { is_active: false })).json();
-    expect(off).toMatchObject({ name: 'Accessory', is_active: false });
+    expect(off).toMatchObject({ name: 'Category Three', is_active: false });
     const renamed = await (
       await call('PATCH', '/api/v1/categories/3/', { name: 'Peripheral' })
     ).json();
     expect(renamed).toMatchObject({
       name: 'Peripheral',
       is_active: false,
-      internal_key: 'accessory',
+      internal_key: 'category-three',
     });
   });
 
@@ -657,7 +657,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
     });
     expect(await errorFields(noOptions)).toEqual(['options']);
     const dup = await call('POST', '/api/v1/categories/1/attributes/', {
-      internal_key: 'ram_gb',
+      internal_key: 'size_cm',
       name: 'RAM',
       data_type: 'number',
     });
@@ -742,22 +742,22 @@ describe('categories and attributes (contract 0.9.0)', () => {
         item({
           dynamic_attributes: {
             nope: 1,
-            ram_gb: 'lots',
+            size_cm: 'lots',
             grade: 'Z',
-            touchscreen: 'yes',
-            ports: ['HDMI', 'HDMI'],
-            screen_in: 15.6,
+            fragile: 'yes',
+            tags: ['Red', 'Red'],
+            weight_kg: 15.6,
           },
         }),
       );
       expect(bad.status).toBe(400);
       expect(await errorFields(bad)).toEqual([
         'dynamic_attributes.nope',
-        'dynamic_attributes.ram_gb',
+        'dynamic_attributes.size_cm',
         'dynamic_attributes.grade',
-        'dynamic_attributes.touchscreen',
-        'dynamic_attributes.ports',
-        'dynamic_attributes.screen_in',
+        'dynamic_attributes.fragile',
+        'dynamic_attributes.tags',
+        'dynamic_attributes.weight_kg',
       ]);
       await call('PATCH', '/api/v1/categories/1/attributes/5/', { is_active: false }); // grade
       const off = await call(
@@ -780,10 +780,10 @@ describe('categories and attributes (contract 0.9.0)', () => {
           dynamic_attributes: {
             model_name: 'X1',
             mpn: '',
-            ports: [],
-            ram_gb: 8,
-            screen_in: '15.6',
-            touchscreen: true,
+            tags: [],
+            size_cm: 8,
+            weight_kg: '15.6',
+            fragile: true,
             ports2: undefined,
           },
         }),
@@ -792,9 +792,9 @@ describe('categories and attributes (contract 0.9.0)', () => {
       expect(made.status).toBe(201);
       expect((await made.json()).dynamic_attributes).toEqual({
         model_name: 'X1',
-        ram_gb: 8,
-        screen_in: '15.6',
-        touchscreen: true,
+        size_cm: 8,
+        weight_kg: '15.6',
+        fragile: true,
       });
     });
 
@@ -803,12 +803,12 @@ describe('categories and attributes (contract 0.9.0)', () => {
       await call('PATCH', '/api/v1/categories/1/attributes/5/', { is_active: false }); // grade, stored 'A'
       const replaced = await (
         await call('PATCH', '/api/v1/items/1/', {
-          dynamic_attributes: { model_name: 'New', ram_gb: 16 },
+          dynamic_attributes: { model_name: 'New', size_cm: 16 },
         })
       ).json();
-      expect(replaced.dynamic_attributes).toEqual({ grade: 'A', model_name: 'New', ram_gb: 16 });
+      expect(replaced.dynamic_attributes).toEqual({ grade: 'A', model_name: 'New', size_cm: 16 });
       const row = await (await call('PATCH', '/api/v1/items/1/', { name: 'Same' })).json();
-      expect(row.dynamic_attributes).toEqual({ grade: 'A', model_name: 'New', ram_gb: 16 });
+      expect(row.dynamic_attributes).toEqual({ grade: 'A', model_name: 'New', size_cm: 16 });
       const moved = await (await call('PATCH', '/api/v1/items/1/', { category_id: 2 })).json();
       expect(moved.dynamic_attributes).toEqual({});
     });
@@ -820,11 +820,11 @@ describe('categories and attributes (contract 0.9.0)', () => {
       expect(refused.status).toBe(400);
       expect(await errorFields(refused)).toEqual([
         'dynamic_attributes.model_name',
-        'dynamic_attributes.condition',
-        'dynamic_attributes.ram_gb',
+        'dynamic_attributes.variant',
+        'dynamic_attributes.size_cm',
       ]);
       await call('PATCH', `/api/v1/items/${made.id}/`, {
-        dynamic_attributes: { model_name: 'M', condition: 'new', ram_gb: 8 },
+        dynamic_attributes: { model_name: 'M', variant: 'alpha', size_cm: 8 },
       });
       const ok = await call('POST', `/api/v1/items/${made.id}/status/`, { status: 'active' });
       expect(ok.status).toBe(200);
@@ -836,8 +836,8 @@ describe('categories and attributes (contract 0.9.0)', () => {
         (await (await call('GET', `/api/v1/items/${qs}`)).json()).results.map(
           (r: { id: number }) => r.id,
         );
-      expect(await ids('?q=dell')).toEqual([2]);
-      expect(await ids('?q=250')).toEqual([1]);
+      expect(await ids('?q=brand b')).toEqual([2]);
+      expect(await ids('?q=item one')).toEqual([1]);
       expect(await ids('?condition=new')).toEqual([1, 2]);
     });
   });

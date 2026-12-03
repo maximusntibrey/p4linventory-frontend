@@ -19,7 +19,7 @@ describe('stock screen', () => {
     await h1();
     await at('Central Warehouse');
     const wh = within(section('Central Warehouse'));
-    expect(wh.getByText('HP 250 G9')).toBeTruthy();
+    expect(wh.getByText('Item One')).toBeTruthy();
     expect(wh.getByText('SKU-000001')).toBeTruthy();
     expect(wh.getByText('In stock')).toBeTruthy();
     const cells = within(section('Central Warehouse'))

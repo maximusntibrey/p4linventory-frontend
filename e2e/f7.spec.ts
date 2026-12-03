@@ -43,7 +43,7 @@ const shortfall = {
   destination: accra,
   item_id: 1,
   sku: 'SKU-000001',
-  item_name: 'HP 250 G9',
+  item_name: 'Item One',
   qty_sent: 5,
   qty_accepted: 3,
   shortfall: 2,
@@ -133,11 +133,11 @@ test('shortfalls: resolve with a confirm step by keyboard; 360 px, 44 px targets
   await page.goto('/shortfalls');
   await expect(page.getByRole('heading', { level: 1, name: 'Shortfalls' })).toBeVisible();
   await expect(page.getByText('Remaining 2')).toBeVisible();
-  const resolve = page.getByRole('button', { name: /Resolve shortfall of HP 250 G9/ });
+  const resolve = page.getByRole('button', { name: /Resolve shortfall of Item One/ });
   expect((await resolve.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await resolve.focus();
   await page.keyboard.press('Enter');
-  const panel = page.getByRole('group', { name: /Resolve the shortfall of HP 250 G9/ });
+  const panel = page.getByRole('group', { name: /Resolve the shortfall of Item One/ });
   await expect(panel).toBeFocused();
   await page.getByLabel('Resolution').selectOption('confirm_loss');
   await page.getByLabel('Note').fill('Lost in transit');
@@ -146,7 +146,7 @@ test('shortfalls: resolve with a confirm step by keyboard; 360 px, 44 px targets
   expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await confirm.click();
   await expect(
-    page.getByRole('status').filter({ hasText: /RES-000001 recorded for HP 250 G9/ }),
+    page.getByRole('status').filter({ hasText: /RES-000001 recorded for Item One/ }),
   ).toBeFocused();
   expect(posted).toHaveLength(1);
   expect(posted[0].body).toEqual({
@@ -196,7 +196,7 @@ test('home: low stock list, no audit list, no sideways scroll at 360 px', async 
             location_name: accra.name,
             item_id: 1,
             sku: 'SKU-000001',
-            item_name: 'HP 250 G9',
+            item_name: 'Item One',
             available: 2,
             reorder_level: 5,
           },
@@ -207,7 +207,7 @@ test('home: low stock list, no audit list, no sideways scroll at 360 px', async 
   );
   await page.goto('/');
   await expect(page.getByText('Low stock items')).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Low stock items' })).toContainText('HP 250 G9');
+  await expect(page.getByRole('list', { name: 'Low stock items' })).toContainText('Item One');
   await expect(page.getByText('Recent activity')).toHaveCount(0);
   const main = page.getByRole('main');
   await expect(main.getByText('Open shortfalls')).toBeVisible();

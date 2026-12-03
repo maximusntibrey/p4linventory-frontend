@@ -7,7 +7,13 @@ import { api, ApiError } from '../../api';
 import { useCurrentMe } from '../../auth/guards';
 import type { components } from '../../api';
 import { twoDecimals } from '../../lib/money';
-import { activeAttributes, categoriesKey, listCategories } from '../categories/categoryApi';
+import {
+  activeAttributes,
+  attributeLabel,
+  categoriesKey,
+  isIsoDate,
+  listCategories,
+} from '../categories/categoryApi';
 import type { Attribute } from '../categories/categoryApi';
 import { Button, CheckField, SelectField, TextField } from '../../components/ui';
 
@@ -51,6 +57,9 @@ const formatRule = (a: Attribute) => ({
       return 'Enter a number, for example 15.6.';
     }
     if (a.data_type === 'text' && v.trim().length > 200) return 'Use 200 characters or fewer.';
+    if (a.data_type === 'date' && !isIsoDate(v.trim())) {
+      return 'Enter a real date, for example 2026-12-01.';
+    }
     return true;
   },
 });
@@ -80,7 +89,7 @@ function MultiSelect({
             sx={{ m: 0, minWidth: 0, border: 0, p: 0 }}
           >
             <Box component="legend" sx={{ p: 0, typography: 'subtitle1' }}>
-              {attribute.name}
+              {attributeLabel(attribute)}
             </Box>
             {hint && (
               <Box component="p" sx={{ m: 0, typography: 'body1', color: 'text.secondary' }}>
@@ -197,13 +206,18 @@ export function ItemForm({ item, pending, error, activationError, onSubmit, subm
     const message =
       (errors.attr?.[a.internal_key] as { message?: string } | undefined)?.message ??
       fieldError(field);
-    const hint = a.required ? 'Needed to activate this item.' : undefined;
+    // The attribute's own help text first, then the activation rule.
+    const hint =
+      [a.help_text?.trim(), a.required ? 'Needed to activate this item.' : undefined]
+        .filter(Boolean)
+        .join(' ') || undefined;
+    const label = attributeLabel(a);
     const reg = (register as UseFormRegister<Values>)(name, formatRule(a));
     switch (a.data_type) {
       case 'boolean':
         return (
           <Box key={a.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            <CheckField label={a.name} {...reg} />
+            <CheckField label={label} {...reg} />
             {hint && (
               <Box component="p" sx={{ m: 0, typography: 'body1', color: 'text.secondary' }}>
                 {hint}
@@ -222,7 +236,7 @@ export function ItemForm({ item, pending, error, activationError, onSubmit, subm
         );
       case 'select':
         return (
-          <SelectField key={a.id} label={a.name} hint={hint} error={message} {...reg}>
+          <SelectField key={a.id} label={label} hint={hint} error={message} {...reg}>
             <option value="">Not set</option>
             {a.options.map((o) => (
               <option key={o} value={o}>
@@ -235,9 +249,10 @@ export function ItemForm({ item, pending, error, activationError, onSubmit, subm
         return (
           <TextField
             key={a.id}
-            label={a.name}
+            label={label}
             hint={hint}
             error={message}
+            type={a.data_type === 'date' ? 'date' : undefined}
             autoComplete="off"
             inputMode={
               a.data_type === 'number' ? 'numeric' : a.data_type === 'decimal' ? 'decimal' : 'text'

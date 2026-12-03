@@ -17,7 +17,7 @@ export default defineConfig({
       url: MOCK,
       reuseExistingServer: true,
       timeout: 120_000,
-      env: { VITE_API_MODE: 'mock' },
+      env: { VITE_API_MODE: 'mock', VITE_MOCK_DATA: 'sample' },
     },
   ],
   use: { baseURL: 'http://localhost:4173' },
