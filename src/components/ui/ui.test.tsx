@@ -143,9 +143,9 @@ describe('display components', () => {
 
 type Row = { id: string; name: string; qty: number };
 const rows: Row[] = [
-  { id: 'a', name: 'Charger', qty: 5 },
-  { id: 'b', name: 'Laptop', qty: 2 },
-  { id: 'c', name: 'Mouse', qty: 9 },
+  { id: 'a', name: 'Type E', qty: 5 },
+  { id: 'b', name: 'Category One', qty: 2 },
+  { id: 'c', name: 'Type F', qty: 9 },
 ];
 const columns: Column<Row>[] = [
   { id: 'name', header: 'Name', cell: (r) => r.name, sortValue: (r) => r.name },
@@ -165,10 +165,10 @@ describe('DataTable', () => {
     expect(qty).toHaveAttribute('aria-sort', 'none');
     fireEvent.click(within(qty).getByRole('button'));
     expect(qty).toHaveAttribute('aria-sort', 'ascending');
-    expect(names()).toEqual(['Laptop', 'Charger', 'Mouse']);
+    expect(names()).toEqual(['Category One', 'Type E', 'Type F']);
     fireEvent.click(within(qty).getByRole('button'));
     expect(qty).toHaveAttribute('aria-sort', 'descending');
-    expect(names()).toEqual(['Mouse', 'Charger', 'Laptop']);
+    expect(names()).toEqual(['Type F', 'Type E', 'Category One']);
     fireEvent.click(within(qty).getByRole('button'));
     expect(qty).toHaveAttribute('aria-sort', 'none');
     expect(screen.getByRole('columnheader', { name: 'Status' })).not.toHaveAttribute('aria-sort');
@@ -204,8 +204,8 @@ describe('DataTable', () => {
         onSelectedChange={onSelectedChange}
       />,
     );
-    expect(screen.getByRole('checkbox', { name: 'Select Charger' })).toBeChecked();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Laptop' }));
+    expect(screen.getByRole('checkbox', { name: 'Select Type E' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Category One' }));
     expect(onSelectedChange).toHaveBeenLastCalledWith(new Set(['a', 'b']));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all rows' }));
     expect(onSelectedChange).toHaveBeenLastCalledWith(new Set(['a', 'b', 'c']));

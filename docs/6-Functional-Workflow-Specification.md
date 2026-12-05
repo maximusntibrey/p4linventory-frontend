@@ -1,8 +1,11 @@
 # Inventory & Warehouse Management System
 
+
+> **SUPERSEDED BY CHANGE REQUESTS (2026-11-30).** This document is background only. Change requests CR1 to CR9 win. Where this text conflicts, use [1-Overview-and-Sprints.md](1-Overview-and-Sprints.md), [2-Frontend-Requirements.md](2-Frontend-Requirements.md), [3-Backend-Requirements.md](3-Backend-Requirements.md) and `tasks.md` (workspace root, decisions D1 to D22). Statements below that are corrected inline are marked **[Superseded CRn]**. In particular: (CR1) there are no fixed categories (Laptop, Laptop Part, Accessory), sub-types, condition or grade lists or fixed Brand field, categories and attributes are defined by Super Admin and Warehouse Admin; (CR6, CR8) there is no single selling price, every price is a minimum and maximum range with optional branch overrides, and the maximum is the list price; (CR4) audit logs are not open: Front Staff none, Branch Admin own-branch users, Warehouse Admin warehouse users, Super Admin all; (CR3) rejected stock returns to the sender and does not stay reserved as a discrepancy; (CR7) the warehouse is a full module (warehouse page, intake, assignment, adjustments, movement ledger); (CR5) every sale has customer details and an immutable e-receipt, and completed sales are voided by reversal; reports and the permission matrix (CR2) are in file 3. Barcodes remain out of scope.
+
 > **Status: Background, synced with files 1 to 4 on 2026-11-18.** This is the original workflow specification. It has been updated so it no longer conflicts with the current documents, which win on any difference: [1-Overview-and-Sprints.md](1-Overview-and-Sprints.md), [2-Frontend-Requirements.md](2-Frontend-Requirements.md), [3-Backend-Requirements.md](3-Backend-Requirements.md) and [4-DevOps-Requirements.md](4-DevOps-Requirements.md). It remains the source for workflow steps, GRN and transfer fields, stock movement rules (section 11) and the Django app layout (section 12).
 >
-> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [TASKS](TASKS.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
+> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · `tasks.md` (workspace root) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
 
 ## Functional Workflow Breakdown & Implementation Baseline
 
@@ -203,7 +206,7 @@ Applies to users other than front staff (scheduled for Sprint 5).
 ### 4.3 Warehouse stock states
 
 - **Available:** physically recorded stock that can be allocated.
-- **Reserved:** stock committed to an outgoing dispatch but not yet resolved.
+- **Reserved:** stock committed to an outgoing dispatch but not yet resolved (**[Superseded CR3]** rejected stock no longer stays reserved).
 - **In transit:** stock dispatched and awaiting destination verification.
 - **Quarantined / damaged:** stock excluded from normal allocation and sale pending investigation.
 
@@ -233,7 +236,7 @@ Applies to users other than front staff (scheduled for Sprint 5).
 |---|---|
 | Approve all | Credit all dispatched quantities to destination branch; close transfer. |
 | Approve partially | Credit only accepted quantities; record discrepancy and keep remaining quantity unresolved until disposition. |
-| Reject all | Do not credit destination branch; record rejection reason and keep stock discrepancy/return process traceable. |
+| Reject all | **[Superseded CR3]** Do not credit the destination; require a reason, set status Rejected, return the stock to the sender (warehouse unassigned stock, or the sending branch) and audit-log it. No lasting reserved discrepancy remains. |
 
 ### 5.3 Example: dispatch 100, receive 95
 
@@ -297,7 +300,7 @@ POS hardware integration is a later update, not scheduled. Sales are recorded on
 
 1. Front Staff opens the Sell screen in the authorised active branch
 2. Select products and enter quantities
-3. System retrieves authorised selling prices
+3. System retrieves the branch's effective price range **[Superseded CR8: line price prefilled with the maximum, adjustable within [min, max]; customer name and contact required]**
 4. Select payment method and optional customer details
 5. System checks available branch stock
 6. Insufficient stock: block sale and explain shortage
@@ -313,7 +316,7 @@ POS hardware integration is a later update, not scheduled. Sales are recorded on
 | Staff | User who recorded the sale |
 | Items | Products sold |
 | Quantity | Quantity sold per item |
-| Unit price | Authorised selling price at time of sale |
+| Unit price | **[Superseded CR8]** Actual price charged within the branch range, with the maximum, minimum and discount snapshotted on the line |
 | Total | Calculated transaction total |
 | Payment method | Cash, mobile money or other configured method |
 | Customer | Optional customer reference |
@@ -396,7 +399,7 @@ Notifications are in-app only. Email and SMS are deferred to a later update. Not
 
 ## 10. Audit trail and data integrity
 
-The audit trail is a system-wide record of important events. It should be append-only for normal application users and protected from alteration.
+The audit trail is a system-wide record of important events. **[Superseded CR4]** It is not open to every role: Front Staff have no access, Branch Admin sees own-branch users, Warehouse Admin sees warehouse users, Super Admin sees all with filters; scope is applied in the backend query. It should be append-only for normal application users and protected from alteration.
 
 | Audit field | Purpose |
 |---|---|
@@ -458,7 +461,7 @@ The audit trail is a system-wide record of important events. It should be append
 - Keep unresolved quantities linked to the original transfer reference.
 - Provide a controlled resolution path: return to sender, confirm loss, record damage, or other authorised disposition.
 - Do not credit rejected or unverified quantities to destination available stock.
-- Do not release reserved stock back to the sender until the discrepancy or return outcome is resolved according to policy.
+- **[Superseded CR3]** On rejection the stock returns to the sender immediately and the reservation is released; the sender's stock stays with the sender until the receiving Branch Admin approves. Only partial or short quantities keep the manual resolution path (D13).
 
 ### 11.4 Concurrency and atomicity
 
@@ -474,7 +477,7 @@ Recommended architecture: Django REST API for business logic, PostgreSQL for rel
 | `roles` | Role, Permission, UserRole, role/workspace defaults |
 | `branches` | Branch, permanent branch assignment, branch status |
 | `branch_access` | BranchAccessRequest, decision history, temporary access grant, switch log |
-| `inventory` | Product, variant (SKU), category, specifications, unit of measure, stock balance |
+| `inventory` | Item (SKU), user-defined category and attribute definitions (CR1), price ranges and branch overrides (CR6), unit of measure, stock balance. The product and variant split is no longer scheduled |
 | `warehouse` | Supplier, GoodsReceipt, GoodsReceiptLine, warehouse location |
 | `transfers` | StockTransfer, TransferLine, dispatch, receipt and discrepancy resolution |
 | `sales` | Sale, SaleLine, payment method, refund / void references |

@@ -17,7 +17,7 @@ export default defineConfig({
       url: MOCK,
       reuseExistingServer: true,
       timeout: 120_000,
-      env: { VITE_API_MODE: 'mock' },
+      env: { VITE_API_MODE: 'mock', VITE_MOCK_DATA: 'sample' },
     },
   ],
   use: { baseURL: 'http://localhost:4173' },
@@ -46,7 +46,7 @@ export default defineConfig({
     },
     {
       name: 'mock-phone-360',
-      testMatch: /mock-(audit|compact|routes|branch|links|landing).*\.spec\.ts/,
+      testMatch: /mock-(audit|compact|routes|branch|links|landing|categories).*\.spec\.ts/,
       use: { browserName: 'chromium', viewport: { width: 360, height: 740 }, baseURL: MOCK },
     },
   ],

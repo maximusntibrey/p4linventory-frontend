@@ -12,15 +12,10 @@ import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { SuccessNotice } from '../../components/focus';
 import { QueryGate } from '../../components/QueryGate';
 import { ImageUpload } from './ImageUpload';
+import { HistorySection, PriceSection, StockSection } from './ItemSections';
 import { ItemForm } from './ItemForm';
-import {
-  averageCost,
-  conditionLabels,
-  costText,
-  ghs,
-  itemStatusBadge,
-  withoutCost,
-} from './labels';
+import { attributeText, categoriesKey, listCategories } from '../categories/categoryApi';
+import { averageCost, costText, ghs, itemStatusBadge, withoutCost } from './labels';
 import { Button, Card, PageHeader, StatusWord } from '../../components/ui';
 
 type S = components['schemas'];
@@ -70,10 +65,12 @@ function Detail({
   item,
   withCost,
   canManage,
+  canPrice,
 }: {
   item: Shown;
   withCost: boolean;
   canManage: boolean;
+  canPrice: boolean;
 }) {
   const qc = useQueryClient();
   const from = useLocation().state as { notice?: string; warnings?: Warning[] } | null;
@@ -116,6 +113,13 @@ function Detail({
     },
   });
   const badge = itemStatusBadge[item.status];
+  const categories = useQuery({ queryKey: categoriesKey, queryFn: listCategories });
+  const category = categories.data?.find((c) => c.id === item.category_id);
+  const stored = item.dynamic_attributes ?? {};
+  // Every attribute of the category that has a value, inactive ones too (stored values are kept).
+  const attributes = [...(category?.attributes ?? [])]
+    .sort((a, b) => a.display_order - b.display_order)
+    .filter((a) => stored[a.internal_key] !== undefined);
 
   return (
     <>
@@ -133,8 +137,6 @@ function Detail({
           }}
         >
           <span>{item.sku}</span>
-          <span aria-hidden="true">·</span>
-          <span>{item.brand_name ?? 'No brand'}</span>
           <StatusWord status={badge.status} label={badge.label} />
         </Box>
       </Box>
@@ -144,13 +146,43 @@ function Detail({
         <Box component="h2" sx={{ typography: 'h4' }}>
           Summary
         </Box>
-        <Box component="p" sx={{ m: 0 }}>
-          {item.model_name} · {item.mpn} · {conditionLabels[item.condition]}
-          {item.grade ? ` · Grade ${item.grade}` : ''}
-        </Box>
+        {category && (
+          <Box component="p" sx={{ m: 0 }}>
+            {category.name}
+          </Box>
+        )}
+        {attributes.length > 0 && (
+          <Box
+            component="dl"
+            sx={{
+              m: 0,
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)',
+              gap: 0.5,
+            }}
+          >
+            {attributes.map((a) => (
+              <Box key={a.id} sx={{ display: 'contents' }}>
+                <Box component="dt" sx={{ color: 'text.secondary' }}>
+                  {a.name}
+                </Box>
+                <Box component="dd" sx={{ m: 0 }}>
+                  {attributeText(stored[a.internal_key])}
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        )}
         <Box component="p" sx={{ m: 0, fontWeight: 600 }}>
-          {item.selling_price ? ghs(item.selling_price) : 'No selling price yet'}
+          {item.max_price ? `List price ${ghs(item.max_price)}` : 'No price yet'}
+          {item.min_price ? ` · Minimum ${ghs(item.min_price)}` : ''}
         </Box>
+        {canPrice && item.needs_minimum && (
+          <Box component="p" role="status" sx={{ m: 0 }}>
+            <StatusWord status="low" label="Set minimum" /> This item has a price but no minimum, so
+            it cannot be sold. Enter the minimum price in Details below.
+          </Box>
+        )}
         {withCost && averageCost(item) !== undefined && (
           <Box component="p" sx={{ m: 0, color: 'text.secondary' }}>
             Average cost: {costText(averageCost(item) ?? null)}
@@ -161,8 +193,16 @@ function Detail({
         <Box component="h2" sx={{ typography: 'h4' }}>
           Picture
         </Box>
+        {item.status === 'draft' && !item.image_url && (
+          <Box component="p" role="status" sx={{ m: 0, typography: 'subtitle1' }}>
+            Add a picture to activate this item. A Draft without a picture cannot be made Active.
+          </Box>
+        )}
         <ImageUpload item={item} canManage={canManage} onUploaded={remember} />
       </Card>
+      <PriceSection item={item} />
+      <StockSection item={item} />
+      <HistorySection item={item} />
       {canManage && (
         <>
           <Card sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -175,6 +215,7 @@ function Detail({
               item={item}
               pending={edit.isPending}
               error={edit.error}
+              activationError={move.error}
               submitLabel="Save changes"
               onSubmit={(body) => {
                 setNotice(undefined);
@@ -253,6 +294,7 @@ export function ItemDetail() {
             item={item}
             withCost={withCost}
             canManage={me.permissions.includes('items.manage')}
+            canPrice={me.permissions.includes('prices.manage')}
           />
         )}
       </QueryGate>

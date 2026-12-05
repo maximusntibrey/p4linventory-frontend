@@ -9,7 +9,7 @@ import { apiError, capture, click, type } from '../../test/helpers';
 import { renderApp } from '../../test/renderApp';
 
 const h1 = () => screen.findByRole('heading', { level: 1, name: 'Shortfalls' });
-const resolveBtn = () => screen.findByRole('button', { name: /Resolve shortfall of HP 250 G9/ });
+const resolveBtn = () => screen.findByRole('button', { name: /Resolve shortfall of Item One/ });
 const choose = (resolution: string, quantity: string, note = 'Checked with the courier.') => {
   type('Resolution', resolution);
   type('Quantity', quantity);
@@ -33,7 +33,7 @@ describe('shortfalls screen', () => {
   it('lists the open shortfall with its numbers and a labelled Resolve button; axe clean', async () => {
     const { container } = renderApp('/shortfalls', { as: 'super_admin' });
     await h1();
-    expect(await screen.findByText('HP 250 G9')).toBeTruthy();
+    expect(await screen.findByText('Item One')).toBeTruthy();
     expect(screen.getByText(/Sent 5 · Accepted 3 · Missing 2 · Resolved 0/)).toBeTruthy();
     expect(screen.getByText('Remaining 2')).toBeTruthy();
     expect(screen.getAllByText('Open').length).toBe(2); // the option and the badge: status is text
@@ -47,7 +47,7 @@ describe('shortfalls screen', () => {
     const btn = await resolveBtn();
     btn.focus();
     fireEvent.click(btn);
-    const panel = await screen.findByRole('group', { name: /Resolve the shortfall of HP 250 G9/ });
+    const panel = await screen.findByRole('group', { name: /Resolve the shortfall of Item One/ });
     await waitFor(() => expect(document.activeElement).toBe(panel));
     expect((screen.getByLabelText('Quantity') as HTMLInputElement).value).toBe('2');
     type('Resolution', 'record_damage');
@@ -76,7 +76,7 @@ describe('shortfalls screen', () => {
     choose('confirm_loss', '1');
     click('Confirm resolution');
     const done = await screen.findByText(
-      /RES-000001 recorded for HP 250 G9 \(1 confirm loss\). 1 still open./,
+      /RES-000001 recorded for Item One \(1 confirm loss\). 1 still open./,
     );
     await waitFor(() => expect(document.activeElement?.contains(done)).toBe(true));
     expect(warehouseRow()).toMatchObject({ on_hand: 11, reserved: 1, available: 10 });
@@ -86,7 +86,7 @@ describe('shortfalls screen', () => {
 
   it('sends resolution, quantity and note with an Idempotency-Key', async () => {
     const sent = capture('post', '/api/v1/shortfalls/4/resolve/', () =>
-      HttpResponse.json({ item_name: 'HP 250 G9', remaining: 0, resolutions: [] }),
+      HttpResponse.json({ item_name: 'Item One', remaining: 0, resolutions: [] }),
     );
     server.use(sent.handler);
     renderApp('/shortfalls', { as: 'branch_admin' });
@@ -154,7 +154,7 @@ describe('shortfalls screen', () => {
           : HttpResponse.json({
               ...mockStore.dispatches[2].lines[0],
               resolutions: [],
-              item_name: 'HP 250 G9',
+              item_name: 'Item One',
               remaining: 1,
             });
       }),
@@ -168,7 +168,7 @@ describe('shortfalls screen', () => {
     expect(await screen.findByText('The server had a problem.')).toBeTruthy();
     expect(keys).toHaveLength(1);
     click('Confirm resolution');
-    await screen.findByText(/recorded for HP 250 G9/);
+    await screen.findByText(/recorded for Item One/);
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
   });

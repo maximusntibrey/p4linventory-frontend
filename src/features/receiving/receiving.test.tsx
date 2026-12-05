@@ -74,15 +74,14 @@ describe('receiving a delivery (F5.3)', () => {
   it('starts with every quantity filled in as sent, with labelled 44 px fields; axe clean', async () => {
     const { container } = renderApp('/receive/1', { as: 'branch_admin' });
     await h1('Check delivery');
-    await screen.findByLabelText('Received: HP 250 G9');
-    expect(value('Received: HP 250 G9')).toBe('2');
-    expect(value('Received: Dell 65W charger')).toBe('5');
+    await screen.findByLabelText('Received: Item One');
+    expect(value('Received: Item One')).toBe('2');
+    expect(value('Received: Item Two')).toBe('5');
     expect(screen.getByText('Sent: 5')).toBeTruthy();
     expect(
       parseFloat(
-        getComputedStyle(
-          screen.getByLabelText('Received: HP 250 G9').closest('.MuiInputBase-root')!,
-        ).minHeight,
+        getComputedStyle(screen.getByLabelText('Received: Item One').closest('.MuiInputBase-root')!)
+          .minHeight,
       ),
     ).toBeGreaterThanOrEqual(44);
     expect(screen.queryByLabelText('Note about the shortfall')).toBeNull();
@@ -91,14 +90,14 @@ describe('receiving a delivery (F5.3)', () => {
 
   it('a shortfall is highlighted with icon and words, and needs a note', async () => {
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
-    type('Received: Dell 65W charger', '3');
-    const line = screen.getByLabelText('Received: Dell 65W charger').closest('li')!;
+    await screen.findByLabelText('Received: Item One');
+    type('Received: Item Two', '3');
+    const line = screen.getByLabelText('Received: Item Two').closest('li')!;
     expect(within(line).getByText('Short by 2')).toBeTruthy();
     expect(getComputedStyle(line).borderColor).toBe('rgb(135, 77, 0)');
     expect(line.querySelector('svg')).not.toBeNull();
     expect(
-      getComputedStyle(screen.getByLabelText('Received: HP 250 G9').closest('li')!).borderColor,
+      getComputedStyle(screen.getByLabelText('Received: Item One').closest('li')!).borderColor,
     ).not.toBe('rgb(135, 77, 0)');
     click('Review delivery');
     expect(screen.getByText('Add a note about the shortfall.')).toBeTruthy();
@@ -109,9 +108,9 @@ describe('receiving a delivery (F5.3)', () => {
     seen = [];
     server.use(decided());
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
-    type('Received: Dell 65W charger', '3');
-    type('Note about the shortfall', 'Two chargers missing');
+    await screen.findByLabelText('Received: Item One');
+    type('Received: Item Two', '3');
+    type('Note about the shortfall', 'Two units missing');
     click('Review delivery');
     expect(screen.getByText(/Receive 5 of 7 units \(short by 2\)/)).toBeTruthy();
     click('Confirm receipt');
@@ -119,7 +118,7 @@ describe('receiving a delivery (F5.3)', () => {
     expect(seen).toEqual([
       {
         decision: 'approve_partial',
-        note: 'Two chargers missing',
+        note: 'Two units missing',
         lines: [
           { line_id: 1, qty_received: 2, qty_accepted: 2 },
           { line_id: 2, qty_received: 3, qty_accepted: 3 },
@@ -130,18 +129,18 @@ describe('receiving a delivery (F5.3)', () => {
 
   it('partial through the mock: the outcome lists sent, received, accepted and the short line; stock moves', async () => {
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
-    type('Received: Dell 65W charger', '3');
-    type('Note about the shortfall', 'Two chargers missing');
+    await screen.findByLabelText('Received: Item One');
+    type('Received: Item Two', '3');
+    type('Note about the shortfall', 'Two units missing');
     click('Review delivery');
     click('Confirm receipt');
     expect(await screen.findByText('Partially received')).toBeTruthy();
-    const line = screen.getByText('Dell 65W charger').closest('li')!;
+    const line = screen.getByText('Item Two').closest('li')!;
     expect(within(line).getByText(/Sent 5 · Received 3 · Accepted 3/)).toBeTruthy();
     expect(within(line).getByText('Short by 2')).toBeTruthy();
-    expect(screen.getByText('Note: Two chargers missing')).toBeTruthy();
+    expect(screen.getByText('Note: Two units missing')).toBeTruthy();
     expect(screen.getByText('The shortfall stays open until it is resolved.')).toBeTruthy();
-    expect(screen.queryByLabelText('Received: HP 250 G9')).toBeNull();
+    expect(screen.queryByLabelText('Received: Item One')).toBeNull();
     const accra = mockStore.stock.find((r) => r.location_id === 2 && r.item_id === 1)!;
     expect(accra.on_hand).toBe(5);
   });
@@ -150,13 +149,13 @@ describe('receiving a delivery (F5.3)', () => {
     seen = [];
     server.use(decided());
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
-    type('Received: HP 250 G9', '0');
-    type('Received: Dell 65W charger', '1');
+    await screen.findByLabelText('Received: Item One');
+    type('Received: Item One', '0');
+    type('Received: Item Two', '1');
     expect(screen.getByLabelText('Note about the shortfall')).toBeTruthy();
     click('Received all');
-    expect(value('Received: HP 250 G9')).toBe('2');
-    expect(value('Received: Dell 65W charger')).toBe('5');
+    expect(value('Received: Item One')).toBe('2');
+    expect(value('Received: Item Two')).toBe('5');
     expect(screen.queryByLabelText('Note about the shortfall')).toBeNull();
     expect(screen.queryByText(/Short by/)).toBeNull();
     click('Review delivery');
@@ -175,7 +174,7 @@ describe('receiving a delivery (F5.3)', () => {
 
   it('receiving in full through the mock completes the delivery', async () => {
     renderApp('/receive/1', { as: 'front_staff' });
-    await screen.findByLabelText('Received: HP 250 G9');
+    await screen.findByLabelText('Received: Item One');
     click('Review delivery');
     click('Confirm receipt');
     expect(await screen.findByText('Completed')).toBeTruthy();
@@ -184,22 +183,22 @@ describe('receiving a delivery (F5.3)', () => {
 
   it('whole-delivery rejection needs a reason, sends reject, and shows Rejected', async () => {
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
+    await screen.findByLabelText('Received: Item One');
     click('Reject delivery');
-    expect(screen.getByLabelText('Received: HP 250 G9').hasAttribute('disabled')).toBe(true);
+    expect(screen.getByLabelText('Received: Item One').hasAttribute('disabled')).toBe(true);
     click('Confirm rejection');
     expect((await screen.findAllByText('Give a reason for rejecting.')).length).toBeGreaterThan(0);
     type('Reason for rejecting', 'Wrong goods');
     click('Confirm rejection');
     expect(await screen.findByText('Rejected')).toBeTruthy();
-    expect(screen.getByText('Note: Wrong goods')).toBeTruthy();
+    expect(screen.getByText('Reason: Wrong goods')).toBeTruthy();
   });
 
   it('Cancel on the confirm step goes back without sending anything', async () => {
     seen = [];
     server.use(decided());
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
+    await screen.findByLabelText('Received: Item One');
     click('Review delivery');
     click('Cancel');
     expect(screen.getByRole('button', { name: 'Review delivery' })).toBeTruthy();
@@ -215,21 +214,21 @@ describe('receiving a delivery (F5.3)', () => {
       ),
     );
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
+    await screen.findByLabelText('Received: Item One');
     click('Review delivery');
     click('Confirm receipt');
     expect(
       (await screen.findAllByText('That count does not match the dispatch.')).length,
     ).toBeGreaterThan(0);
-    expect(screen.getByLabelText('Received: HP 250 G9').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Received: Item One').getAttribute('aria-invalid')).toBe('true');
   });
 
   it('a count that is not a number is stopped with a message before anything is sent', async () => {
     seen = [];
     server.use(decided());
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
-    type('Received: HP 250 G9', 'two');
+    await screen.findByLabelText('Received: Item One');
+    type('Received: Item One', 'two');
     click('Review delivery');
     expect(screen.getByText('Enter a whole number, 0 or more.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Confirm receipt' })).toBeNull();
@@ -243,7 +242,7 @@ describe('receiving a delivery (F5.3)', () => {
       ),
     );
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
+    await screen.findByLabelText('Received: Item One');
     click('Review delivery');
     click('Confirm receipt');
     expect((await screen.findByRole('alert')).textContent).toContain(
@@ -258,7 +257,7 @@ describe('receiving a delivery (F5.3)', () => {
     );
     server.use(cap.handler);
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
+    await screen.findByLabelText('Received: Item One');
     click('Review delivery');
     const confirm = screen.getByRole('button', { name: 'Confirm receipt' });
     fireEvent.click(confirm);
@@ -295,7 +294,7 @@ describe('receiving a delivery (F5.3)', () => {
     renderApp('/receive/1', { as: 'branch_admin' });
     expect(await screen.findByText('In transit')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Review delivery' })).toBeNull();
-    expect(screen.queryByLabelText('Received: HP 250 G9')).toBeNull();
+    expect(screen.queryByLabelText('Received: Item One')).toBeNull();
   });
 
   it("another branch's delivery is the API's 403, shown as not allowed", async () => {

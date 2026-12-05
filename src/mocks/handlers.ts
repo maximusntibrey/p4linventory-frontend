@@ -82,7 +82,7 @@ const page = <T>(results: T[]) =>
     results,
   });
 /** A page of `rows` honouring `page` and `page_size` (default 25), with the contract's envelope. */
-const paged = <T>(request: Request, rows: T[]) => {
+export const paged = <T>(request: Request, rows: T[]) => {
   const p = new URL(request.url).searchParams;
   const size = Math.min(Math.max(Number(p.get('page_size')) || 25, 1), 100);
   const n = Math.max(Number(p.get('page')) || 1, 1);
@@ -129,6 +129,16 @@ export const mockStore = {
   sales: structuredClone(d.sales),
   activity: structuredClone(d.activityEvents),
   branches: structuredClone(d.branches),
+  /** Categories with their attributes (contract). */
+  categories: structuredClone(d.categories),
+  /** Customers by canonical phone; BA and FS see only those with a sale at their branch. */
+  customers: structuredClone(d.customers),
+  /** The signed-in user's notifications (contract 0.10.0); the bell screen is a later step. */
+  notifications: [] as S['Notification'][],
+  /** Warehouse stock adjustments (contract 0.10.0), newest last. */
+  adjustments: [] as S['StockAdjustment'][],
+  /** Branch price ranges by item id (contract 0.10.0 price-overrides). */
+  overrides: {} as Record<number, S['BranchOverride'][]>,
   /** Resolutions per dispatch line id (the shortfall id). */
   resolutions: {} as Record<number, S['Shortfall']['resolutions']>,
   resolutionCount: 0,
@@ -144,52 +154,217 @@ export const resetMockStore = () => {
   mockStore.activity = structuredClone(d.activityEvents);
   // In place: the by-id handler keeps this array reference.
   mockStore.branches.splice(0, mockStore.branches.length, ...structuredClone(d.branches));
+  mockStore.categories.splice(0, mockStore.categories.length, ...structuredClone(d.categories));
+  mockStore.customers = structuredClone(d.customers);
+  mockStore.overrides = {};
+  mockStore.adjustments = [];
+  mockStore.notifications = [];
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
   mockStore.imports = 0;
 };
+/**
+ * A fresh install: no categories, items, stock, movements, receipts, dispatches or sales (branches and
+ * users stay). The dev server starts like this; tests that need data use the neutral fixtures in data.ts.
+ */
+export const emptyMockStore = () => {
+  mockStore.items = [];
+  mockStore.stock = [];
+  mockStore.dispatches = [];
+  mockStore.receipts = [];
+  mockStore.sales = [];
+  mockStore.categories.splice(0, mockStore.categories.length);
+  mockStore.customers = [];
+  mockStore.overrides = {};
+};
 const withoutCost = (row: S['ItemWithCost']) =>
   Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'average_cost')) as S['Item'];
+/** The range in force at a branch: its own override, else the item's base range (nothing set means null). */
+const rangeAt = (row: S['Item'], branchId?: number) => {
+  const o = branchId
+    ? (mockStore.overrides[row.id] ?? []).find((x) => x.branch_id === branchId)
+    : undefined;
+  return { min: o?.min_price ?? row.min_price ?? null, max: o?.max_price ?? row.max_price ?? null };
+};
+/**
+ * An item as the caller may see it, never with cost. SA and WA get the base range; BA the effective range of
+ * the own branch; Front Staff only the effective maximum; the central warehouse no minimum (contract 0.10.0).
+ */
+const itemView = (row: S['ItemWithCost']): S['Item'] => {
+  const out = withoutCost(row);
+  const own = ownBranchId();
+  if (own !== undefined) {
+    const r = rangeAt(row, own);
+    const { min_price: _min, ...rest } = out;
+    void _min;
+    const shown = { ...rest, max_price: r.max, selling_price: r.max };
+    return mockSession.role === 'branch_admin' ? { ...shown, min_price: r.min } : shown;
+  }
+  if (mockSession.role === 'central_warehouse') {
+    const { min_price: _hidden, ...rest } = out;
+    void _hidden;
+    return rest;
+  }
+  return out;
+};
+const moneyText = /^\d+\.\d{2}$/;
+/** Ghana numbers in any common form are one customer: +233 and the nine digits. Null when it is not a Ghana number. */
+const canonicalPhone = (v: string): string | null => {
+  const digits = v.replace(/[\s()-]/g, '').replace(/^\+/, '');
+  const national = digits.startsWith('233') ? digits.slice(3) : digits.replace(/^0/, '');
+  return /^\d{9}$/.test(national) && /^\+?\d+$/.test(v.replace(/[\s()-]/g, ''))
+    ? `+233${national}`
+    : null;
+};
+const retiredFields = [
+  'name',
+  'description',
+  'show_on_website',
+  'search_keywords',
+  'key_specs',
+  'selling_price',
+  'brand_id',
+];
 const matchItems = (rows: S['ItemWithCost'][], request: Request) => {
   const p = new URL(request.url).searchParams;
   const q = (p.get('q') ?? '').toLowerCase();
   return rows.filter(
     (r) =>
       (!q ||
-        [r.name, r.sku, r.brand_name, r.model_name, r.mpn].some((v) =>
-          (v ?? '').toLowerCase().includes(q),
+        [r.name, r.sku, ...Object.values(r.dynamic_attributes).map(String)].some((v) =>
+          v.toLowerCase().includes(q),
         )) &&
       (!p.get('status') || r.status === p.get('status')) &&
-      (!p.get('condition') || r.condition === p.get('condition')) &&
-      (!p.get('category_id') || r.category_id === Number(p.get('category_id'))) &&
-      (!p.get('brand_id') || r.brand_id === Number(p.get('brand_id'))),
+      (!p.get('category_id') || r.category_id === Number(p.get('category_id'))),
   );
 };
-const conditions = ['new', 'refurbished', 'used'] as const;
-const grades = ['A', 'B', 'C'] as const;
 const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback);
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const categoryOf = (id: number) => mockStore.categories.find((c) => c.id === id);
+
+/**
+ * Checks `dynamic_attributes` like the contract says: only active attributes of the category, one value
+ * type per data type, empty values dropped. Returns the cleaned object or the 400 errors.
+ */
+const cleanAttributes = (
+  categoryId: number,
+  sent: unknown,
+): { values: Record<string, unknown> } | { errors: S['Error']['errors'] } => {
+  const attrs = categoryOf(categoryId)?.attributes ?? [];
+  const values: Record<string, unknown> = {};
+  const errors: S['Error']['errors'] = [];
+  for (const [key, v] of Object.entries(isObject(sent) ? sent : {})) {
+    const field = `dynamic_attributes.${key}`;
+    const a = attrs.find((x) => x.internal_key === key && x.is_active);
+    if (!a) {
+      errors.push({ field, message: 'This attribute is not used by the category.' });
+      continue;
+    }
+    if (v === '' || v === null || (Array.isArray(v) && v.length === 0)) continue;
+    const bad = (message: string) => errors.push({ field, message });
+    if (a.data_type === 'date') {
+      // ISO yyyy-mm-dd and a real calendar day.
+      const real =
+        typeof v === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+        new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
+      if (real) values[key] = v;
+      else bad('Enter a real date as yyyy-mm-dd.');
+      continue;
+    }
+    switch (a.data_type) {
+      case 'text':
+        if (typeof v !== 'string' || v.length > 200) bad('Enter text of at most 200 characters.');
+        else values[key] = v;
+        break;
+      case 'number':
+        if (typeof v !== 'number' || !Number.isInteger(v)) bad('Enter a whole number.');
+        else values[key] = v;
+        break;
+      case 'decimal':
+        if (typeof v !== 'string' || !/^-?\d+(\.\d+)?$/.test(v)) bad('Enter a decimal number.');
+        else values[key] = v;
+        break;
+      case 'boolean':
+        if (typeof v !== 'boolean') bad('Send true or false.');
+        else values[key] = v;
+        break;
+      case 'select':
+        if (typeof v !== 'string' || !a.options.includes(v)) bad('Choose one of the options.');
+        else values[key] = v;
+        break;
+      case 'multiselect':
+        if (
+          !Array.isArray(v) ||
+          new Set(v).size !== v.length ||
+          !v.every((x) => typeof x === 'string' && a.options.includes(x))
+        )
+          bad('Choose distinct options from the list.');
+        else values[key] = v;
+        break;
+    }
+  }
+  return errors.length ? { errors } : { values };
+};
+/** What a draft may omit but an active item needs: required attributes of the category with no value. */
+const missingRequired = (row: S['Item']): S['Error']['errors'] =>
+  (categoryOf(row.category_id)?.attributes ?? [])
+    .filter(
+      (a) => a.required && a.is_active && row.dynamic_attributes[a.internal_key] === undefined,
+    )
+    .map((a) => ({
+      field: `dynamic_attributes.${a.internal_key}`,
+      message: `${a.name} is needed to activate this item.`,
+    }));
+/** The name the server derives: the category plus the values of its attributes, the SKU when there are none. */
+const deriveName = (categoryId: number, values: Record<string, unknown>, sku: string) => {
+  const c = categoryOf(categoryId);
+  const parts = (c?.attributes ?? [])
+    .filter((a) => a.is_active && values[a.internal_key] !== undefined)
+    .slice(0, 3)
+    .map((a) => {
+      const v = values[a.internal_key];
+      return `${Array.isArray(v) ? v.join('/') : String(v)}${a.unit ? ` ${a.unit}` : ''}`;
+    });
+  return c && parts.length ? [c.name, ...parts].join(' ') : sku;
+};
+/** Checks the base range of a create or edit: both Money, 0 < min <= max, the pair checked together. */
+const priceErrors = (b: Record<string, unknown>, row?: S['Item']): S['Error']['errors'] => {
+  const errors: S['Error']['errors'] = [];
+  const sent = (k: 'min_price' | 'max_price') => {
+    if (b[k] === undefined) return undefined;
+    if (typeof b[k] !== 'string' || !moneyText.test(b[k]) || Number(b[k]) <= 0) {
+      errors.push({ field: k, message: 'Enter a price above 0 with 2 decimals, such as 1250.00.' });
+      return null;
+    }
+    return b[k] as string;
+  };
+  const min = sent('min_price');
+  const max = sent('max_price');
+  if (!row && (min === undefined) !== (max === undefined))
+    errors.push({
+      field: min === undefined ? 'min_price' : 'max_price',
+      message: 'Send the minimum and the maximum together.',
+    });
+  const lo = min === undefined ? row?.min_price : min;
+  const hi = max === undefined ? row?.max_price : max;
+  if (errors.length === 0 && lo && hi && Number(lo) > Number(hi))
+    errors.push({ field: 'min_price', message: 'The minimum cannot be above the maximum.' });
+  return errors;
+};
 /** The only item fields a create or update may change; anything else in the body is dropped. */
 const applyItem = (b: Record<string, unknown>, row: S['ItemWithCost']): S['ItemWithCost'] => {
-  const brand_id = num(b.brand_id, row.brand_id);
+  const category_id = num(b.category_id, row.category_id);
+  const min_price = typeof b.min_price === 'string' ? b.min_price : row.min_price;
+  const max_price = typeof b.max_price === 'string' ? b.max_price : row.max_price;
   return {
     ...row,
-    name: text(b.name, row.name),
-    category_id: num(b.category_id, row.category_id),
-    subtype_id: typeof b.subtype_id === 'number' ? b.subtype_id : row.subtype_id,
-    brand_id,
-    brand_name: d.brands.find((x) => x.id === brand_id)?.name ?? row.brand_name,
-    model_name: text(b.model_name, row.model_name),
-    mpn: text(b.mpn, row.mpn),
-    description: text(b.description, row.description ?? ''),
-    search_keywords: text(b.search_keywords, row.search_keywords ?? ''),
-    show_on_website: flag(b.show_on_website, row.show_on_website),
-    condition: conditions.find((c) => c === b.condition) ?? row.condition,
-    grade: b.grade === null ? null : (grades.find((g) => g === b.grade) ?? row.grade),
-    key_specs:
-      typeof b.key_specs === 'object' && b.key_specs !== null && !Array.isArray(b.key_specs)
-        ? (b.key_specs as Record<string, unknown>)
-        : row.key_specs,
-    selling_price: typeof b.selling_price === 'string' ? b.selling_price : row.selling_price,
+    category_id,
+    min_price,
+    max_price,
+    selling_price: max_price,
+    needs_minimum: Boolean(max_price) && !min_price,
     updated_at: d.t,
   };
 };
@@ -218,7 +393,7 @@ const loggedIn =
   (info) =>
     mockSession.loggedIn ? fn(info) : unauthorized();
 /** Every other logged-in endpoint also answers 403 password_change_required until the one-time password is changed. */
-const authed = (fn: Resolver): Resolver =>
+export const authed = (fn: Resolver): Resolver =>
   loggedIn((info) =>
     mockSession.mustChange
       ? err(403, 'password_change_required', 'Change your password to continue.')
@@ -252,11 +427,55 @@ const keyed =
   };
 /** State-changing operations: logged in, then the Idempotency-Key check. */
 const writeAuthed = (fn: Resolver): Resolver => authed(keyed(fn));
-/** Only Super Admin or a Manage prices holder may send selling_price (403 permission_denied). */
+/** Only a Manage prices holder (SA, WA) may send min_price or max_price (403 permission_denied). */
 const priceDenied = (b: Record<string, unknown>) =>
-  b.selling_price !== undefined && !me().permissions.includes('prices.manage')
+  (b.min_price !== undefined || b.max_price !== undefined) &&
+  !me().permissions.includes('prices.manage')
     ? err(403, 'permission_denied', 'You may not set prices.')
     : undefined;
+/** Category management needs items.manage (Super Admin, Warehouse Admin); others get 403. */
+const categoryAdmin =
+  (fn: Resolver): Resolver =>
+  (info) =>
+    me().permissions.includes('items.manage') ? fn(info) : forbidden();
+const dataTypes = [
+  'text',
+  'number',
+  'decimal',
+  'boolean',
+  'select',
+  'multiselect',
+  'date',
+] as const;
+/** 409 like the contract's Error body, with the clashing field named. */
+const conflict = (field: string, message: string) =>
+  HttpResponse.json(
+    { code: 'conflict', message, errors: [{ field, message }] } satisfies S['Error'],
+    { status: 409 },
+  );
+/** A reorder body must list every row exactly once. */
+const sameIds = (sent: unknown, rows: { id: number }[]): sent is number[] =>
+  Array.isArray(sent) &&
+  sent.length === rows.length &&
+  new Set(sent).size === sent.length &&
+  rows.every((r) => sent.includes(r.id));
+/** The CR1 text fields: a unit up to 20 characters and help text up to 300. */
+const fieldErrors = (b: Record<string, unknown>): S['Error']['errors'] => [
+  ...(typeof b.unit === 'string' && b.unit.trim().length > 20
+    ? [{ field: 'unit', message: 'Use 20 characters or fewer.' }]
+    : []),
+  ...(typeof b.help_text === 'string' && b.help_text.trim().length > 300
+    ? [{ field: 'help_text', message: 'Use 300 characters or fewer.' }]
+    : []),
+];
+/** select and multiselect need a non-empty list of distinct options; other types take none. */
+const optionErrors = (type: string | undefined, options: string[]): S['Error']['errors'] => {
+  if (type !== 'select' && type !== 'multiselect') return [];
+  if (options.length === 0) return [{ field: 'options', message: 'Add at least one option.' }];
+  if (new Set(options).size !== options.length || options.some((o) => !o || o.length > 200))
+    return [{ field: 'options', message: 'Options must be different and 1 to 200 characters.' }];
+  return [];
+};
 /** Cost endpoints are for SA/WA; the mock's Branch Admin and Front Staff sessions get 403. */
 const costed =
   (fn: Resolver): Resolver =>
@@ -293,9 +512,6 @@ const stockRow = (locationId: number, item: S['Item']) => {
 };
 const fixedLocation = () =>
   mockSession.role === 'branch_admin' || mockSession.role === 'warehouse_admin';
-const inactiveBrand = (id: unknown) => d.brands.some((x) => x.id === id && !x.is_active);
-const brandInactive = () =>
-  invalid([{ field: 'brand_id', message: 'This brand is deactivated. Pick an active brand.' }]);
 const one = <T extends { id: number }>(rows: T[], view: (row: T) => object = (r) => r): Resolver =>
   authed(({ params }) => {
     const row = byId(rows, params.id);
@@ -312,6 +528,7 @@ const withSaleCost = (sale: S['Sale']): S['CostedSale'] => ({
   ...sale,
   lines: sale.lines.map((l) => ({
     ...l,
+    min_price: mockStore.items.find((i) => i.id === l.item_id)?.min_price ?? '0.00',
     unit_cost: mockStore.items.find((i) => i.id === l.item_id)?.average_cost ?? '0.00',
   })),
 });
@@ -331,9 +548,12 @@ export const commitCsv = (text: string, locationId: number) => {
         id,
         sku: row.sku || `SKU-${String(id).padStart(6, '0')}`,
         name: row.name,
-        condition: conditions.find((c) => c === row.condition) ?? 'used',
+        dynamic_attributes: row.condition ? { condition: row.condition } : {},
         status: 'draft',
+        min_price: null,
+        max_price: null,
         selling_price: null,
+        needs_minimum: false,
         average_cost: row.unit_cost,
         image_url: null,
       });
@@ -345,6 +565,17 @@ export const commitCsv = (text: string, locationId: number) => {
   }
 };
 
+/** Customers the caller may see: SA and WA all; BA and FS those with a sale (any status) at their own branch. */
+const customersInScope = (): S['Customer'][] => {
+  const own = ownBranchId();
+  return [...mockStore.customers]
+    .reverse()
+    .filter(
+      (c) =>
+        own === undefined ||
+        mockStore.sales.some((s) => s.customer?.id === c.id && s.location.id === own),
+    );
+};
 /** Activity the caller may see: SA all, WA the warehouse, BA the own branch (contract 0.5.0). */
 const activityScope = (): ((e: S['ActivityEvent']) => boolean) => {
   if (mockSession.role === 'warehouse_admin') return (e) => e.branch_id === d.warehouse.id;
@@ -386,6 +617,7 @@ const activityRows = (request: Request): Response | S['ActivityEvent'][] => {
         scope(e) &&
         (!p.get('user_id') || e.user_id === Number(p.get('user_id'))) &&
         (!p.get('branch_id') || e.branch_id === Number(p.get('branch_id'))) &&
+        (!p.get('role') || e.user_role === p.get('role')) &&
         (!p.get('action') || e.action === p.get('action')) &&
         (!p.get('target_type') || e.target_type === p.get('target_type')) &&
         (!q ||
@@ -404,6 +636,7 @@ const newestFirst = (rows: S['ActivityEvent'][]) => [...rows].sort((a, b) => b.i
 const shortfallRows = (): S['Shortfall'][] =>
   mockStore.dispatches.flatMap((disp) =>
     disp.lines.flatMap((l) => {
+      if (disp.status === 'rejected') return [];
       if (l.qty_accepted === null || l.qty_sent <= l.qty_accepted) return [];
       const own = ownBranchId();
       if (mockSession.role === 'warehouse_admin' && disp.origin.id !== me().working_branch?.id)
@@ -436,6 +669,478 @@ const shortfallRows = (): S['Shortfall'][] =>
   );
 
 export const handlers: RequestHandler[] = [
+  // ---- Contract 0.11.0 additions: assignments list, minimum prices, public catalogue, receipts, reports,
+  // reconciliation and the warehouse summary. ----
+  http.get(
+    '/api/v1/assignments/',
+    authed(({ request }) => {
+      if (mockSession.role === 'front_staff') return forbidden();
+      const p = new URL(request.url).searchParams;
+      const ownBranch = mockSession.role === 'branch_admin' ? me().working_branch?.id : undefined;
+      if (p.get('branch_id') && ownBranch !== undefined && Number(p.get('branch_id')) !== ownBranch)
+        return err(403, 'wrong_branch', 'You can only see your own branch.');
+      const word = (s: S['Dispatch']['status']) =>
+        s === 'in_transit' ? 'pending' : s === 'rejected' ? 'rejected' : 'approved';
+      const rows = mockStore.dispatches
+        .filter((x) => x.origin.kind === 'warehouse' && x.destination.kind === 'branch')
+        .filter((x) => ownBranch === undefined || x.destination.id === ownBranch)
+        .filter((x) => !p.get('branch_id') || x.destination.id === Number(p.get('branch_id')))
+        .filter((x) => !p.get('warehouse_id') || x.origin.id === Number(p.get('warehouse_id')))
+        .filter((x) => !p.get('status') || word(x.status) === p.get('status'))
+        .reverse()
+        .map((x): S['Assignment'] => ({
+          id: x.id,
+          reference: x.reference,
+          warehouse: x.origin,
+          branch: x.destination,
+          status: word(x.status),
+          partial: x.status === 'partially_received',
+          returned_to_unassigned: x.status === 'rejected',
+          assigned_by: x.dispatched_by,
+          assigned_at: x.dispatched_at,
+          decided_by: x.received_by ?? null,
+          decided_at: x.received_at ?? null,
+          decision_note: x.receive_note ?? null,
+          lines: x.lines.map((l) => ({
+            id: l.id,
+            item_id: l.item_id,
+            sku: l.sku,
+            item_name: l.item_name,
+            quantity: l.qty_sent,
+            quantity_accepted: l.qty_accepted ?? null,
+            quantity_rejected: l.qty_rejected ?? null,
+          })),
+        }));
+      return paged(request, rows);
+    }),
+  ),
+  http.get(
+    '/api/v1/items/missing-minimum/',
+    authed(({ request }) => {
+      if (!me().permissions.includes('prices.manage')) return forbidden();
+      const p = new URL(request.url).searchParams;
+      const q = (p.get('q') ?? '').toLowerCase();
+      const rows = mockStore.items
+        .filter((i) => i.status !== 'discontinued' && (!i.max_price || !i.min_price))
+        .filter((i) => !p.get('category_id') || i.category_id === Number(p.get('category_id')))
+        .filter((i) => !q || i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q))
+        .map((i): S['MissingMinimum'] => ({
+          id: i.id,
+          sku: i.sku,
+          name: i.name,
+          category_id: i.category_id,
+          status: i.status,
+          max_price: i.max_price ?? null,
+          problem: i.max_price ? 'No minimum price is set.' : 'No price is set.',
+        }));
+      return paged(request, rows);
+    }),
+  ),
+  post(
+    '/api/v1/items/bulk-minimum/',
+    writeAuthed(async ({ request }) => {
+      if (!me().permissions.includes('prices.manage')) return forbidden();
+      const b = await readJson(request);
+      const lines = (Array.isArray(b.lines) ? b.lines : []) as Record<string, unknown>[];
+      if (lines.length === 0)
+        return invalid([{ field: 'lines', message: 'Add at least one item.' }]);
+      const errors: S['Error']['errors'] = [];
+      const result: S['BulkMinimumResult']['items'] = [];
+      lines.forEach((l, i) => {
+        const item = mockStore.items.find((x) => x.id === l.item_id);
+        const min = l.min_price;
+        if (!item)
+          return void errors.push({ field: `lines.${i}.item_id`, message: 'No such item.' });
+        if (typeof min !== 'string' || !moneyText.test(min) || Number(min) <= 0)
+          return void errors.push({
+            field: `lines.${i}.min_price`,
+            message: 'Enter a price above 0 with 2 decimals, such as 1250.00.',
+          });
+        if (!item.max_price)
+          return void errors.push({
+            field: `lines.${i}.item_id`,
+            message: 'Set the maximum price first.',
+          });
+        if (Number(min) > Number(item.max_price))
+          return void errors.push({
+            field: `lines.${i}.min_price`,
+            message: 'The minimum cannot be above the maximum.',
+          });
+        result.push({
+          item_id: item.id,
+          sku: item.sku,
+          old_min_price: item.min_price ?? null,
+          min_price: min,
+        });
+      });
+      if (errors.length) return invalid(errors);
+      for (const r of result) {
+        const item = mockStore.items.find((x) => x.id === r.item_id)!;
+        item.min_price = r.min_price;
+        item.needs_minimum = false;
+      }
+      return HttpResponse.json({
+        requested: lines.length,
+        changed: result.filter((r) => r.old_min_price !== r.min_price).length,
+        items: result,
+      } satisfies S['BulkMinimumResult']);
+    }),
+  ),
+  // The public catalogue has no login: only Active, website items with a price, maximum price only.
+  http.get('/api/v1/public/items/', ({ request }) => {
+    const p = new URL(request.url).searchParams;
+    const q = (p.get('q') ?? '').toLowerCase();
+    const inStock = (id: number) =>
+      mockStore.stock.some(
+        (r) =>
+          r.item_id === id &&
+          r.available > 0 &&
+          (!p.get('branch_id') || r.location_id === Number(p.get('branch_id'))),
+      );
+    const rows = mockStore.items
+      .filter((i) => i.status === 'active' && i.show_on_website && i.max_price)
+      .filter((i) => !p.get('category_id') || i.category_id === Number(p.get('category_id')))
+      .filter((i) => !q || i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q))
+      .filter((i) => !p.get('in_stock') || inStock(i.id) === (p.get('in_stock') === 'true'))
+      .filter((i) =>
+        [...p.entries()].every(([k, v]) => {
+          const m = /^attr\[([^\]]+)\]$/.exec(k);
+          return !m || String(i.dynamic_attributes[m[1]]) === v;
+        }),
+      )
+      .map((i): S['PublicItem'] => ({
+        id: i.id,
+        sku: i.sku,
+        name: i.name,
+        category: { id: i.category_id, name: categoryOf(i.category_id)?.name ?? '' },
+        attributes: i.dynamic_attributes,
+        image_url: i.image_url ?? null,
+        in_stock: inStock(i.id),
+        max_price: i.max_price as string,
+      }));
+    return paged(request, rows);
+  }),
+  http.get(
+    '/api/v1/sales/:id/receipts/',
+    authed(({ params }) => {
+      if (!['super_admin', 'branch_admin', 'front_staff'].includes(mockSession.role))
+        return forbidden();
+      const own = ownBranchId();
+      const sale = mockStore.sales.find(
+        (s) => s.id === Number(params.id) && (own === undefined || s.location.id === own),
+      );
+      if (!sale) return notFound();
+      const snapshot = (kind: S['ReceiptKind']) => ({
+        kind,
+        shop: 'Payless4Laptops',
+        branch: sale.location.name,
+        sale_reference: sale.reference,
+        sold_at: sale.sold_at,
+        staff: sale.staff,
+        customer: sale.customer ? { name: sale.customer.name, phone: sale.customer.phone } : null,
+        payment_method: sale.payment_method,
+        lines: sale.lines.map((l) => ({
+          sku: l.sku,
+          item_name: l.item_name,
+          category:
+            categoryOf(mockStore.items.find((i) => i.id === l.item_id)?.category_id ?? 0)?.name ??
+            '',
+          attributes: mockStore.items.find((i) => i.id === l.item_id)?.dynamic_attributes ?? {},
+          quantity: l.quantity,
+          unit_price: l.unit_price,
+          line_total: l.line_total,
+        })),
+        total: sale.total,
+        ...(kind === 'credit_note' && { original_receipt: sale.receipt_number }),
+      });
+      const out: S['Receipt'][] = [];
+      if (sale.receipt_number)
+        out.push({
+          number: sale.receipt_number,
+          kind: 'receipt',
+          issued_at: sale.sold_at,
+          snapshot: snapshot('receipt'),
+        });
+      if (sale.credit_note_number)
+        out.push({
+          number: sale.credit_note_number,
+          kind: 'credit_note',
+          issued_at: sale.cancellation?.cancelled_at ?? sale.sold_at,
+          snapshot: snapshot('credit_note'),
+        });
+      return HttpResponse.json(out);
+    }),
+  ),
+  http.get(
+    '/api/v1/receipts/:number/pdf/',
+    authed(({ params }) => {
+      if (!['super_admin', 'branch_admin', 'front_staff'].includes(mockSession.role))
+        return forbidden();
+      const own = ownBranchId();
+      const sale = mockStore.sales.find(
+        (s) =>
+          (s.receipt_number === params.number || s.credit_note_number === params.number) &&
+          (own === undefined || s.location.id === own),
+      );
+      if (!sale) return notFound();
+      return new Response('%PDF-1.4\n%mock receipt\n', {
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${String(params.number)}.pdf"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }),
+  ),
+  http.get(
+    '/api/v1/reports/sales/',
+    authed(({ request }) => {
+      if (mockSession.role !== 'super_admin' && mockSession.role !== 'branch_admin')
+        return forbidden();
+      const p = new URL(request.url).searchParams;
+      const from = p.get('date_from');
+      const to = p.get('date_to');
+      if (!from || !to)
+        return invalid([
+          ...(from ? [] : [{ field: 'date_from', message: 'This field is required.' }]),
+          ...(to ? [] : [{ field: 'date_to', message: 'This field is required.' }]),
+        ]);
+      const own = ownBranchId();
+      if (p.get('branch') && own !== undefined && Number(p.get('branch')) !== own)
+        return err(403, 'wrong_branch', 'You can only report on your own branch.');
+      const mine = mockStore.sales.filter((s) => own === undefined || s.location.id === own);
+      const done = mine.filter((s) => s.status === 'completed');
+      const cents = (m: string) => Math.round(Number(m) * 100);
+      const money = (c: number) => (c / 100).toFixed(2);
+      const net = done.reduce((n, s) => n + cents(s.total), 0);
+      const cancelled = mine.filter((s) => s.status === 'cancelled');
+      const exportAs = p.get('export');
+      if (exportAs)
+        return new Response('report\n', {
+          headers: {
+            'Content-Type':
+              exportAs === 'pdf'
+                ? 'application/pdf'
+                : exportAs === 'csv'
+                  ? 'text/csv'
+                  : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition': `attachment; filename="sales-report.${exportAs}"`,
+          },
+        });
+      return HttpResponse.json({
+        report: 'sales',
+        title: 'Sales report',
+        generated_at: d.t,
+        filters: { Period: `${from} to ${to}` },
+        summary: {
+          sales_count: done.length,
+          units: done.reduce((n, s) => n + s.lines.reduce((u, l) => u + l.quantity, 0), 0),
+          list_total: money(net),
+          discount_total: '0.00',
+          net_total: money(net),
+          cancelled_count: cancelled.length,
+          cancelled_total: money(cancelled.reduce((n, s) => n + cents(s.total), 0)),
+        },
+        sections: {
+          by_branch: [...new Set(done.map((s) => s.location.name))].map((name) => ({
+            branch: name,
+            net_total: money(
+              done.filter((s) => s.location.name === name).reduce((n, s) => n + cents(s.total), 0),
+            ),
+          })),
+        },
+      } satisfies S['ReportDocument']);
+    }),
+  ),
+  http.get(
+    '/api/v1/reports/stock/',
+    authed(({ request }) => {
+      if (!me().permissions.includes('reports.stock')) return forbidden();
+      const p = new URL(request.url).searchParams;
+      if (!p.get('date_from') || !p.get('date_to'))
+        return invalid([{ field: 'date_from', message: 'Choose the period.' }]);
+      const own = ownBranchId();
+      const rows = mockStore.stock.filter((r) => own === undefined || r.location_id === own);
+      const exportAs = p.get('export');
+      if (exportAs)
+        return new Response('report\n', {
+          headers: {
+            'Content-Type':
+              exportAs === 'pdf'
+                ? 'application/pdf'
+                : exportAs === 'csv'
+                  ? 'text/csv'
+                  : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition': `attachment; filename="stock-report.${exportAs}"`,
+          },
+        });
+      const sum = (k: 'on_hand' | 'reserved' | 'available' | 'quarantined') =>
+        rows.reduce((n, r) => n + r[k], 0);
+      return HttpResponse.json({
+        report: 'stock',
+        title: 'Stock report',
+        generated_at: d.t,
+        filters: { Period: `${p.get('date_from')} to ${p.get('date_to')}` },
+        summary: {
+          stock_rows: rows.length,
+          on_hand: sum('on_hand'),
+          reserved: sum('reserved'),
+          available: sum('available'),
+          quarantined: sum('quarantined'),
+          low_rows: rows.filter((r) => r.low_stock).length,
+          zero_rows: rows.filter((r) => r.on_hand === 0).length,
+        },
+        sections: {
+          levels: rows.map((r) => ({
+            location: r.location_name,
+            sku: r.sku,
+            item: r.item_name,
+            on_hand: r.on_hand,
+            reserved: r.reserved,
+            available: r.available,
+            low: r.low_stock,
+            zero: r.on_hand === 0,
+          })),
+        },
+      } satisfies S['ReportDocument']);
+    }),
+  ),
+  http.get(
+    '/api/v1/stock/branch-reconciliation/',
+    authed(({ request }) => {
+      if (mockSession.role === 'front_staff') return forbidden();
+      const p = new URL(request.url).searchParams;
+      const own = mockSession.role === 'branch_admin' ? me().working_branch?.id : undefined;
+      if (p.get('branch_id') && own !== undefined && Number(p.get('branch_id')) !== own)
+        return err(403, 'wrong_branch', 'You can only see your own branch.');
+      const q = (p.get('q') ?? '').toLowerCase();
+      const branchIds = new Set(
+        mockStore.branches.filter((b) => b.kind === 'branch').map((b) => b.id),
+      );
+      const rows = mockStore.stock
+        .filter((r) => branchIds.has(r.location_id))
+        .filter((r) => own === undefined || r.location_id === own)
+        .filter((r) => !p.get('branch_id') || r.location_id === Number(p.get('branch_id')))
+        .filter(
+          (r) => !q || r.item_name.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q),
+        )
+        .map((r): S['ReconciliationRow'] => {
+          const received = mockStore.dispatches
+            .filter((x) => x.destination.id === r.location_id && x.origin.kind === 'warehouse')
+            .flatMap((x) => x.lines)
+            .filter((l) => l.item_id === r.item_id)
+            .reduce((n, l) => n + (l.qty_accepted ?? 0), 0);
+          const credits = mockStore.sales
+            .filter((s) => s.location.id === r.location_id && s.status === 'cancelled')
+            .flatMap((s) => s.lines)
+            .filter((l) => l.item_id === r.item_id)
+            .reduce((n, l) => n + l.quantity, 0);
+          const opening = Math.max(r.on_hand - received - credits, 0);
+          return {
+            branch_id: r.location_id,
+            branch_name: r.location_name,
+            item_id: r.item_id,
+            sku: r.sku,
+            item_name: r.item_name,
+            on_hand: r.on_hand,
+            opening_balance: opening,
+            cancel_credits: credits,
+            received_from_warehouses: received,
+            without_warehouse_source: opening + credits,
+            flags: [
+              ...(opening > 0 ? (['opening_balance'] as const) : []),
+              ...(credits > 0 ? (['cancel_credit'] as const) : []),
+            ],
+          };
+        });
+      return paged(request, rows);
+    }),
+  ),
+  http.get(
+    '/api/v1/warehouse/summary/',
+    authed(({ request }) => {
+      if (!me().permissions.includes('warehouse.view')) return forbidden();
+      const p = new URL(request.url).searchParams;
+      const q = (p.get('q') ?? '').toLowerCase();
+      const ownBranch = mockSession.role === 'branch_admin' ? me().working_branch?.id : undefined;
+      const warehouses = mockStore.branches.filter(
+        (b) =>
+          b.kind === 'warehouse' &&
+          (!p.get('warehouse_id') || b.id === Number(p.get('warehouse_id'))),
+      );
+      const whIds = new Set(warehouses.map((w) => w.id));
+      const attrFilters = [...p.entries()].flatMap(([k, v]) => {
+        const m = /^attr\[([^\]]+)\]$/.exec(k);
+        return m ? [[m[1], v] as const] : [];
+      });
+      const rows = mockStore.items
+        .filter((i) => i.status !== 'discontinued')
+        .filter((i) => !p.get('status') || i.status === p.get('status'))
+        .filter((i) => !p.get('category_id') || i.category_id === Number(p.get('category_id')))
+        .filter(
+          (i) =>
+            !q ||
+            i.name.toLowerCase().includes(q) ||
+            i.sku.toLowerCase().includes(q) ||
+            Object.values(i.dynamic_attributes).some((v) => String(v).toLowerCase().includes(q)),
+        )
+        .filter((i) => attrFilters.every(([k, v]) => String(i.dynamic_attributes[k]) === v))
+        .map((i): S['WarehouseSummaryRow'] | null => {
+          const held = mockStore.stock.filter(
+            (r) => r.item_id === i.id && whIds.has(r.location_id),
+          );
+          const branches = mockStore.stock.filter(
+            (r) => r.item_id === i.id && !whIds.has(r.location_id),
+          );
+          const onHand = held.reduce((n, r) => n + r.on_hand, 0);
+          const unassigned = held.reduce((n, r) => n + r.available, 0);
+          const inTransit = held.reduce((n, r) => n + r.reserved, 0);
+          const assigned = branches.reduce((n, r) => n + r.on_hand, 0);
+          const hidden = ownBranch !== undefined;
+          const visible = branches.filter(
+            (r) => ownBranch === undefined || r.location_id === ownBranch,
+          );
+          const low = held.some((r) => r.low_stock);
+          const zero = onHand === 0;
+          if (p.get('flag') === 'low' && !low) return null;
+          if (p.get('flag') === 'zero' && !zero) return null;
+          const cat = categoryOf(i.category_id);
+          return {
+            item_id: i.id,
+            sku: i.sku,
+            name: i.name,
+            category_id: i.category_id,
+            status: i.status,
+            total: hidden ? null : onHand + assigned,
+            unassigned: hidden ? null : unassigned,
+            on_hold: hidden ? null : 0,
+            in_transit: hidden ? 0 : inTransit,
+            assigned: visible.reduce((n, r) => n + r.on_hand, 0),
+            assignments: visible.map((r) => ({
+              branch_id: r.location_id,
+              branch_name: r.location_name,
+              quantity: r.on_hand,
+              available: r.available,
+              in_transit: r.reserved,
+            })),
+            list_columns: (cat?.attributes ?? [])
+              .filter((a) => a.is_active && a.show_in_list)
+              .map((a) => ({
+                key: a.internal_key,
+                name: a.name,
+                data_type: a.data_type,
+                unit: a.unit ?? '',
+                value: i.dynamic_attributes[a.internal_key] ?? null,
+              })),
+            low_stock: low,
+            zero_stock: zero,
+          };
+        })
+        .filter((r): r is S['WarehouseSummaryRow'] => r !== null);
+      return paged(request, rows);
+    }),
+  ),
+
   http.get('/health/', () => HttpResponse.json({ status: 'ok', database: 'ok' })),
 
   http.get('/api/v1/auth/csrf/', () => HttpResponse.json({ csrf_token: 'mock-csrf-token' })),
@@ -748,62 +1453,219 @@ export const handlers: RequestHandler[] = [
   ),
 
   http.get(
-    '/api/v1/item-categories/',
-    authed(() => HttpResponse.json(d.categories)),
-  ),
-  http.get(
-    '/api/v1/brands/',
-    authed(() => HttpResponse.json(d.brands)),
+    '/api/v1/categories/',
+    authed(() => HttpResponse.json(mockStore.categories)),
   ),
   post(
-    '/api/v1/brands/',
+    '/api/v1/categories/reorder/',
     writeAuthed(
-      costed(async ({ request }) => {
-        const b = await readJson(request);
-        const name = text(b.name, '').trim();
-        if (!name) return invalid([{ field: 'name', message: 'This field is required.' }]);
-        if (d.brands.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
-          return invalid([{ field: 'name', message: 'A brand with this name exists.' }]);
+      categoryAdmin(async ({ request }) => {
+        const ids = (await readJson(request)).ids;
+        if (!sameIds(ids, mockStore.categories)) {
+          return invalid([{ field: 'ids', message: 'List every category exactly once.' }]);
         }
-        return HttpResponse.json({ id: 4, name, is_active: true } satisfies S['Brand'], {
-          status: 201,
-        });
+        mockStore.categories.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
+        mockStore.categories.forEach((c, i) => (c.display_order = i + 1));
+        return HttpResponse.json(mockStore.categories);
+      }),
+    ),
+  ),
+  post(
+    '/api/v1/categories/',
+    writeAuthed(
+      categoryAdmin(async ({ request }) => {
+        const b = await readJson(request);
+        const internal_key = text(b.internal_key, '').trim();
+        const name = text(b.name, '').trim();
+        const errors: S['Error']['errors'] = [];
+        if (!/^[a-z][a-z0-9-]{0,49}$/.test(internal_key))
+          errors.push({
+            field: 'internal_key',
+            message: 'Use lower-case letters, digits and hyphens, starting with a letter.',
+          });
+        if (!name || name.length > 50)
+          errors.push({ field: 'name', message: 'Enter a name of 1 to 50 characters.' });
+        if (errors.length) return invalid(errors);
+        if (mockStore.categories.some((x) => x.internal_key === internal_key))
+          return conflict('internal_key', 'This key is already used by another category.');
+        if (mockStore.categories.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+          return conflict('name', 'A category with this name already exists.');
+        const row: S['Category'] = {
+          id: Math.max(0, ...mockStore.categories.map((c) => c.id)) + 1,
+          internal_key,
+          name,
+          is_active: true,
+          display_order: mockStore.categories.length + 1,
+          attributes: [],
+        };
+        mockStore.categories.push(row);
+        return HttpResponse.json(row, { status: 201 });
+      }),
+    ),
+  ),
+  http.get(
+    '/api/v1/categories/:id/',
+    authed(({ params }) => {
+      const row = byId(mockStore.categories, params.id);
+      return row ? HttpResponse.json(row) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/categories/:id/',
+    writeAuthed(
+      categoryAdmin(async ({ params, request }) => {
+        const row = byId(mockStore.categories, params.id);
+        if (!row) return notFound();
+        const b = await readJson(request);
+        if (b.internal_key !== undefined)
+          return invalid([{ field: 'internal_key', message: 'The key cannot be changed.' }]);
+        if (b.name === undefined && b.is_active === undefined)
+          return invalid([{ field: null, message: 'Send a name or is_active.' }]);
+        const name = b.name === undefined ? row.name : text(b.name, '').trim();
+        if (!name || name.length > 50)
+          return invalid([{ field: 'name', message: 'Enter a name of 1 to 50 characters.' }]);
+        if (
+          mockStore.categories.some(
+            (x) => x.id !== row.id && x.name.toLowerCase() === name.toLowerCase(),
+          )
+        )
+          return conflict('name', 'A category with this name already exists.');
+        row.name = name;
+        row.is_active = flag(b.is_active, row.is_active);
+        return HttpResponse.json(row);
+      }),
+    ),
+  ),
+  http.get(
+    '/api/v1/categories/:id/attributes/',
+    authed(({ params }) => {
+      const row = byId(mockStore.categories, params.id);
+      return row ? HttpResponse.json(row.attributes) : notFound();
+    }),
+  ),
+  post(
+    '/api/v1/categories/:id/attributes/reorder/',
+    writeAuthed(
+      categoryAdmin(async ({ params, request }) => {
+        const row = byId(mockStore.categories, params.id);
+        if (!row) return notFound();
+        const ids = (await readJson(request)).ids;
+        if (!sameIds(ids, row.attributes))
+          return invalid([{ field: 'ids', message: 'List every attribute exactly once.' }]);
+        row.attributes.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
+        row.attributes.forEach((a, i) => (a.display_order = i + 1));
+        return HttpResponse.json(row.attributes);
+      }),
+    ),
+  ),
+  post(
+    '/api/v1/categories/:id/attributes/',
+    writeAuthed(
+      categoryAdmin(async ({ params, request }) => {
+        const row = byId(mockStore.categories, params.id);
+        if (!row) return notFound();
+        const b = await readJson(request);
+        const internal_key = text(b.internal_key, '').trim();
+        const name = text(b.name, '').trim();
+        const type = dataTypes.find((t) => t === b.data_type);
+        const options = Array.isArray(b.options) ? b.options.map(String) : [];
+        const errors: S['Error']['errors'] = [];
+        if (!/^[a-z][a-z0-9_]{0,49}$/.test(internal_key))
+          errors.push({
+            field: 'internal_key',
+            message: 'Use lower-case letters, digits and underscores, starting with a letter.',
+          });
+        if (!name || name.length > 100)
+          errors.push({ field: 'name', message: 'Enter a name of 1 to 100 characters.' });
+        if (!type) errors.push({ field: 'data_type', message: 'Choose a data type.' });
+        errors.push(...optionErrors(type, options), ...fieldErrors(b));
+        if (errors.length || !type) return invalid(errors);
+        if (row.attributes.some((a) => a.internal_key === internal_key))
+          return conflict('internal_key', 'This key is already used in this category.');
+        const made: S['Attribute'] = {
+          id:
+            Math.max(0, ...mockStore.categories.flatMap((c) => c.attributes.map((a) => a.id))) + 1,
+          internal_key,
+          name,
+          data_type: type,
+          options: type === 'select' || type === 'multiselect' ? options : [],
+          required: flag(b.required, false),
+          is_active: true,
+          display_order: row.attributes.length + 1,
+          unit: text(b.unit, '').trim(),
+          help_text: text(b.help_text, '').trim(),
+          is_searchable: flag(b.is_searchable, false),
+          show_in_list: flag(b.show_in_list, false),
+        };
+        row.attributes.push(made);
+        return HttpResponse.json(made, { status: 201 });
       }),
     ),
   ),
   patch(
-    '/api/v1/brands/:id/',
+    '/api/v1/categories/:id/attributes/:attribute_id/',
     writeAuthed(
-      costed(async ({ params, request }) => {
-        const row = byId(d.brands, params.id);
-        if (!row) return notFound();
+      categoryAdmin(async ({ params, request }) => {
+        const row = byId(mockStore.categories, params.id);
+        const attr = row && byId(row.attributes, params.attribute_id);
+        if (!attr) return notFound();
         const b = await readJson(request);
-        const name = text(b.name, row.name).trim();
-        if (!name) return invalid([{ field: 'name', message: 'This field is required.' }]);
-        if (d.brands.some((x) => x.id !== row.id && x.name.toLowerCase() === name.toLowerCase())) {
-          return invalid([{ field: 'name', message: 'A brand with this name exists.' }]);
+        const errors: S['Error']['errors'] = [];
+        if (b.internal_key !== undefined)
+          errors.push({ field: 'internal_key', message: 'The key cannot be changed.' });
+        if (b.data_type !== undefined)
+          errors.push({ field: 'data_type', message: 'The data type cannot be changed.' });
+        if (
+          [
+            'name',
+            'options',
+            'required',
+            'is_active',
+            'unit',
+            'help_text',
+            'is_searchable',
+            'show_in_list',
+          ].every((k) => b[k] === undefined) &&
+          !errors.length
+        )
+          errors.push({ field: null, message: 'Send at least one field to change.' });
+        const name = b.name === undefined ? attr.name : text(b.name, '').trim();
+        if (!name || name.length > 100)
+          errors.push({ field: 'name', message: 'Enter a name of 1 to 100 characters.' });
+        const options = Array.isArray(b.options) ? b.options.map(String) : attr.options;
+        errors.push(...optionErrors(attr.data_type, options), ...fieldErrors(b));
+        if (errors.length) return invalid(errors);
+        // An option some item of the category still carries cannot go (409 with the count).
+        if (attr.data_type === 'select' || attr.data_type === 'multiselect') {
+          for (const removed of attr.options.filter((o) => !options.includes(o))) {
+            const used = mockStore.items.filter((i) => {
+              const v = (i.dynamic_attributes ?? {})[attr.internal_key];
+              return (
+                i.category_id === row.id && (Array.isArray(v) ? v.includes(removed) : v === removed)
+              );
+            }).length;
+            if (used > 0)
+              return conflict(
+                'options',
+                `The option "${removed}" is used by ${used} ${used === 1 ? 'item' : 'items'} and cannot be removed. Change those items first, or keep the option.`,
+              );
+          }
         }
-        return HttpResponse.json({
-          id: row.id,
-          name,
-          is_active: flag(b.is_active, row.is_active),
-        } satisfies S['Brand']);
+        attr.name = name;
+        if (attr.data_type === 'select' || attr.data_type === 'multiselect') attr.options = options;
+        attr.required = flag(b.required, attr.required);
+        attr.is_active = flag(b.is_active, attr.is_active);
+        attr.unit = b.unit === undefined ? attr.unit : text(b.unit, '').trim();
+        attr.help_text = b.help_text === undefined ? attr.help_text : text(b.help_text, '').trim();
+        attr.is_searchable = flag(b.is_searchable, attr.is_searchable ?? false);
+        attr.show_in_list = flag(b.show_in_list, attr.show_in_list ?? false);
+        return HttpResponse.json(attr);
       }),
     ),
   ),
   http.get(
-    '/api/v1/item-field-definitions/',
-    authed(({ request }) =>
-      new URL(request.url).searchParams.get('category_id')
-        ? HttpResponse.json(
-            d.fieldDefinitionsFor(Number(new URL(request.url).searchParams.get('category_id'))),
-          )
-        : invalid([{ field: 'category_id', message: 'This field is required.' }]),
-    ),
-  ),
-  http.get(
     '/api/v1/items/',
-    authed(({ request }) => paged(request, matchItems(mockStore.items, request).map(withoutCost))),
+    authed(({ request }) => paged(request, matchItems(mockStore.items, request).map(itemView))),
   ),
   http.get(
     '/api/v1/costed-items/',
@@ -824,33 +1686,47 @@ export const handlers: RequestHandler[] = [
       const b = await readJson(request);
       const denied = priceDenied(b);
       if (denied) return denied;
-      if (inactiveBrand(b.brand_id)) return brandInactive();
-      const missing = ['name', 'model_name', 'mpn'].filter((k) => !text(b[k], '').trim());
-      const errors = [
-        ...missing.map((field) => ({ field, message: 'This field is required.' })),
-        ...['category_id', 'subtype_id', 'brand_id']
-          .filter((k) => typeof b[k] !== 'number')
-          .map((field) => ({ field, message: 'This field is required.' })),
-        ...(conditions.some((c) => c === b.condition)
+      const gone = retiredFields.filter((k) => b[k] !== undefined);
+      if (gone.length)
+        return invalid(
+          gone.map((field) => ({ field, message: 'This field is no longer accepted.' })),
+        );
+      const errors: S['Error']['errors'] = [
+        ...(typeof b.category_id === 'number'
           ? []
-          : [{ field: 'condition', message: 'Pick new, refurbished or used.' }]),
+          : [{ field: 'category_id', message: 'This field is required.' }]),
+        ...priceErrors(b),
       ];
+      const category = typeof b.category_id === 'number' ? categoryOf(b.category_id) : undefined;
+      if (typeof b.category_id === 'number' && !category?.is_active)
+        errors.push({ field: 'category_id', message: 'Choose an active category.' });
+      const cleaned = cleanAttributes(category?.id ?? 0, b.dynamic_attributes);
+      if ('errors' in cleaned && category) errors.push(...cleaned.errors);
       if (errors.length) return invalid(errors);
       const id = Math.max(0, ...mockStore.items.map((i) => i.id)) + 1;
-      const row = applyItem(b, {
+      const sku = `SKU-${String(id).padStart(6, '0')}`;
+      const values = 'values' in cleaned ? cleaned.values : {};
+      const made = applyItem(b, {
         ...d.costedItems[1],
         id,
-        sku: `SKU-${String(id).padStart(6, '0')}`,
+        sku,
         status: 'draft',
         image_url: null,
+        min_price: null,
+        max_price: null,
         selling_price: null,
+        needs_minimum: false,
         average_cost: null,
+        dynamic_attributes: values,
         created_at: d.t,
       });
+      const row = { ...made, name: deriveName(made.category_id, values, sku) };
       const twin = mockStore.items.find(
         (i) =>
           i.name.toLowerCase() === row.name.toLowerCase() &&
-          i.model_name.toLowerCase() === row.model_name.toLowerCase(),
+          i.dynamic_attributes.model_name !== undefined &&
+          String(i.dynamic_attributes.model_name).toLowerCase() ===
+            String(row.dynamic_attributes.model_name ?? '').toLowerCase(),
       );
       saveItem(row);
       return HttpResponse.json(
@@ -874,7 +1750,7 @@ export const handlers: RequestHandler[] = [
     '/api/v1/items/:id/',
     authed(({ params }) => {
       const row = byId(mockStore.items, params.id);
-      return row ? HttpResponse.json(withoutCost(row)) : notFound();
+      return row ? HttpResponse.json(itemView(row)) : notFound();
     }),
   ),
   patch(
@@ -885,9 +1761,34 @@ export const handlers: RequestHandler[] = [
       const b = await readJson(request);
       const denied = priceDenied(b);
       if (denied) return denied;
-      if (inactiveBrand(b.brand_id)) return brandInactive();
+      const gone = retiredFields.filter((k) => b[k] !== undefined);
+      if (gone.length)
+        return invalid(
+          gone.map((field) => ({ field, message: 'This field is no longer accepted.' })),
+        );
+      const bad = priceErrors(b, row);
+      if (bad.length) return invalid(bad);
+      const next = applyItem(b, row);
+      // Changing the category clears the attribute values; a sent object REPLACES the stored one.
+      const moved = next.category_id !== row.category_id;
+      if (b.dynamic_attributes !== undefined || moved) {
+        const cleaned = cleanAttributes(next.category_id, b.dynamic_attributes ?? {});
+        if ('errors' in cleaned) return invalid(cleaned.errors);
+        // Values of attributes deactivated since are kept when the client replaces the object.
+        const kept = moved
+          ? {}
+          : Object.fromEntries(
+              Object.entries(row.dynamic_attributes).filter(([k]) =>
+                categoryOf(row.category_id)?.attributes.some(
+                  (a) => a.internal_key === k && !a.is_active,
+                ),
+              ),
+            );
+        next.dynamic_attributes = { ...kept, ...cleaned.values };
+      }
+      next.name = deriveName(next.category_id, next.dynamic_attributes, next.sku);
       return HttpResponse.json({
-        ...saveItem(applyItem(b, row)),
+        ...saveItem(next),
         warnings: [],
       } satisfies S['ItemWithCostAndWarnings']);
     }),
@@ -907,6 +1808,8 @@ export const handlers: RequestHandler[] = [
       if (!allowed) {
         return err(409, 'invalid_status_transition', 'This item cannot move to that status.');
       }
+      const missing = to === 'active' ? missingRequired(row) : [];
+      if (missing.length) return invalid(missing);
       return HttpResponse.json(saveItem({ ...row, status: to }) satisfies S['ItemWithCost']);
     }),
   ),
@@ -1064,7 +1967,7 @@ export const handlers: RequestHandler[] = [
         request,
         mockStore.dispatches.filter(
           (x) =>
-            (own === undefined || x.destination.id === own) &&
+            (own === undefined || x.destination.id === own || x.origin.id === own) &&
             (!p.get('status') || x.status === p.get('status')) &&
             (!p.get('destination_id') || x.destination.id === Number(p.get('destination_id'))),
         ),
@@ -1176,7 +2079,9 @@ export const handlers: RequestHandler[] = [
       const row = byId(mockStore.dispatches, params.id);
       if (!row) return notFound();
       const own = ownBranchId();
-      return own !== undefined && row.destination.id !== own ? forbidden() : HttpResponse.json(row);
+      return own !== undefined && row.destination.id !== own && row.origin.id !== own
+        ? forbidden()
+        : HttpResponse.json(row);
     }),
   ),
   post(
@@ -1199,13 +2104,17 @@ export const handlers: RequestHandler[] = [
       if (decision === 'reject') {
         const reason = text(b.reason, '').trim();
         if (!reason) return invalid([{ field: 'reason', message: 'Give a reason for rejecting.' }]);
+        // CR3: a rejection returns the stock to the sender at once; no shortfall is opened.
         row.status = 'rejected';
         row.receive_note = reason;
         for (const l of row.lines) {
           l.qty_received = 0;
           l.qty_accepted = 0;
           l.qty_rejected = l.qty_sent;
-          l.shortfall = l.qty_sent;
+          l.shortfall = 0;
+          const from = stockRow(row.origin.id, byId(mockStore.items, l.item_id)!);
+          from.reserved = Math.max(0, from.reserved - l.qty_sent);
+          from.available = from.on_hand - from.reserved;
         }
       } else {
         const got = (Array.isArray(b.lines) ? b.lines : []) as Record<string, unknown>[];
@@ -1252,7 +2161,7 @@ export const handlers: RequestHandler[] = [
           line.qty_rejected = line.qty_received - a;
           line.shortfall = line.qty_sent - a;
           const item = byId(mockStore.items, line.item_id)!;
-          const from = stockRow(d.warehouse.id, item);
+          const from = stockRow(row.origin.id, item);
           from.reserved -= a;
           from.on_hand -= a;
           const to = stockRow(row.destination.id, item);
@@ -1429,6 +2338,15 @@ export const handlers: RequestHandler[] = [
       const errors: S['Error']['errors'] = [];
       if (!['cash', 'mobile_money', 'card'].includes(String(b.payment_method)))
         errors.push({ field: 'payment_method', message: 'Pick a payment method.' });
+      const who = isObject(b.customer) ? b.customer : {};
+      const name = text(who.name, '').trim();
+      const phone = canonicalPhone(text(who.phone, ''));
+      if (!name) errors.push({ field: 'customer.name', message: 'Enter the customer name.' });
+      if (!phone)
+        errors.push({
+          field: 'customer.phone',
+          message: 'Enter a Ghana phone number, such as 024 123 4567.',
+        });
       const lines = (Array.isArray(b.lines) ? b.lines : []) as Record<string, unknown>[];
       if (lines.length === 0) errors.push({ field: 'lines', message: 'Add at least one item.' });
       lines.forEach((l, i) => {
@@ -1442,8 +2360,30 @@ export const handlers: RequestHandler[] = [
           errors.push({ field: `lines.${i}.item_id`, message: 'This item is on the sale twice.' });
         if (!item || item.status !== 'active')
           errors.push({ field: `lines.${i}.item_id`, message: 'Only active items can be sold.' });
-        else if (!item.selling_price)
-          errors.push({ field: `lines.${i}.item_id`, message: 'This item has no price yet.' });
+        else {
+          const range = rangeAt(item, where.id);
+          if (!range.max)
+            errors.push({ field: `lines.${i}.item_id`, message: 'This item has no price yet.' });
+          else if (!range.min)
+            errors.push({
+              field: `lines.${i}.unit_price`,
+              message: 'This item has no minimum price yet, so it cannot be sold.',
+            });
+          else if (l.unit_price !== undefined) {
+            const p = l.unit_price;
+            // Inclusive range of the selling branch, for every role; the message names no bound.
+            if (
+              typeof p !== 'string' ||
+              !moneyText.test(p) ||
+              Number(p) < Number(range.min) ||
+              Number(p) > Number(range.max)
+            )
+              errors.push({
+                field: `lines.${i}.unit_price`,
+                message: 'This price is outside the allowed range.',
+              });
+          }
+        }
       });
       if (errors.length) return invalid(errors);
       // Overselling: nothing is written when any line is short (409 insufficient_stock).
@@ -1463,11 +2403,30 @@ export const handlers: RequestHandler[] = [
       });
       if (short.length)
         return err(409, 'insufficient_stock', 'Not enough stock for this sale.', short);
+      // The phone is the identity: an existing customer is reused (and keeps the stored name).
+      let customer = mockStore.customers.find((c) => c.phone === phone);
+      if (!customer) {
+        customer = {
+          id: Math.max(0, ...mockStore.customers.map((c) => c.id)) + 1,
+          reference: '',
+          name,
+          phone: phone!,
+          email: text(who.email, ''),
+          consent_text: text(who.consent_text, ''),
+          consent_at: who.consent_text ? d.t : null,
+          created_at: d.t,
+          updated_at: d.t,
+        };
+        customer.reference = `CUS-${String(customer.id).padStart(6, '0')}`;
+        mockStore.customers.push(customer);
+      }
       let cents = 0;
       const money = (c: number) => (c / 100).toFixed(2);
       const saleLines = lines.map((l, i) => {
         const item = byId(mockStore.items, l.item_id)!;
-        const unit = Math.round(Number(item.selling_price) * 100);
+        const max = Math.round(Number(rangeAt(item, where.id).max) * 100);
+        const unit =
+          typeof l.unit_price === 'string' ? Math.round(Number(l.unit_price) * 100) : max;
         const row = stockRow(where.id, item);
         row.on_hand -= l.quantity as number;
         row.available -= l.quantity as number;
@@ -1479,6 +2438,8 @@ export const handlers: RequestHandler[] = [
           item_name: item.name,
           quantity: l.quantity as number,
           unit_price: money(unit),
+          max_price: money(max),
+          discount: money(max - unit),
           line_total: money(unit * (l.quantity as number)),
         };
       });
@@ -1486,10 +2447,13 @@ export const handlers: RequestHandler[] = [
       const sale: S['Sale'] = {
         id,
         reference: `SAL-${String(id).padStart(6, '0')}`,
+        receipt_number: `RCP-${String(id).padStart(6, '0')}`,
+        credit_note_number: null,
         location: where,
         staff: me().user.login_id,
         status: 'completed',
         payment_method: String(b.payment_method),
+        customer: d.customerOf(customer),
         total: money(cents),
         sold_at: d.t,
         lines: saleLines,
@@ -1533,6 +2497,7 @@ export const handlers: RequestHandler[] = [
         }
       }
       row.status = 'cancelled';
+      row.credit_note_number = `CRN-${String(row.id).padStart(6, '0')}`;
       row.cancellation = {
         reason,
         cancelled_by: me().user.login_id,
@@ -1572,6 +2537,516 @@ export const handlers: RequestHandler[] = [
         return row ? HttpResponse.json(withSaleCost(row)) : notFound();
       }),
     ),
+  ),
+
+  // ---- Branch price ranges (contract 0.10.0). ----
+  http.get(
+    '/api/v1/items/:id/price-overrides/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('prices.view_all_ranges')) return forbidden();
+      const row = byId(mockStore.items, params.id);
+      if (!row) return notFound();
+      const list = [...(mockStore.overrides[row.id] ?? [])].sort((a, b) =>
+        a.branch_name.localeCompare(b.branch_name),
+      );
+      return HttpResponse.json(list satisfies S['BranchOverride'][]);
+    }),
+  ),
+  put(
+    '/api/v1/items/:id/price-overrides/',
+    writeAuthed(async ({ params, request }) => {
+      if (!me().permissions.includes('prices.manage')) return forbidden();
+      const row = byId(mockStore.items, params.id);
+      if (!row) return notFound();
+      const b = await readJson(request);
+      const errors: S['Error']['errors'] = [];
+      const ids = Array.isArray(b.branch_ids) ? (b.branch_ids as unknown[]) : [];
+      if (ids.length === 0)
+        errors.push({ field: 'branch_ids', message: 'Choose at least one branch.' });
+      else if (new Set(ids).size !== ids.length)
+        errors.push({ field: 'branch_ids', message: 'Each branch only once.' });
+      else if (
+        !ids.every((id) =>
+          mockStore.branches.some((x) => x.id === id && x.kind === 'branch' && x.is_active),
+        )
+      )
+        errors.push({ field: 'branch_ids', message: 'Choose active branches.' });
+      const reason = text(b.reason, '').trim();
+      if (!reason) errors.push({ field: 'reason', message: 'Give a reason.' });
+      else if (reason.length > 200)
+        errors.push({ field: 'reason', message: 'Keep the reason to 200 characters.' });
+      if ((b.min_price === undefined) !== (b.max_price === undefined))
+        errors.push({ field: 'min_price', message: 'Send the minimum and the maximum together.' });
+      let min = row.min_price;
+      let max = row.max_price;
+      if (b.min_price !== undefined && b.max_price !== undefined) {
+        errors.push(...priceErrors({ min_price: b.min_price, max_price: b.max_price }, row));
+        min = text(b.min_price, '');
+        max = text(b.max_price, '');
+      } else if (!min || !max)
+        errors.push({ field: 'min_price', message: 'The item has no base range to copy yet.' });
+      if (errors.length) return invalid(errors);
+      const saved = (ids as number[]).map((branchId) => {
+        const branch = mockStore.branches.find((x) => x.id === branchId)!;
+        const one: S['BranchOverride'] = {
+          branch_id: branchId,
+          branch_name: branch.name,
+          min_price: min!,
+          max_price: max!,
+          reason,
+          updated_at: d.t,
+        };
+        const list = (mockStore.overrides[row.id] ??= []);
+        const at = list.findIndex((x) => x.branch_id === branchId);
+        if (at >= 0) list[at] = one;
+        else list.push(one);
+        return one;
+      });
+      return HttpResponse.json(saved);
+    }),
+  ),
+  http.delete(
+    '/api/v1/items/:id/price-overrides/:branch_id/',
+    csrf(
+      writeAuthed(({ params }) => {
+        if (!me().permissions.includes('prices.manage')) return forbidden();
+        const row = byId(mockStore.items, params.id);
+        if (!row) return notFound();
+        const list = mockStore.overrides[row.id] ?? [];
+        const at = list.findIndex((x) => x.branch_id === Number(params.branch_id));
+        if (at < 0) return notFound();
+        list.splice(at, 1);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    ),
+  ),
+
+  // ---- Assignments and transfers (contract 0.10.0): reserve at the sender until the receiver decides. ----
+  post(
+    '/api/v1/assignments/',
+    writeAuthed(async ({ request }) => {
+      if (!me().permissions.includes('dispatches.create')) return forbidden();
+      const b = await readJson(request);
+      const wh = resolveWarehouse(b.warehouse_id);
+      if (wh instanceof Response) return wh;
+      const groups = (Array.isArray(b.branches) ? b.branches : []) as Record<string, unknown>[];
+      const errors: S['Error']['errors'] = [];
+      if (groups.length === 0)
+        errors.push({ field: 'branches', message: 'Add at least one branch.' });
+      groups.forEach((g, i) => {
+        const to = mockStore.branches.find(
+          (x) => x.id === g.destination_id && x.kind === 'branch' && x.is_active,
+        );
+        if (!to)
+          errors.push({
+            field: `branches.${i}.destination_id`,
+            message: 'Choose an active branch.',
+          });
+        else if (groups.findIndex((x) => x.destination_id === g.destination_id) !== i)
+          errors.push({
+            field: `branches.${i}.destination_id`,
+            message: 'This branch is listed twice.',
+          });
+        const lines = (Array.isArray(g.lines) ? g.lines : []) as Record<string, unknown>[];
+        if (lines.length === 0)
+          errors.push({ field: `branches.${i}.lines`, message: 'Add at least one item.' });
+        lines.forEach((l, j) => {
+          if (!mockStore.items.some((x) => x.id === l.item_id && x.status === 'active'))
+            errors.push({
+              field: `branches.${i}.lines.${j}.item_id`,
+              message: 'Only active items can be assigned.',
+            });
+          if (!Number.isInteger(l.quantity) || (l.quantity as number) < 1)
+            errors.push({
+              field: `branches.${i}.lines.${j}.quantity`,
+              message: 'Enter a whole number, 1 or more.',
+            });
+        });
+      });
+      if (errors.length) return invalid(errors);
+      // The quantity of one item across all branches may not exceed what is available.
+      const asked = new Map<number, number>();
+      const over: S['Error']['errors'] = [];
+      groups.forEach((g, i) =>
+        (g.lines as Record<string, number>[]).forEach((l, j) => {
+          const total = (asked.get(l.item_id) ?? 0) + l.quantity;
+          asked.set(l.item_id, total);
+          const have =
+            mockStore.stock.find((r) => r.location_id === wh.id && r.item_id === l.item_id)
+              ?.available ?? 0;
+          if (total > have)
+            over.push({
+              field: `branches.${i}.lines.${j}.quantity`,
+              message: `Only ${have} available in ${wh.name}; the branches together ask for ${total}.`,
+            });
+        }),
+      );
+      if (over.length) return err(409, 'insufficient_stock', 'Not enough unassigned stock.', over);
+      const made = groups.map((g) => {
+        const id = mockStore.dispatches.length + 1;
+        const to = mockStore.branches.find((x) => x.id === g.destination_id)!;
+        const dispatch: S['Dispatch'] = {
+          id,
+          reference: `TRF-${String(id).padStart(6, '0')}`,
+          origin: wh,
+          destination: to,
+          status: 'in_transit',
+          lines: (g.lines as Record<string, number>[]).map((l, i) => {
+            const item = byId(mockStore.items, l.item_id)!;
+            const row = stockRow(wh.id, item);
+            row.reserved += l.quantity;
+            row.available -= l.quantity;
+            return {
+              id: id * 100 + i,
+              item_id: item.id,
+              sku: item.sku,
+              item_name: item.name,
+              qty_sent: l.quantity,
+              qty_received: null,
+              qty_accepted: null,
+              qty_rejected: null,
+              shortfall: 0,
+              line_note: null,
+            };
+          }),
+          dispatched_at: d.t,
+          dispatched_by: me().user.login_id,
+          received_at: null,
+          received_by: null,
+          receive_note: null,
+          has_open_discrepancy: false,
+        };
+        mockStore.dispatches.push(dispatch);
+        return dispatch;
+      });
+      return HttpResponse.json(made, { status: 201 });
+    }),
+  ),
+  post(
+    '/api/v1/transfers/',
+    writeAuthed(async ({ request }) => {
+      if (!me().permissions.includes('transfers.branch_to_branch')) return forbidden();
+      const b = await readJson(request);
+      const from = mockStore.branches.find((x) => x.id === b.origin_id && x.is_active);
+      const to = mockStore.branches.find((x) => x.id === b.destination_id && x.is_active);
+      const errors: S['Error']['errors'] = [];
+      if (!from) errors.push({ field: 'origin_id', message: 'Choose where the stock is now.' });
+      if (!to) errors.push({ field: 'destination_id', message: 'Choose where it goes.' });
+      if (from && to) {
+        if (from.id === to.id)
+          errors.push({ field: 'destination_id', message: 'Choose a different place.' });
+        else if (from.kind === 'warehouse' && to.kind === 'branch')
+          errors.push({
+            field: 'destination_id',
+            message: 'Stock from a warehouse to a branch is an assignment.',
+          });
+        else if (from.kind !== to.kind)
+          errors.push({
+            field: 'destination_id',
+            message: 'Move branch to branch, or warehouse to warehouse.',
+          });
+      }
+      const lines = (Array.isArray(b.lines) ? b.lines : []) as Record<string, unknown>[];
+      if (lines.length === 0) errors.push({ field: 'lines', message: 'Add at least one item.' });
+      lines.forEach((l, i) => {
+        if (!mockStore.items.some((x) => x.id === l.item_id && x.status === 'active'))
+          errors.push({
+            field: `lines.${i}.item_id`,
+            message: 'Only active items can be moved.',
+          });
+        if (!Number.isInteger(l.quantity) || (l.quantity as number) < 1)
+          errors.push({
+            field: `lines.${i}.quantity`,
+            message: 'Enter a whole number, 1 or more.',
+          });
+      });
+      if (errors.length || !from || !to) return invalid(errors);
+      // A Branch Admin moves the own branch's stock only; a warehouse move is Super Admin only.
+      if (from.kind === 'warehouse' && mockSession.role !== 'super_admin') return forbidden();
+      if (mockSession.role === 'branch_admin' && from.id !== me().working_branch?.id)
+        return err(403, 'wrong_branch', 'You can only move your own branch stock.');
+      for (const l of lines) {
+        const item = byId(mockStore.items, l.item_id)!;
+        const have =
+          mockStore.stock.find((r) => r.location_id === from.id && r.item_id === item.id)
+            ?.available ?? 0;
+        if (have < (l.quantity as number))
+          return err(
+            409,
+            'insufficient_stock',
+            `Not enough ${item.name} at ${from.name}: ${have} available.`,
+            [{ field: `lines.${lines.indexOf(l)}.quantity`, message: `Only ${have} available.` }],
+          );
+      }
+      const id = mockStore.dispatches.length + 1;
+      const made: S['Dispatch'] = {
+        id,
+        reference: `TRF-${String(id).padStart(6, '0')}`,
+        origin: from,
+        destination: to,
+        status: 'in_transit',
+        lines: lines.map((l, i) => {
+          const item = byId(mockStore.items, l.item_id)!;
+          const row = stockRow(from.id, item);
+          row.reserved += l.quantity as number;
+          row.available -= l.quantity as number;
+          return {
+            id: id * 100 + i,
+            item_id: item.id,
+            sku: item.sku,
+            item_name: item.name,
+            qty_sent: l.quantity as number,
+            qty_received: null,
+            qty_accepted: null,
+            qty_rejected: null,
+            shortfall: 0,
+            line_note: null,
+          };
+        }),
+        dispatched_at: d.t,
+        dispatched_by: me().user.login_id,
+        received_at: null,
+        received_by: null,
+        receive_note: null,
+        has_open_discrepancy: false,
+      };
+      mockStore.dispatches.push(made);
+      return HttpResponse.json(made, { status: 201 });
+    }),
+  ),
+
+  // ---- Notifications (contract 0.10.0): only the caller's own; the bell is a later step. ----
+  http.get(
+    '/api/v1/notifications/',
+    authed(({ request }) => {
+      const p = new URL(request.url).searchParams;
+      const unread = p.get('unread');
+      return paged(
+        request,
+        [...mockStore.notifications]
+          .reverse()
+          .filter(
+            (n) =>
+              (unread === null || n.is_read === (unread === 'false')) &&
+              (!p.get('type') || n.type === p.get('type')),
+          ),
+      );
+    }),
+  ),
+  post(
+    '/api/v1/notifications/read-all/',
+    writeAuthed(() => {
+      const unread = mockStore.notifications.filter((n) => !n.is_read);
+      for (const n of unread) {
+        Object.assign(n, { is_read: true, read_at: d.t });
+      }
+      return HttpResponse.json({ marked: unread.length } satisfies S['MarkAllReadResult']);
+    }),
+  ),
+  post(
+    '/api/v1/notifications/:id/read/',
+    writeAuthed(({ params }) => {
+      const n = byId(mockStore.notifications, params.id);
+      if (!n) return notFound();
+      if (!n.is_read) Object.assign(n, { is_read: true, read_at: d.t });
+      return HttpResponse.json(n);
+    }),
+  ),
+
+  // ---- Warehouse stock adjustments (contract 0.10.0; the screen is a later step, the mock follows the contract). ----
+  http.get(
+    '/api/v1/stock-adjustments/',
+    authed(({ request }) =>
+      me().permissions.includes('warehouse.adjust')
+        ? paged(request, [...mockStore.adjustments].reverse())
+        : forbidden(),
+    ),
+  ),
+  http.get(
+    '/api/v1/stock-adjustments/:id/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('warehouse.adjust')) return forbidden();
+      const row = byId(mockStore.adjustments, params.id);
+      return row ? HttpResponse.json(row) : notFound();
+    }),
+  ),
+  post(
+    '/api/v1/stock-adjustments/',
+    writeAuthed(async ({ request }) => {
+      if (!me().permissions.includes('warehouse.adjust')) return forbidden();
+      const b = await readJson(request);
+      const wh = resolveWarehouse(b.warehouse_id);
+      if (wh instanceof Response) return wh;
+      const kinds = ['damage', 'loss', 'found', 'count_correction'];
+      const errors: S['Error']['errors'] = [];
+      if (!kinds.includes(String(b.reason_type)))
+        errors.push({ field: 'reason_type', message: 'Choose a reason type.' });
+      const reason = text(b.reason, '').trim();
+      if (!reason) errors.push({ field: 'reason', message: 'Give a reason.' });
+      const lines = (Array.isArray(b.lines) ? b.lines : []) as Record<string, unknown>[];
+      if (lines.length === 0) errors.push({ field: 'lines', message: 'Add at least one item.' });
+      const made: S['StockAdjustment']['lines'] = [];
+      lines.forEach((l, i) => {
+        const item = byId(mockStore.items, l.item_id);
+        if (!item) {
+          errors.push({ field: `lines.${i}.item_id`, message: 'Choose an item.' });
+          return;
+        }
+        const row = stockRow(wh.id, item);
+        const count = b.reason_type === 'count_correction';
+        const q = count ? l.counted_quantity : l.quantity;
+        if (!Number.isInteger(q) || (q as number) < (count ? 0 : 1)) {
+          errors.push({
+            field: `lines.${i}.${count ? 'counted_quantity' : 'quantity'}`,
+            message: 'Enter a whole number.',
+          });
+          return;
+        }
+        const delta = count
+          ? (q as number) - row.on_hand
+          : b.reason_type === 'found'
+            ? (q as number)
+            : -(q as number);
+        if (row.on_hand + delta < row.reserved) {
+          errors.push({
+            field: `lines.${i}.quantity`,
+            message: 'Stock cannot go below what is reserved.',
+          });
+          return;
+        }
+        made.push({
+          id: mockStore.adjustments.length * 100 + i + 1,
+          item_id: item.id,
+          sku: item.sku,
+          item_name: item.name,
+          quantity_delta: delta,
+          counted_quantity: count ? (q as number) : null,
+          on_hand_after: row.on_hand + delta,
+        });
+      });
+      if (errors.length)
+        return errors.some((e) => e.message.startsWith('Stock cannot'))
+          ? err(409, 'insufficient_stock', 'Not enough stock for this adjustment.', errors)
+          : invalid(errors);
+      made.forEach((l) => {
+        const row = stockRow(wh.id, byId(mockStore.items, l.item_id)!);
+        row.on_hand = l.on_hand_after;
+        row.available = row.on_hand - row.reserved;
+      });
+      const id = mockStore.adjustments.length + 1;
+      const adj: S['StockAdjustment'] = {
+        id,
+        reference: `ADJ-${String(id).padStart(6, '0')}`,
+        location_id: wh.id,
+        reason_type: b.reason_type as S['StockAdjustment']['reason_type'],
+        reason,
+        lines: made,
+        created_by: me().user.login_id,
+        created_at: d.t,
+      };
+      mockStore.adjustments.push(adj);
+      return HttpResponse.json(adj, { status: 201 });
+    }),
+  ),
+
+  // ---- Customers (contract 0.10.0). SA and WA see all; BA and FS those with a sale at their branch. ----
+  http.get(
+    '/api/v1/customers/',
+    authed(({ request }) => {
+      if (!me().permissions.includes('customers.view')) return forbidden();
+      const p = new URL(request.url).searchParams;
+      const q = (p.get('search') ?? '').trim().toLowerCase();
+      const rows = customersInScope().filter(
+        (c) =>
+          !q ||
+          c.name.toLowerCase().includes(q) ||
+          c.phone.replace(/\s/g, '').includes(q.replace(/\s/g, '')),
+      );
+      const limit = Math.max(Number(p.get('limit')) || 25, 1);
+      const offset = Math.max(Number(p.get('offset')) || 0, 0);
+      return HttpResponse.json({
+        count: rows.length,
+        next: offset + limit < rows.length ? `?limit=${limit}&offset=${offset + limit}` : null,
+        previous: offset > 0 ? `?limit=${limit}&offset=${Math.max(offset - limit, 0)}` : null,
+        results: rows.slice(offset, offset + limit),
+      });
+    }),
+  ),
+  http.get(
+    '/api/v1/customers/:id/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('customers.view')) return forbidden();
+      const row = customersInScope().find((c) => c.id === Number(params.id));
+      return row ? HttpResponse.json(row) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/customers/:id/',
+    writeAuthed(async ({ params, request }) => {
+      if (!me().permissions.includes('customers.edit')) return forbidden();
+      const row = customersInScope().find((c) => c.id === Number(params.id));
+      if (!row) return notFound();
+      const b = await readJson(request);
+      const errors: S['Error']['errors'] = [];
+      if (b.name !== undefined && !text(b.name, '').trim())
+        errors.push({ field: 'name', message: 'Enter the customer name.' });
+      if (
+        b.email !== undefined &&
+        text(b.email, '') !== '' &&
+        !/^\S+@\S+\.\S+$/.test(text(b.email, ''))
+      )
+        errors.push({ field: 'email', message: 'Enter a valid email address.' });
+      if (errors.length) return invalid(errors);
+      row.name = text(b.name, row.name).trim();
+      row.email = text(b.email, row.email).trim();
+      row.updated_at = d.t;
+      return HttpResponse.json(row);
+    }),
+  ),
+  http.get(
+    '/api/v1/customers/:id/sales/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('customers.view')) return forbidden();
+      const customer = customersInScope().find((c) => c.id === Number(params.id));
+      if (!customer) return notFound();
+      const own = ownBranchId();
+      const mine = mockStore.sales
+        .filter(
+          (s) => s.customer?.id === customer.id && (own === undefined || s.location.id === own),
+        )
+        .reverse();
+      const done = mine.filter((s) => s.status === 'completed');
+      const cents = done.reduce((n, s) => n + Math.round(Number(s.total) * 100), 0);
+      const money = (c: number) => (c / 100).toFixed(2);
+      return HttpResponse.json({
+        customer,
+        summary: {
+          sales_count: done.length,
+          lifetime_spend: money(cents),
+          average_sale: money(done.length ? Math.round(cents / done.length) : 0),
+          first_purchase_at: done.at(-1)?.sold_at ?? null,
+          last_purchase_at: done[0]?.sold_at ?? null,
+          branches_used: [...new Set(done.map((s) => s.location.name))],
+        },
+        sales: mine.map((s) => ({
+          id: s.id,
+          reference: s.reference,
+          branch_name: s.location.name,
+          status: s.status,
+          total: s.total,
+          sold_at: s.sold_at,
+          payment_method: s.payment_method,
+          lines: s.lines.map((l) => ({
+            item_id: l.item_id,
+            sku: l.sku,
+            item_name: l.item_name,
+            quantity: l.quantity,
+            unit_price: l.unit_price,
+            line_total: l.line_total,
+          })),
+        })),
+      } satisfies S['CustomerSalesHistory']);
+    }),
   ),
 
   // ---- CSV import (contract 0.4.0). ----

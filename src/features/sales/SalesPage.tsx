@@ -114,6 +114,7 @@ export function SalesPage() {
         <Box component="span" sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
           {s.location.name} · {formatAccra(s.sold_at)} · {s.staff} ·{' '}
           {paymentLabel(s.payment_method)}
+          {s.receipt_number ? ` · Receipt ${s.receipt_number}` : ''}
         </Box>
       ),
     },
@@ -158,32 +159,38 @@ export function SalesPage() {
         </Box>
       ),
     },
-    ...(canCancel
-      ? [
-          {
-            id: 'actions',
-            header: 'Actions',
-            cell: (s: Sale) =>
-              s.status === 'completed' ? (
-                <Button
-                  variant="danger"
-                  icon={Ban}
-                  aria-label={`Cancel sale ${s.reference}`}
-                  aria-expanded={cancelling === s.id}
-                  onClick={() => {
-                    cancel.reset();
-                    setReason('');
-                    setReasonError(undefined);
-                    setNotice(null);
-                    setCancelling(s.id);
-                  }}
-                >
-                  Cancel sale
-                </Button>
-              ) : null,
-          },
-        ]
-      : []),
+    {
+      id: 'actions',
+      header: 'Actions',
+      cell: (s: Sale) => (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          <LinkButton
+            to={`/sales/${s.id}`}
+            variant="secondary"
+            aria-label={`View details of sale ${s.reference}`}
+          >
+            View details
+          </LinkButton>
+          {canCancel && s.status === 'completed' && (
+            <Button
+              variant="danger"
+              icon={Ban}
+              aria-label={`Cancel sale ${s.reference}`}
+              aria-expanded={cancelling === s.id}
+              onClick={() => {
+                cancel.reset();
+                setReason('');
+                setReasonError(undefined);
+                setNotice(null);
+                setCancelling(s.id);
+              }}
+            >
+              Cancel sale
+            </Button>
+          )}
+        </Box>
+      ),
+    },
   ];
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

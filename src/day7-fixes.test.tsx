@@ -21,7 +21,7 @@ describe('FIX-47 mock /me home_links match contract 0.5.2 per role', () => {
     expect(labels('warehouse_admin')).toEqual(['Activity', 'Shortfalls']);
     expect(labels('branch_admin')).toEqual(['Activity', 'Shortfalls', 'Sales']);
     expect(labels('front_staff')).toEqual([]);
-    for (const r of Object.values(meByRole)) expect(r.menu.length).toBeLessThanOrEqual(5);
+    for (const r of Object.values(meByRole)) expect(r.menu.length).toBeLessThanOrEqual(6);
   });
 });
 
@@ -30,7 +30,7 @@ describe('FIX-48 shortfall quantity above what remains is refused in the form', 
     const sent = capture('post', '/api/v1/shortfalls/4/resolve/', () => HttpResponse.json({}));
     server.use(sent.handler);
     renderApp('/shortfalls', { as: 'super_admin' });
-    fireEvent.click(await screen.findByRole('button', { name: /Resolve shortfall of HP 250 G9/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Resolve shortfall of Item One/ }));
     type('Resolution', 'confirm_loss');
     type('Quantity', '3');
     type('Note', 'x');

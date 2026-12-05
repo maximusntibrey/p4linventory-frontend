@@ -1,3 +1,4 @@
+import { useBranchFilter } from '../workingBranch/BranchFilter';
 import { useState } from 'react';
 import Box from '@mui/material/Box';
 import { useQuery } from '@tanstack/react-query';
@@ -26,18 +27,21 @@ type Dispatch = components['schemas']['Dispatch'];
  * the user picks a branch, because the API wants a branch_id then.
  */
 export function WaitingPage() {
-  const own = useCurrentMe().working_branch;
+  const me = useCurrentMe();
+  const { branch: viewed } = useBranchFilter();
+  // The Super Admin's header branch decides; everyone else has a fixed working branch.
+  const own = me.all_branches ? undefined : me.working_branch;
   const [picked, setPicked] = useState('');
   const [page, setPage] = useState(1);
   const branches = useQuery({
-    enabled: !own,
+    enabled: !own && viewed === undefined,
     queryKey: ['waiting', 'branches'],
     queryFn: () =>
       api('get', '/api/v1/branches/', {
         query: { kind: 'branch', is_active: true, page_size: 100 },
       }),
   });
-  const branchId = own?.id ?? (picked ? Number(picked) : undefined);
+  const branchId = own?.id ?? viewed ?? (picked ? Number(picked) : undefined);
   const list = useQuery({
     enabled: branchId !== undefined,
     placeholderData: (prev) => prev,
@@ -47,6 +51,11 @@ export function WaitingPage() {
   });
   const branchName =
     own?.name ??
+    (me.all_branches
+      ? me.working_branch?.id === viewed
+        ? me.working_branch?.name
+        : undefined
+      : undefined) ??
     (branches.data ? rowsOf(branches.data) : []).find((b) => String(b.id) === picked)?.name;
 
   const data = list.data;

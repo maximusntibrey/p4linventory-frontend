@@ -3,10 +3,15 @@ import { Outlet, useNavigate } from 'react-router-dom';
 import { RouteBoundary } from './ErrorBoundary';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Typography from '@mui/material/Typography';
-import { api } from '../api';
+import { api, rowsOf } from '../api';
+import { newIdempotencyKey } from '../api/client';
 import { useCurrentMe } from '../auth/guards';
-import { dropBranchScoped, useLogout } from '../auth/session';
-import { BranchFilterContext, BranchSwitchContext } from '../features/workingBranch/BranchFilter';
+import { dropBranchScoped, meKey, useLogout } from '../auth/session';
+import {
+  BranchFilterContext,
+  BranchSwitchContext,
+  useFilterBranches,
+} from '../features/workingBranch/BranchFilter';
 import { BranchPicker } from '../features/workingBranch/BranchPicker';
 import { roleLabels } from '../features/users/labels';
 import DashboardLayout from '../layout/Dashboard';
@@ -31,11 +36,31 @@ export function AppShell() {
     dropBranchScoped(qc);
     setFilter(id);
   };
+  const branchList = useFilterBranches(allBranches && (profile || filter !== undefined));
+  // Super Admin: a branch picked in the header is also the branch sales are recorded at; "All branches" only clears the view.
+  const [viewError, setViewError] = useState<string>();
+  const viewBranch = async (id?: number) => {
+    setViewError(undefined);
+    try {
+      if (id !== undefined) {
+        const updated = await api('put', '/api/v1/working-branch/', {
+          body: { branch_id: id },
+          idempotencyKey: newIdempotencyKey(),
+        });
+        qc.setQueryData(meKey, updated);
+      }
+      changeFilter(id);
+    } catch (e) {
+      // The switch was refused or the network failed: the view stays where it was, and the user is told.
+      setViewError(e instanceof Error ? e.message : 'The branch could not be switched.');
+    }
+  };
   const menu = useMemo(() => buildMenu(me), [me]);
   setMenu(menu); // the drawer, the breadcrumbs and the header search read the shared menu object
   // Super Admin works across all branches: the page filters scope a view, they never change the working branch.
+  const viewed = branchList.data ? rowsOf(branchList.data).find((b) => b.id === filter) : undefined;
   const branchName = allBranches
-    ? 'All branches'
+    ? (viewed?.name ?? 'All branches')
     : (me.working_branch?.name ?? 'No branch selected');
   const role = roleLabels[me.active_role];
   const homeId = me.user.permanent_location_id;
@@ -64,6 +89,15 @@ export function AppShell() {
               location: location ?? 'None',
             },
             branchName,
+            branchView: allBranches
+              ? {
+                  value: filter,
+                  options: branchList.data
+                    ? rowsOf(branchList.data).map((b) => ({ id: b.id, name: b.name }))
+                    : [],
+                  onChange: (id?: number) => void viewBranch(id),
+                }
+              : undefined,
             onSwitchBranch: canSwitch ? () => setSwitching(true) : undefined,
             onChangePassword: () => navigate('/account/password'),
             onLogout: out.logout,
@@ -73,6 +107,17 @@ export function AppShell() {
           }}
         >
           <DashboardLayout>
+            {viewError && (
+              <Typography
+                role="alert"
+                variant="subtitle1"
+                component="p"
+                color="error.main"
+                sx={{ pb: 1 }}
+              >
+                {viewError}
+              </Typography>
+            )}
             {out.error && (
               <Typography
                 role="alert"

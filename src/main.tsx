@@ -20,6 +20,10 @@ const queryClient = createQueryClient();
 async function start() {
   if (!import.meta.env.PROD && apiMode === 'mock') {
     const { worker } = await import('./mocks/browser');
+    // Mock mode starts like a fresh install: no categories, items or stock. VITE_MOCK_DATA=sample loads the neutral sample set.
+    if (import.meta.env.VITE_MOCK_DATA !== 'sample') {
+      (await import('./mocks/handlers')).emptyMockStore();
+    }
     await worker.start();
   }
   createRoot(document.getElementById('root')!).render(

@@ -359,53 +359,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/item-categories/": {
+    "/api/v1/categories/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Categories with their sub-types */
-        get: operations["itemCategoriesList"];
+        /** All categories (active and inactive) with their attributes, in display order */
+        get: operations["categoriesList"];
+        put?: never;
+        /** Create a category (appended last in the order) */
+        post: operations["categoriesCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/categories/reorder/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set the display order; ids must list every category exactly once */
+        post: operations["categoriesReorder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/categories/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /** One category with its attributes */
+        get: operations["categoriesRead"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Rename, deactivate or reactivate (internal_key is fixed; there is no delete) */
+        patch: operations["categoriesUpdate"];
         trace?: never;
     };
-    "/api/v1/brands/": {
+    "/api/v1/categories/{id}/attributes/": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: number;
+            };
             cookie?: never;
         };
-        /**
-         * Managed brand list
-         * @description All brands with `is_active`. Clients offer only active brands when creating or editing an item.
-         */
-        get: operations["brandsList"];
+        /** Attributes of a category (inactive too), in display order */
+        get: operations["categoryAttributesList"];
         put?: never;
-        /**
-         * Add a brand
-         * @description The name is unique (400 on a duplicate). New brands are active.
-         */
-        post: operations["brandsCreate"];
+        /** Add an attribute (appended last) */
+        post: operations["categoryAttributesCreate"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/brands/{id}/": {
+    "/api/v1/categories/{id}/attributes/reorder/": {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                id: components["parameters"]["Id"];
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set the attribute order; ids must list every attribute of the category exactly once */
+        post: operations["categoryAttributesReorder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/categories/{id}/attributes/{attribute_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                attribute_id: number;
             };
             cookie?: never;
         };
@@ -415,28 +469,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /**
-         * Rename, deactivate or reactivate a brand
-         * @description Brands are never deleted. A deactivated brand stays on existing items and cannot be chosen for new items or edits (400).
-         */
-        patch: operations["brandsUpdate"];
-        trace?: never;
-    };
-    "/api/v1/item-field-definitions/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Item field definitions per category (drives the item form and key_specs validation) */
-        get: operations["itemFieldDefinitionsList"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
+        /** Rename, change options or required, deactivate or reactivate (internal_key and data_type are fixed) */
+        patch: operations["categoryAttributesUpdate"];
         trace?: never;
     };
     "/api/v1/items/": {
@@ -454,11 +488,12 @@ export interface paths {
         put?: never;
         /**
          * Create an item (always starts as Draft)
-         * @description SKU is generated (SKU-000001) unless one is supplied. A same SKU (any letter case) is 409
+         * @description Needs only `category_id` (B13.20). SKU is generated (SKU-000001) unless one is supplied. A same SKU (any letter case) is 409
          *     `conflict` on field `sku`. A near-identical name and model does not block: it is returned in `warnings`.
-         *     Only SA or a user holding Manage prices may send `selling_price`; anyone else who
-         *     sends it gets 403 `permission_denied` (OQ-21). A price is not needed to create or
-         *     activate an item, but the item cannot be sold until a price exists.
+         *     The base price range is `min_price` and `max_price` (B12.8, CR6, CR8): both together on create, 0 < min <= max,
+         *     2 decimals; the maximum is the list price. Only SA and WA (`prices.manage`, matrix M2) may send them (else 403
+         *     `permission_denied`). `selling_price` is a read-only alias of `max_price`: sending it is 400. A price is not
+         *     needed to create or activate an item, but the item cannot be sold until a price exists.
          */
         post: operations["itemsCreate"];
         delete?: never;
@@ -526,8 +561,9 @@ export interface paths {
         /**
          * Edit an item (before and after values are audited)
          * @description SKU is immutable once used in a transaction (400). Discontinued items cannot be edited (409).
-         *     `key_specs` on PATCH REPLACES the whole object (it is not merged): send every spec to keep. Omit it to leave the specs unchanged.
-         *     Only SA or a Manage prices holder may send `selling_price` (else 403 `permission_denied`, OQ-21).
+         *     Send attribute values in `dynamic_attributes`; the retired form fields are 400 (see `ItemWrite`).
+         *     `min_price` and `max_price` (SA and WA only, else 403) may be sent alone when the item already has a range;
+         *     the pair is checked together (0 < min <= max, 400 on `min_price` or `max_price`). `selling_price` is read-only (400).
          */
         patch: operations["itemsUpdate"];
         trace?: never;
@@ -550,6 +586,53 @@ export interface paths {
          */
         post: operations["itemsSetStatus"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/price-overrides/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an item's branch price overrides
+         * @description Every branch that has its own range for the item (B12.9, CR6). The base range is on the item itself.
+         */
+        get: operations["itemPriceOverridesList"];
+        /**
+         * Give the chosen branches their own price range for an item
+         * @description All or nothing for every branch in `branch_ids` (active branches, each once). `reason` is required. Send
+         *     both `min_price` and `max_price` (0 < min <= max, 2 decimals) or neither: with neither each branch is
+         *     prefilled from the base range. A branch that already has an override is updated (one per item per branch).
+         *     One audit event per branch (`price_override_set`).
+         */
+        put: operations["itemPriceOverridesSet"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/price-overrides/{branch_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a branch's own price range (the branch is priced from the base range again)
+         * @description The optional `reason` query parameter (at most 200 characters) is written to the audit event `price_override_removed`. A branch without an override is 404.
+         */
+        delete: operations["itemPriceOverridesRemove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -586,8 +669,10 @@ export interface paths {
          * Cross-location lookup for one item
          * @description Name, kind and available quantity only, for every other active location. v0.8.0: warehouses behave
          *     like branches here. Everyone sees the other branches; SA, WA and the central warehouse user also see
-         *     the other warehouses (WA: never their own, which is in `/stock/`). BA and FS see branches only. No
-         *     prices, costs, customers, movements or sales. Explicit exception to location isolation.
+         *     the other warehouses (WA: never their own, which is in `/stock/`). BA and FS see branches only. B14.7: each
+         *     row carries that location's MAXIMUM (list) price only (its branch override, else the base maximum), never
+         *     the minimum or a range, for every role. No costs, customers, movements or sales. Explicit exception to
+         *     location isolation. Moving stock between locations never changes a price.
          */
         get: operations["itemsBranchAvailability"];
         put?: never;
@@ -732,6 +817,283 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assignments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List assignments with their status
+         * @description B14.8 (CR7). Warehouse to branch dispatches in the assignment words `pending`, `approved`, `rejected`, with quantities, who assigned, who decided and why. A rejection shows as `returned_to_unassigned`. SA sees all, WA the own warehouse, central every warehouse, BA only incoming assignments of the own branch (another `branch_id` is 403 `wrong_branch`). FS 403.
+         */
+        get: operations["assignmentsList"];
+        put?: never;
+        /**
+         * Assign warehouse stock to one or more branches in one atomic action
+         * @description B13.10 (CR7, unpublished until contract 0.10.0). One dispatch per branch, all reserved in ONE stock
+         *     operation: the stock stays with the warehouse until each receiving Branch Admin approves. All or
+         *     nothing. The quantity of one item across all branches may not exceed what is available (409
+         *     `insufficient_stock`, field `branches[i].lines[j].quantity`). Each receiving branch's admins get a
+         *     `dispatch_incoming` notification.
+         */
+        post: operations["assignmentsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfers/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move stock branch to branch, or warehouse to warehouse
+         * @description B13.12 (CR2, CR3, unpublished until contract 0.10.0). Same reserve, receive, reject flow as a
+         *     dispatch: the sender's stock stays reserved until the receiver decides, and a rejection returns it.
+         *     A warehouse to a branch is an assignment, not a transfer (400).
+         */
+        post: operations["transfersCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/bulk-minimum/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set the minimum price of many items at once
+         * @description B14.20 (CR8). One atomic operation: every line sets the base minimum of an item that already has a maximum; the minimum may not exceed that maximum. All or nothing; one audit event per changed item.
+         */
+        post: operations["itemsBulkMinimum"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/missing-minimum/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Items that cannot be sold yet because no minimum is set
+         * @description B14.20 (CR8). Lists every non-discontinued item with a price but no minimum, or with no price at all, so the go-live checklist (B11.6) can be cleared.
+         */
+        get: operations["itemsMissingMinimum"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/items/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public catalogue (no login, throttled)
+         * @description B14.17 (CR1, CR6, CR8). Only Active items flagged for the website that have a price. Shows the maximum price of the chosen branch (its override, else the base maximum) and whether the item is in stock; never the minimum, cost, quantities or reorder levels. `attr[key]` filters on searchable attributes. Throttled per client address: 429 with `Retry-After`.
+         */
+        get: operations["publicItemsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sales/{id}/receipts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The frozen receipt (and credit note) of a sale
+         * @description B14.11 and B14.14 (CR5b). The immutable receipt snapshot issued with the sale, plus the credit note once the sale is cancelled. The snapshot holds shop, branch, time, staff, customer, items with category and key attributes, quantity, actual price and totals; never the minimum, the cost or a discount against the range. A sale of another branch (BA, FS) is 404.
+         */
+        get: operations["salesReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{number}/pdf/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a receipt or credit note as a PDF
+         * @description B14.13 (CR5b). The PDF is drawn from the frozen receipt snapshot only (number, shop, branch, time in Africa/Accra, staff, customer, items with key attributes, quantity, actual price, total), so it never shows the minimum, the cost or a discount against the range, and later price or name changes do not alter it. Anyone who can view the sale may download it (SA any branch, BA and FS the own branch); a receipt of another branch answers 404 exactly like a missing one. Every download writes a `receipt_downloaded` audit event (who, which receipt; no customer details). The answer is `application/pdf` with `Content-Disposition` attachment and `Cache-Control` no-store; an `Accept` header is ignored.
+         */
+        get: operations["receiptsPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/sales/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sales report (JSON, PDF, CSV or XLSX)
+         * @description B14.15 (CR5c). Sales of whole Africa/Accra days from `date_from` to `date_to` inclusive (at most 366 days), summed from sale lines inside the caller's scope (the filter is in the query, not applied afterwards). Totals count completed sales only; cancelled sales are reported apart (`cancelled_count`, `cancelled_total`). `list_total` is the list (maximum) price at the time of sale times quantity, `discount_total` the amount given below the list price, and `net_total` what customers paid; every breakdown (by item, category, staff, branch, payment method, day) adds up to the same `net_total`. Without `export` the answer is JSON; with `export` it is the file (`pdf`, `csv`, `xlsx`; text cells that could run as spreadsheet formulas are neutralised). Never carries the minimum price or cost. Every generation writes a `report_generated` audit event (filters, format, row counts and a SHA-256 of the file sent). The stored, immutable history of generated files is B15.3.
+         */
+        get: operations["reportsSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/stock/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stock report (JSON, PDF, CSV or XLSX)
+         * @description B14.16 (CR5c). Levels now (per category, and per item and location: on hand, reserved, available, quarantined, reorder level, `low` and `zero` flags) and the ledger movements of the period per location and kind (opening, in, out, closing, and per kind: opening_balance, supplier_receipt, sale, assignment, transfer and the other movement types). An assignment is a warehouse to branch dispatch, a transfer any other dispatch; opening + in - out = closing always. Warehouse stock is the rows whose `location_kind` is warehouse. Filters: `location_id`, `category_id`, `q`, `flag` (low or zero). Output formats and audit as in `reportsSales`. Never carries cost or price.
+         */
+        get: operations["reportsStock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock/branch-reconciliation/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Branch stock with no warehouse source
+         * @description B14.9 (CR7). Per branch and item: quantity entered by CSV opening balance and credited back by cancelled sales, which has no warehouse source, and the quantity received from warehouses. Read only. SA, WA and central see every branch; BA the own branch (another `branch_id` is 403 `wrong_branch`); FS 403. New branch opening-balance imports are blocked by default.
+         */
+        get: operations["stockBranchReconciliation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/warehouse/summary/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Warehouse stock per item: total, unassigned, in transit, assigned
+         * @description B13.14 (CR7). One row per item with total, unassigned, on hold, in transit and assigned quantities and the assignments per branch, plus `low_stock` and `zero_stock` flags. Filters: `q`, `category_id`, `status`, `flag`, `warehouse_id` and `attr[key]`. BA sees only the assignments of the own branch; FS 403. Never carries cost.
+         */
+        get: operations["warehouseSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock-adjustments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List warehouse stock adjustments
+         * @description B13.11 (CR7, unpublished until contract 0.10.0). SA all, WA the own warehouse, central every warehouse.
+         */
+        get: operations["stockAdjustmentsList"];
+        put?: never;
+        /**
+         * Adjust warehouse stock (damage, loss, found, count correction)
+         * @description B13.11 (CR7, unpublished until contract 0.10.0). A reason is required. Append-only: a mistake is
+         *     corrected by a new adjustment. One atomic operation through the stock service (new movement types
+         *     `adjustment_damage`, `adjustment_loss`, `adjustment_found`, `adjustment_count`); stock never goes
+         *     negative or below what is reserved (409 `insufficient_stock`, field `lines[i].quantity`).
+         */
+        post: operations["stockAdjustmentsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock-adjustments/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one stock adjustment
+         * @description B13.11 (unpublished until contract 0.10.0). An adjustment outside the caller's warehouse scope is 404.
+         */
+        get: operations["stockAdjustmentsRead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dispatches/waiting/": {
         parameters: {
             query?: never;
@@ -856,8 +1218,10 @@ export interface paths {
         };
         /**
          * Activity log (audit events), newest first by default
-         * @description SA sees every event; WA those of the warehouse; BA those of its own branch (a different `branch_id` is 403
-         *     `wrong_branch`). FS gets 403. `date_from` and `date_to` are calendar days in Africa/Accra, both inclusive; `date_from` after `date_to` is 400 on `date_to`.
+         * @description Scoped by the ACTING user (B14.1, M21): SA sees every event; WA the events of users of its own warehouse
+         *     (including their item, category and price events, which have no branch); BA the events of users of its own
+         *     branch (a different `branch_id` is 403 `wrong_branch`). FS and `central_warehouse` get 403. `role` filters
+         *     by the acting user's role (job type). The log is read-only for every role, SA included. `date_from` and `date_to` are calendar days in Africa/Accra, both inclusive; `date_from` after `date_to` is 400 on `date_to`.
          *     `target_type` is the module / entity type (exact match). `search` is a case-insensitive contains match on
          *     action, target type, target ref and user login id only (never on stored values). `ordering` is one of
          *     `timestamp`, `user`, `action`, each with an optional leading `-` for descending; default `-timestamp`.
@@ -896,6 +1260,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's own notifications, newest first
+         * @description Only the caller's own notifications are ever returned (another user's are never visible). `unread=true`
+         *     keeps the unread ones, `unread=false` the read ones. A notification carries no cost, customer detail or
+         *     minimum price and never grants a permission.
+         */
+        get: operations["notificationsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read-all/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark every unread notification of the caller as read */
+        post: operations["notificationsMarkAllRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{id}/read/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one of the caller's notifications as read
+         * @description Another user's notification is 404. Marking a read notification again keeps its first read time.
+         */
+        post: operations["notificationsMarkRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sales/": {
         parameters: {
             query?: never;
@@ -914,8 +1337,11 @@ export interface paths {
         /**
          * Record a sale in the working branch (deducts stock)
          * @description One atomic operation: sale, lines, stock deduction, ledger rows and audit rows commit together.
-         *     The price always comes from the price list; the client never sends one. Only Active items with a
-         *     selling price can be sold (an item without a price is 400 on that line, OQ-21). A quantity above
+         *     Each line may carry `unit_price` (the actual price, default the selling branch's effective maximum),
+         *     refused with 400 outside the branch's effective [min, max] for every role. The message says only that
+         *     the price is outside the allowed range: it never states the minimum or the maximum (owner decision
+         *     2026-12-04). A `customer` (name and phone) is required and linked by phone (B13.16). Only Active items
+         *     with a selling price and a minimum can be sold (an item without one is 400 on that line, OQ-21, B13.17). A quantity above
          *     the available stock is 409 `insufficient_stock` and nothing is written. The branch is the
          *     caller's working branch (BA fixed; FS and SA the chosen one, else 403 `wrong_branch`).
          */
@@ -958,7 +1384,8 @@ export interface paths {
         /**
          * Cancel a completed sale (reversal, original stays visible)
          * @description A reason is required. The stock returns through reversal ledger rows linked to the original rows;
-         *     the sale becomes `cancelled`. A sale that is not `completed` is 409 `conflict`. A sale of another
+         *     the sale becomes `cancelled` and a numbered credit note is issued (`credit_note_number`, B14.14); the original
+         *     receipt is never changed. A sale that is not `completed` is 409 `conflict`. A sale of another
          *     branch (BA) is 404. FS and WA are 403.
          */
         post: operations["salesCancel"];
@@ -1006,6 +1433,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List customers, newest first, optional search by name or phone
+         * @description SA and WA see every customer. BA and FS see only customers with at least one sale (any status) at their
+         *     own branch (BA permanent branch, FS the working branch; FS without a working branch see none).
+         *     central_warehouse is 403. Never carries cost or a minimum price.
+         */
+        get: operations["customerList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customers/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one customer
+         * @description A customer outside the caller's scope is 404 `not_found`, the same as an id that does not exist.
+         */
+        get: operations["customerRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a customer's name or email
+         * @description The phone number is the identity and cannot be edited. Every edit is audited by field names, without personal details. BA, FS and central_warehouse are 403.
+         */
+        patch: operations["customerUpdate"];
+        trace?: never;
+    };
+    "/api/v1/customers/{id}/sales/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A customer's sales history and summary
+         * @description Every sale of the customer newest first, cancelled ones included and flagged by `status`. The summary
+         *     counts completed sales only (sales count, lifetime spend, average sale, first and last purchase,
+         *     branches used). BA and FS see only their own branch's sales and totals; SA and WA see all. Out of scope
+         *     is 404. Never carries cost or a minimum price.
+         */
+        get: operations["customerSalesHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/item-imports/": {
         parameters: {
             query?: never;
@@ -1021,10 +1517,12 @@ export interface paths {
          *     `dry_run` is required: `true` validates and reports, writes nothing; `false` commits, but only when
          *     the file has no errors (all or nothing). Always 200 with a report; `committed` says what happened and
          *     `errors[].row` is the CSV row (header = row 1). Columns: `opening_quantity` and `unit_cost` (both
-         *     required), `sku` (an existing SKU is reused unchanged; item columns are then ignored), `name`,
-         *     `category`, `subtype`, `brand`, `model_name`, `mpn`, `condition` (needed for a new SKU, created as
-         *     Draft), `selling_price` (new items, needs the Manage prices right), `reorder_level`, `bin_label`
-         *     (warehouse only). The unit cost feeds the average cost before the opening balance is posted as
+         *     required), `sku` (an existing SKU is reused unchanged; item columns are then ignored), `category` (needed
+         *     for a new SKU, created as Draft), any attribute key of that category as a column (a brand is one; a category
+         *     without that attribute, or a value it does not allow, refuses the row), `min_price` and `max_price` (new
+         *     items, SA and WA; a maximum alone leaves the item needing a minimum, a minimum alone is refused),
+         *     `reorder_level`, `bin_label` (warehouse only). The legacy columns `name`, `brand` and `selling_price` are
+         *     dropped (B14.10): they are refused as unknown unless a category defines an attribute of that key. The unit cost feeds the average cost before the opening balance is posted as
          *     `opening_balance` ledger rows. At most 2 MB and 5000 rows.
          */
         post: operations["itemImportsCreate"];
@@ -1064,6 +1562,22 @@ export interface components {
             previous: string | null;
             results: unknown[];
         };
+        Notification: {
+            id: number;
+            /** @description Open-ended kind, e.g. assignment_created. */
+            type: string;
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            read_at: string | null;
+            readonly is_read: boolean;
+        };
+        MarkAllReadResult: {
+            marked: number;
+        };
         /**
          * @description GHS decimal with exactly 2 decimals.
          * @example 1250.00
@@ -1093,9 +1607,21 @@ export interface components {
          *     warehouses). `goods_receipts.manage` (write) stays SA and WA. The `central_warehouse` role is read-only:
          *     it holds `stock.view`, `items.view`, `branches.view`, `dispatches.view`, `find.use`,
          *     `stock.lookup_other_branches` and `goods_receipts.view`, and no cost or write action.
+         *     **Revised by the CR2 matrix (B12.1, PERMISSION_TABLE section A, awaiting owner approval; version stays
+         *     0.9.0 until B14.2):** `central_warehouse` is no longer read-only: it acts in every warehouse (receipts,
+         *     assignments, `warehouse.adjust`, `warehouse.view`, `reports.stock`), never in a branch, and holds no
+         *     selling, user, cost, price, audit or dashboard action. New actions, one per matrix row that had none:
+         *     `prices.view_all_ranges` (M4, SA and WA), `warehouse.view` (M6), `warehouse.adjust` (M8),
+         *     `transfers.branch_to_branch` (M10), `receipts.download` (M14), `reports.sales` (M16), `reports.stock`
+         *     (M17), `price_requests.submit` (M18, Branch Admin only), `price_requests.decide` (M19),
+         *     `price_requests.view` (M20) and `notifications.view` (every role). B13.18 (owner 2026-12-01):
+         *     `customers.view` (M25: SA and WA all customers, BA and FS only customers with a sale at their own branch;
+         *     `central_warehouse` none) and `customers.edit` (M26: SA and WA). `prices.manage` is SA and WA by
+         *     role; `dispatches.receive` is SA and the receiving BA only; Front Staff no longer hold
+         *     `dispatches.view`. The per-person grants `receive_stock` and `manage_prices` add no action any more.
          * @enum {string}
          */
-        ActionPermission: "users.manage" | "users.view" | "branches.manage" | "branches.view" | "working_branch.select" | "items.view" | "items.manage" | "items.view_cost" | "prices.manage" | "stock.view" | "stock.lookup_other_branches" | "goods_receipts.manage" | "dispatches.create" | "dispatches.view" | "dispatches.waiting" | "dispatches.receive" | "sales.record" | "activity.view" | "find.use" | "dashboard.view" | "sales.cancel" | "items.import" | "shortfalls.resolve" | "design_system.view" | "goods_receipts.view";
+        ActionPermission: "users.manage" | "users.view" | "branches.manage" | "branches.view" | "working_branch.select" | "items.view" | "items.manage" | "items.view_cost" | "prices.manage" | "stock.view" | "stock.lookup_other_branches" | "goods_receipts.manage" | "dispatches.create" | "dispatches.view" | "dispatches.waiting" | "dispatches.receive" | "sales.record" | "activity.view" | "find.use" | "dashboard.view" | "sales.cancel" | "items.import" | "shortfalls.resolve" | "design_system.view" | "goods_receipts.view" | "prices.view_all_ranges" | "warehouse.view" | "warehouse.adjust" | "transfers.branch_to_branch" | "receipts.download" | "reports.sales" | "reports.stock" | "price_requests.submit" | "price_requests.decide" | "price_requests.view" | "notifications.view" | "customers.view" | "customers.edit";
         /**
          * @description Code to status word (SKILLS "Item"): `draft` = Draft, `active` = Active,
          *     `discontinued` = Discontinued. Discontinued is final.
@@ -1203,9 +1729,19 @@ export interface components {
              *     gets Activity, Shortfalls, Sell, Find, Receive and Sales; Warehouse Admin gets Activity and
              *     Shortfalls; Branch Admin gets Activity, Shortfalls and Sales (own location, OQ-25). A tile is
              *     shown only to a holder of its action (`activity.view`, `shortfalls.resolve`); Front Staff get none.
-             *     Shortfalls opens `/shortfalls`, Activity opens `/activity` (v0.5.2, FQ-16).
+             *     Shortfalls opens `/shortfalls`, Activity opens `/activity` (v0.5.2, FQ-16). B12.7: Super Admin and
+             *     Warehouse Admin also get Categories (`/categories`, category and attribute management, action
+             *     `items.manage`); Branch Admin and Front Staff do not.
              */
             home_links: components["schemas"]["MenuItem"][];
+            catalog: components["schemas"]["CatalogHint"];
+        };
+        /** @description B12.5: empty-state hint. Holds no category data. */
+        CatalogHint: {
+            /** @description False when no active category exists (a fresh system), so no item can be created yet. */
+            has_active_category: boolean;
+            /** @description True for Super Admin and Warehouse Admin (action items.manage): show the create prompt. Others see an ask-an-admin message. */
+            can_create_categories: boolean;
         };
         MenuItem: {
             /** @example stock */
@@ -1301,39 +1837,82 @@ export interface components {
                 is_self_approval: boolean;
             }[];
         };
-        ItemCategory: {
+        /**
+         * @description `date` values are ISO 8601 calendar dates (YYYY-MM-DD, a real day), stored and returned as text.
+         * @enum {string}
+         */
+        AttributeDataType: "text" | "number" | "decimal" | "boolean" | "select" | "multiselect" | "date";
+        Attribute: {
             id: number;
-            /** @example Laptop */
+            internal_key: string;
             name: string;
-            subtypes: {
-                id: number;
-                name: string;
-            }[];
-        };
-        Brand: {
-            id: number;
-            name: string;
+            data_type: components["schemas"]["AttributeDataType"];
+            /** @description Only for select and multiselect. */
+            options: string[];
+            /** @description Needed to activate an item of the category (drafts may omit it). */
+            required: boolean;
+            /** @description false: cannot be set on items; stored values are kept. */
             is_active: boolean;
+            display_order: number;
+            /** @description Shown next to the value, for example kg. Empty if none. */
+            unit: string;
+            /** @description Hint under the input. Empty if none. */
+            help_text: string;
+            /** @description Offered as a filter in item search (B13.13). */
+            is_searchable: boolean;
+            /** @description Shown as a column in item lists (B13.13). */
+            show_in_list: boolean;
         };
-        /** @description `name` is required on create. Both fields optional on PATCH. */
-        BrandWrite: {
+        /** @description Create needs name and data_type; internal_key is generated from the name when omitted (lowercase words joined by underscores, a numbered suffix _2, _3 on a clash in the category). PATCH accepts name, options, required, is_active, unit, help_text, is_searchable, show_in_list; sending internal_key or data_type on PATCH is 400. */
+        AttributeWrite: {
+            internal_key?: string;
+            name?: string;
+            data_type?: components["schemas"]["AttributeDataType"];
+            options?: string[];
+            required?: boolean;
+            is_active?: boolean;
+            unit?: string;
+            help_text?: string;
+            is_searchable?: boolean;
+            show_in_list?: boolean;
+        };
+        Category: {
+            id: number;
+            internal_key: string;
+            name: string;
+            /** @description false: cannot be chosen for new items; existing items keep it. */
+            is_active: boolean;
+            display_order: number;
+            attributes: components["schemas"]["Attribute"][];
+        };
+        /** @description Create needs internal_key and name. PATCH accepts name and is_active; sending internal_key on PATCH is 400. */
+        CategoryWrite: {
+            internal_key?: string;
             name?: string;
             is_active?: boolean;
         };
-        ItemFieldDefinition: {
-            /** @example ram_gb */
-            key: string;
-            /** @example RAM (GB) */
-            label: string;
-            /** @enum {string} */
-            type: "text" | "integer" | "decimal" | "boolean" | "choice";
-            /** @description True means required to activate the item. */
-            required: boolean;
-            choices?: string[];
-            /** @description Form section (for example Memory). */
-            group?: string | null;
-            /** @description True if stored inside `key_specs`, false if a common item field. */
-            in_key_specs?: boolean;
+        Reorder: {
+            ids: number[];
+        };
+        /**
+         * @description Values of the category's attributes, keyed by attribute `internal_key`. Only active attributes of the item's
+         *     category may be set. Values by `data_type`: text string (max 200); number integer; decimal exact string;
+         *     boolean; select one of the options; multiselect a non-empty list of distinct options. Empty values are
+         *     dropped. An unknown or deactivated key is 400 `validation_error` on `dynamic_attributes.<key>`. On PATCH the
+         *     object REPLACES the stored one. `POST /items/{id}/status/` to `active` is 400 when a required attribute is
+         *     missing (`dynamic_attributes.<key>`).
+         */
+        DynamicAttributes: {
+            [key: string]: unknown;
+        };
+        BranchOverride: {
+            branch_id: number;
+            branch_name: string;
+            min_price: components["schemas"]["Money"];
+            max_price: components["schemas"]["Money"];
+            reason: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         Item: {
             id: number;
@@ -1341,62 +1920,63 @@ export interface components {
             sku: string;
             name: string;
             category_id: number;
-            /** @description Null for an item created by the CSV import without a subtype (v0.8.0). */
-            subtype_id: number | null;
-            brand_id: number;
-            readonly brand_name?: string;
-            model_name: string;
-            mpn: string;
             description?: string;
-            /** @enum {string} */
-            condition: "new" | "refurbished" | "used";
-            /** @enum {string|null} */
-            grade?: "A" | "B" | "C" | null;
             /** @enum {string} */
             unit_of_measure: "piece";
             status: components["schemas"]["ItemStatus"];
-            /** @description Validated against the category field definitions. */
-            key_specs: {
-                [key: string]: unknown;
-            };
+            dynamic_attributes: components["schemas"]["DynamicAttributes"];
             image_url?: string | null;
             show_on_website: boolean;
             search_keywords?: string;
-            /** @description Null until a price is set. An item cannot be sold while it is null (OQ-21). */
-            selling_price?: components["schemas"]["Money"] | null;
+            /** @description B13.6 (CR2 M4, CR8). Present only where the caller may see a minimum: SA and WA get the base range, BA the effective range of the own branch (owner decision 2026-12-04). ABSENT for Front Staff, central_warehouse, the view of another branch and the public API. Null while no minimum has been entered (B13.17). */
+            min_price?: components["schemas"]["Money"] | null;
+            /** @description The list price (the base range maximum; for BA and FS the effective maximum of their working branch; the only price Front Staff see). Null until a price is set. */
+            max_price?: components["schemas"]["Money"] | null;
+            /** @description B13.17 (owner OQ-54): the item has a price but no minimum, so a sale line for it is refused until SA or WA enter one. */
+            needs_minimum: boolean;
+            /** @description B13.13: the value of each active attribute of the item category that has `show_in_list`, in display order. */
+            list_columns?: components["schemas"]["ListColumn"][];
+            /**
+             * @deprecated
+             * @description Read-only alias of max_price during the transition. An item cannot be sold while it is null (OQ-21).
+             */
+            readonly selling_price?: components["schemas"]["Money"] | null;
             /** Format: date-time */
             created_at?: string;
             /** Format: date-time */
             updated_at?: string;
+        };
+        ListColumn: {
+            key: string;
+            name: string;
+            /** @enum {string} */
+            data_type: "text" | "number" | "decimal" | "boolean" | "select" | "multiselect" | "date";
+            unit: string;
+            /** @description The stored value (any JSON type), null when the item has none. */
+            value: unknown;
         };
         /** @description `Item` plus cost. Returned only to SA and WA (cost-bearing operations). */
         ItemWithCost: components["schemas"]["Item"] & {
             /** @description Null until the first goods receipt. */
             average_cost: components["schemas"]["Money"] | null;
         };
-        /** @description Required on create - name, category_id, subtype_id, brand_id, model_name, mpn, condition. All optional on PATCH. */
+        /**
+         * @description The item form (B13.20, B13.21): a category, its attribute values and the price range, nothing else. Required on
+         *     create: `category_id`. All optional on PATCH. Changing `category_id` clears `dynamic_attributes`. The name is
+         *     derived by the server from the category and its main attributes (the SKU when there are none) and recomputed on
+         *     every save. `name`, `description`, `show_on_website`, `search_keywords`, `key_specs` and `selling_price` are
+         *     refused (400 naming the field), and so is `brand_id`: the brand is an ordinary attribute now (B14.3), sent in
+         *     `dynamic_attributes`.
+         */
         ItemWrite: {
             /** @description Optional on create (an imported SKU is kept unchanged). Rejected on PATCH once used. */
             sku?: string;
-            name?: string;
             category_id?: number;
-            subtype_id?: number;
-            brand_id?: number;
-            model_name?: string;
-            mpn?: string;
-            description?: string;
-            /** @enum {string} */
-            condition?: "new" | "refurbished" | "used";
-            /** @enum {string|null} */
-            grade?: "A" | "B" | "C" | null;
-            /** @description On PATCH this replaces the whole object (not merged). */
-            key_specs?: {
-                [key: string]: unknown;
-            };
-            show_on_website?: boolean;
-            search_keywords?: string;
-            /** @description Only SA or a Manage prices holder may send it; anyone else gets 403 (OQ-21). */
-            selling_price?: components["schemas"]["Money"];
+            dynamic_attributes?: components["schemas"]["DynamicAttributes"];
+            /** @description Base range minimum, above 0 and at most max_price. SA and WA only (403 otherwise). */
+            min_price?: components["schemas"]["Money"];
+            /** @description Base range maximum, the list price. SA and WA only (403 otherwise). */
+            max_price?: components["schemas"]["Money"];
         };
         ItemWithCostAndWarnings: components["schemas"]["ItemWithCost"] & {
             /** @description Duplicate warnings (near-identical name and model). Not blocking. */
@@ -1418,9 +1998,11 @@ export interface components {
             kind: "branch" | "warehouse";
             /** @description Available (on hand minus reserved). */
             quantity: number;
+            /** @description B14.7: the maximum (list) price at that location; null while the item has no price. Never a minimum. */
+            max_price: components["schemas"]["Money"] | null;
         };
         /** @enum {string} */
-        MovementType: "supplier_receipt" | "opening_balance" | "dispatch" | "dispatch_receipt" | "resolution_return" | "resolution_loss" | "resolution_damage" | "sale" | "sale_cancellation";
+        MovementType: "supplier_receipt" | "opening_balance" | "dispatch" | "dispatch_receipt" | "resolution_return" | "resolution_loss" | "resolution_damage" | "sale" | "sale_cancellation" | "dispatch_return" | "adjustment_damage" | "adjustment_loss" | "adjustment_found" | "adjustment_count";
         StockMovement: {
             id: number;
             /** Format: date-time */
@@ -1437,7 +2019,7 @@ export interface components {
             balance_after: number;
             movement_type: components["schemas"]["MovementType"];
             /** @enum {string} */
-            source_type: "goods_receipt" | "dispatch" | "dispatch_resolution" | "sale" | "sale_cancellation" | "csv_import";
+            source_type: "goods_receipt" | "dispatch" | "dispatch_resolution" | "sale" | "sale_cancellation" | "csv_import" | "stock_adjustment";
             /** @description Public reference of the source, e.g. GRN-000001. May be empty. */
             source_ref: string;
             /** @description Empty for system postings. */
@@ -1501,6 +2083,61 @@ export interface components {
             /** Format: date-time */
             received_at: string;
             received_by: components["schemas"]["LoginId"];
+        };
+        AssignmentCreate: {
+            /** @description Only with several warehouses. */
+            warehouse_id?: number;
+            /** @description One entry per branch (a branch may appear once). Quantities are per item and branch. */
+            branches: {
+                destination_id: number;
+                lines: {
+                    item_id: number;
+                    quantity: number;
+                }[];
+            }[];
+        };
+        TransferCreate: {
+            origin_id: number;
+            destination_id: number;
+            lines: {
+                item_id: number;
+                quantity: number;
+            }[];
+        };
+        StockAdjustmentCreate: {
+            /** @description Only with several warehouses. */
+            warehouse_id?: number;
+            /** @enum {string} */
+            reason_type: "damage" | "loss" | "found" | "count_correction";
+            reason: string;
+            /** @description Each item once. `quantity` for damage, loss and found; `counted_quantity` (the physical count) for a count correction. */
+            lines: {
+                item_id: number;
+                quantity?: number;
+                counted_quantity?: number;
+            }[];
+        };
+        StockAdjustment: {
+            id: number;
+            /** @example ADJ-000001 */
+            reference: string;
+            location_id: number;
+            /** @enum {string} */
+            reason_type: "damage" | "loss" | "found" | "count_correction";
+            reason: string;
+            lines: {
+                id: number;
+                item_id: number;
+                sku: string;
+                item_name: string;
+                /** @description Signed change of on hand. */
+                quantity_delta: number;
+                counted_quantity: number | null;
+                on_hand_after: number;
+            }[];
+            created_by: components["schemas"]["LoginId"];
+            /** Format: date-time */
+            created_at: string;
         };
         DispatchCreate: {
             /** @description Origin warehouse (v0.7.0). Same rule as on `GoodsReceiptCreate.warehouse_id`. */
@@ -1573,10 +2210,22 @@ export interface components {
         SaleCreate: {
             /** @description A payment method code, see `PaymentMethodCode`. */
             payment_method: string;
-            /** @description One line per item (duplicates are 400). The price is never sent. */
+            /** @description B13.9 / B13.16 (CR5): who bought. The phone number is the identity (Ghana formats such as 024 123 4567, +233 24 123 4567 and 233241234567 are the same customer); an existing customer is reused, a new phone creates one. */
+            customer: {
+                name: string;
+                /** @example 024 123 4567 */
+                phone: string;
+                /** @description Optional. */
+                email?: string;
+                /** @description Optional: the consent wording the customer agreed to; the time is stamped by the server (new customers only). */
+                consent_text?: string;
+            };
+            /** @description One line per item (duplicates are 400). `unit_price` is the actual price per unit (B13.7). */
             lines: {
                 item_id: number;
                 quantity: number;
+                /** @description Optional, default the selling branch effective maximum. Refused (400, field lines[i].unit_price) outside the branch effective [min, max], inclusive, for every role, and when the item has no minimum yet. */
+                unit_price?: components["schemas"]["Money"];
             }[];
         };
         SaleCancel: {
@@ -1585,12 +2234,32 @@ export interface components {
         /** @description Never carries cost (the cost snapshot is kept server-side). */
         Sale: {
             id: number;
+            /**
+             * @description B14.11: the number of the frozen receipt; null for sales recorded before CR5.
+             * @example RCP-000001
+             */
+            receipt_number: string | null;
+            /**
+             * @description B14.14: set once the sale is cancelled (voided).
+             * @example CRN-000001
+             */
+            credit_note_number: string | null;
             /** @example SAL-000001 */
             reference: string;
             location: components["schemas"]["Branch"];
             staff: components["schemas"]["LoginId"];
             status: components["schemas"]["SaleStatus"];
             payment_method: string;
+            /** @description B13.9: the customer of the sale; null only for sales recorded before CR5. Shown to the roles that can view the sale (SA, BA, FS). */
+            customer: {
+                id: number;
+                /** @example CUS-000001 */
+                reference: string;
+                name: string;
+                /** @example +233241234567 */
+                phone: string;
+                email: string;
+            } | null;
             total: components["schemas"]["Money"];
             /** Format: date-time */
             sold_at: string;
@@ -1600,7 +2269,12 @@ export interface components {
                 sku: string;
                 item_name: string;
                 quantity: number;
+                /** @description The actual price charged per unit. */
                 unit_price: components["schemas"]["Money"];
+                /** @description B13.8: the list price in force when sold. */
+                max_price: components["schemas"]["Money"];
+                /** @description B13.8: per unit, max_price minus unit_price. */
+                discount: components["schemas"]["Money"];
                 line_total: components["schemas"]["Money"];
             }[];
             cancellation: {
@@ -1610,6 +2284,64 @@ export interface components {
                 /** Format: date-time */
                 cancelled_at: string;
             } | null;
+        };
+        Customer: {
+            id: number;
+            /** @example CUS-000001 */
+            reference: string;
+            name: string;
+            /**
+             * @description Canonical form; the identity of the customer.
+             * @example +233241234567
+             */
+            phone: string;
+            email: string;
+            consent_text: string;
+            /** Format: date-time */
+            consent_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CustomerUpdate: {
+            name?: string;
+            /** Format: email */
+            email?: string;
+        };
+        CustomerSalesHistory: {
+            customer: components["schemas"]["Customer"];
+            summary: {
+                /** @description Completed sales only. */
+                sales_count: number;
+                lifetime_spend: components["schemas"]["Money"];
+                average_sale: components["schemas"]["Money"];
+                /** Format: date-time */
+                first_purchase_at: string | null;
+                /** Format: date-time */
+                last_purchase_at: string | null;
+                /** @description Branch names of the completed sales. */
+                branches_used: string[];
+            };
+            sales: {
+                id: number;
+                /** @example SAL-000001 */
+                reference: string;
+                branch_name: string;
+                status: components["schemas"]["SaleStatus"];
+                total: components["schemas"]["Money"];
+                /** Format: date-time */
+                sold_at: string;
+                payment_method: string;
+                lines: {
+                    item_id: number;
+                    sku: string;
+                    item_name: string;
+                    quantity: number;
+                    unit_price: components["schemas"]["Money"];
+                    line_total: components["schemas"]["Money"];
+                }[];
+            }[];
         };
         ItemImportRequest: {
             /**
@@ -1653,12 +2385,197 @@ export interface components {
                 item_name: string;
                 quantity: number;
                 unit_price: components["schemas"]["Money"];
+                max_price: components["schemas"]["Money"];
+                discount: components["schemas"]["Money"];
                 line_total: components["schemas"]["Money"];
+                /** @description B13.8: the minimum in force when sold. Super Admin only (this variant). */
+                min_price: components["schemas"]["Money"];
                 unit_cost: components["schemas"]["Money"];
             }[];
         };
+        /**
+         * @description One assignment of warehouse stock to a branch (B14.8, CR7): a dispatch from a warehouse to a branch,
+         *     with its status in the assignment words (pending, approved, rejected), quantities, who assigned, who
+         *     decided and why. A rejection shows as returned to the warehouse's unassigned stock.
+         */
+        Assignment: {
+            /** Format: date-time */
+            assigned_at: string;
+            assigned_by: string;
+            branch: components["schemas"]["Branch"];
+            /** Format: date-time */
+            decided_at: string | null;
+            decided_by: string | null;
+            decision_note: string | null;
+            id: number;
+            lines: components["schemas"]["AssignmentLine"][];
+            partial: boolean;
+            reference: string;
+            returned_to_unassigned: boolean;
+            status: string;
+            warehouse: components["schemas"]["Branch"];
+        };
+        AssignmentLine: {
+            id: number;
+            item_id: number;
+            item_name: string;
+            quantity: number;
+            quantity_accepted: number | null;
+            quantity_rejected: number | null;
+            sku: string;
+        };
+        BulkMinimum: {
+            lines: components["schemas"]["BulkMinimumLine"][];
+            reason?: string;
+        };
+        BulkMinimumLine: {
+            item_id: number;
+            min_price: components["schemas"]["Money"];
+        };
+        BulkMinimumResult: {
+            changed: number;
+            items: components["schemas"]["BulkMinimumResultLine"][];
+            requested: number;
+        };
+        BulkMinimumResultLine: {
+            item_id: number;
+            min_price: components["schemas"]["Money"];
+            old_min_price: components["schemas"]["Money"] | null;
+            sku: string;
+        };
+        MissingMinimum: {
+            category_id: number;
+            id: number;
+            max_price: components["schemas"]["Money"] | null;
+            name: string;
+            problem: string;
+            sku: string;
+            status: string;
+        };
+        PaginatedAssignmentList: components["schemas"]["Page"] & {
+            results?: components["schemas"]["Assignment"][];
+        };
+        PaginatedMissingMinimumList: components["schemas"]["Page"] & {
+            results?: components["schemas"]["MissingMinimum"][];
+        };
+        PaginatedPublicItemList: components["schemas"]["Page"] & {
+            results?: components["schemas"]["PublicItem"][];
+        };
+        PaginatedReconciliationRowList: components["schemas"]["Page"] & {
+            results?: components["schemas"]["ReconciliationRow"][];
+        };
+        PaginatedWarehouseSummaryRowList: components["schemas"]["Page"] & {
+            results?: components["schemas"]["WarehouseSummaryRow"][];
+        };
+        PublicCategory: {
+            id: number;
+            name: string;
+        };
+        PublicItem: {
+            /** @description Values of the category's active attributes, by internal key. */
+            attributes: {
+                [key: string]: unknown;
+            };
+            category: components["schemas"]["PublicCategory"];
+            id: number;
+            image_url: string | null;
+            in_stock: boolean;
+            max_price: components["schemas"]["Money"];
+            name: string;
+            sku: string;
+        };
+        ReportDocument: {
+            /** @enum {string} */
+            report: "sales" | "stock";
+            title: string;
+            /** Format: date-time */
+            generated_at: string;
+            /** @description The period, the scope and the filters applied, as labelled text. */
+            filters: {
+                [key: string]: string;
+            };
+            /** @description Totals. Sales: sales_count, units, list_total, discount_total, net_total (money) and cancelled_count, cancelled_total. Stock: stock_rows, on_hand, reserved, available, quarantined, low_rows, zero_rows. */
+            summary: {
+                [key: string]: unknown;
+            };
+            /** @description Named tables of rows. Sales: by_item, by_category, by_staff, by_branch, by_payment_method, by_day. Stock: by_category, levels, locations, movements. Money is a 2 decimal string, quantities are integers. */
+            sections: {
+                [key: string]: {
+                    [key: string]: unknown;
+                }[];
+            };
+        };
+        Receipt: {
+            /** Format: date-time */
+            issued_at: string;
+            kind: components["schemas"]["ReceiptKind"];
+            number: string;
+            /** @description Frozen at issue: kind, shop, branch, sale_reference, sold_at (UTC), staff, customer, payment_method, lines (sku, item_name, category, attributes, quantity, unit_price, line_total), total, and original_receipt on a credit note. Never the minimum, cost or a discount. */
+            snapshot: {
+                [key: string]: unknown;
+            };
+        };
+        ReconciliationRow: {
+            branch_id: number;
+            branch_name: string;
+            /** @description Credited back by cancelling sales at the branch. */
+            cancel_credits: number;
+            flags: components["schemas"]["ReconciliationFlag"][];
+            item_id: number;
+            item_name: string;
+            on_hand: number;
+            /** @description Entered by CSV opening balance at the branch. */
+            opening_balance: number;
+            /** @description Accepted from warehouse dispatches. */
+            received_from_warehouses: number;
+            sku: string;
+            /** @description opening_balance + cancel_credits. */
+            without_warehouse_source: number;
+        };
+        SummaryAssignment: {
+            /** @description On hand minus reserved at the branch. */
+            available: number;
+            branch_id: number;
+            branch_name: string;
+            /** @description Open dispatch lines from the warehouse to the branch. */
+            in_transit: number;
+            /** @description On hand at the branch. */
+            quantity: number;
+        };
+        WarehouseSummaryRow: {
+            assigned: number;
+            assignments: components["schemas"]["SummaryAssignment"][];
+            category_id: number;
+            in_transit: number;
+            item_id: number;
+            list_columns: components["schemas"]["ListColumn"][];
+            low_stock: boolean;
+            name: string;
+            on_hold: number | null;
+            sku: string;
+            status: string;
+            total: number | null;
+            unassigned: number | null;
+            zero_stock: boolean;
+        };
+        /** @enum {string} */
+        ReconciliationFlag: "opening_balance" | "cancel_credit";
+        /** @enum {string} */
+        ReceiptKind: "receipt" | "credit_note";
     };
     responses: {
+        /** @description The report as JSON, or as a file when `export` is given. */
+        ReportDocument: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ReportDocument"];
+                "application/pdf": string;
+                "text/csv": string;
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
         /** @description Bad input. `errors[].field` names the field at fault. */
         ValidationError: {
             headers: {
@@ -1733,6 +2650,8 @@ export interface components {
          *     default. Ignored for roles with a fixed location (the server scope applies).
          */
         BranchFilter: number;
+        /** @description Omit for JSON. `pdf`, `csv` or `xlsx` returns the file as an attachment. */
+        ReportExport: "pdf" | "csv" | "xlsx";
         /** @description A new UUID per user action. Resend the same value when retrying. */
         IdempotencyKey: string;
     };
@@ -2432,7 +3351,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
-    itemCategoriesList: {
+    categoriesList: {
         parameters: {
             query?: never;
             header?: never;
@@ -2441,40 +3360,19 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Laptop, Laptop Part, Accessory with sub-types. */
+            /** @description Categories. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ItemCategory"][];
+                    "application/json": components["schemas"]["Category"][];
                 };
             };
             401: components["responses"]["Unauthorized"];
         };
     };
-    brandsList: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description All brands. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Brand"][];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-        };
-    };
-    brandsCreate: {
+    categoriesCreate: {
         parameters: {
             query?: never;
             header: {
@@ -2486,7 +3384,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BrandWrite"];
+                "application/json": components["schemas"]["CategoryWrite"];
             };
         };
         responses: {
@@ -2496,16 +3394,88 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Brand"];
+                    "application/json": components["schemas"]["Category"];
                 };
             };
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
+            /** @description internal_key or name already in use, or Idempotency-Key reused. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
-    brandsUpdate: {
+    categoriesReorder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reorder"];
+            };
+        };
+        responses: {
+            /** @description Categories in the new order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Category"][];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Idempotency-Key reused with another body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    categoriesRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The category. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Category"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    categoriesUpdate: {
         parameters: {
             query?: never;
             header: {
@@ -2513,13 +3483,13 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
-                id: components["parameters"]["Id"];
+                id: number;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BrandWrite"];
+                "application/json": components["schemas"]["CategoryWrite"];
             };
         };
         responses: {
@@ -2529,38 +3499,173 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Brand"];
+                    "application/json": components["schemas"]["Category"];
                 };
             };
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            /** @description Name already in use, or Idempotency-Key reused. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
-    itemFieldDefinitionsList: {
+    categoryAttributesList: {
         parameters: {
-            query: {
-                category_id: number;
-            };
+            query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Common fields and key spec fields for the category. */
+            /** @description Attributes. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ItemFieldDefinition"][];
+                    "application/json": components["schemas"]["Attribute"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    categoryAttributesCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttributeWrite"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attribute"];
                 };
             };
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description internal_key already used in this category, or Idempotency-Key reused. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    categoryAttributesReorder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reorder"];
+            };
+        };
+        responses: {
+            /** @description Attributes in the new order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attribute"][];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Idempotency-Key reused with another body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    categoryAttributesUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: number;
+                attribute_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttributeWrite"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attribute"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Idempotency-Key reused with another body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     itemsList: {
@@ -2568,12 +3673,19 @@ export interface operations {
             query?: {
                 page?: components["parameters"]["Page"];
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Match on name, SKU, brand, model or part number. */
+                /** @description Match on name, SKU, search keywords or the value of any searchable attribute (a brand is one). */
                 q?: string;
                 status?: components["schemas"]["ItemStatus"];
                 category_id?: number;
-                brand_id?: number;
-                condition?: "new" | "refurbished" | "used";
+                /**
+                 * @description Attribute filters on searchable attributes (B13.13): `attr[key]=value` (text equals in any letter case;
+                 *     number, decimal and date equals; boolean `true` or `false`; select one of the values; multiselect holds
+                 *     every value, the parameter may repeat) and `attr[key][min]` / `attr[key][max]` (inclusive) for number,
+                 *     decimal and date. An unknown, non-searchable or ambiguous key (send `category_id`) is 400 naming the parameter.
+                 */
+                attr?: {
+                    [key: string]: string;
+                };
             };
             header?: never;
             path?: never;
@@ -2632,12 +3744,19 @@ export interface operations {
             query?: {
                 page?: components["parameters"]["Page"];
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Match on name, SKU, brand, model or part number. */
+                /** @description Match on name, SKU, search keywords or the value of any searchable attribute (a brand is one). */
                 q?: string;
                 status?: components["schemas"]["ItemStatus"];
                 category_id?: number;
-                brand_id?: number;
-                condition?: "new" | "refurbished" | "used";
+                /**
+                 * @description Attribute filters on searchable attributes (B13.13): `attr[key]=value` (text equals in any letter case;
+                 *     number, decimal and date equals; boolean `true` or `false`; select one of the values; multiselect holds
+                 *     every value, the parameter may repeat) and `attr[key][min]` / `attr[key][max]` (inclusive) for number,
+                 *     decimal and date. An unknown, non-searchable or ambiguous key (send `category_id`) is 400 naming the parameter.
+                 */
+                attr?: {
+                    [key: string]: string;
+                };
             };
             header?: never;
             path?: never;
@@ -2781,6 +3900,101 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    itemPriceOverridesList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The overrides, by branch name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchOverride"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    itemPriceOverridesSet: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    branch_ids: number[];
+                    min_price?: components["schemas"]["Money"];
+                    max_price?: components["schemas"]["Money"];
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The saved overrides. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchOverride"][];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    itemPriceOverridesRemove: {
+        parameters: {
+            query?: {
+                reason?: string;
+            };
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                branch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     itemsImageUpload: {
         parameters: {
             query?: never;
@@ -2850,7 +4064,7 @@ export interface operations {
                 page_size?: components["parameters"]["PageSize"];
                 location_id?: number;
                 item_id?: number;
-                /** @description Match on item name, SKU, brand or model. */
+                /** @description Match on item name, SKU, or a searchable attribute value (a brand is one). */
                 q?: string;
             };
             header?: never;
@@ -2913,7 +4127,7 @@ export interface operations {
                 page_size?: components["parameters"]["PageSize"];
                 location_id?: number;
                 item_id?: number;
-                /** @description Match on item name, SKU, brand or model. */
+                /** @description Match on item name, SKU, or a searchable attribute value (a brand is one). */
                 q?: string;
             };
             header?: never;
@@ -3083,6 +4297,434 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    assignmentsList: {
+        parameters: {
+            query?: {
+                branch_id?: number;
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                status?: "pending" | "approved" | "rejected";
+                warehouse_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of assignments, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedAssignmentList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    assignmentsCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentCreate"];
+            };
+        };
+        responses: {
+            /** @description One dispatch per branch, status `in_transit`. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dispatch"][];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    transfersCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferCreate"];
+            };
+        };
+        responses: {
+            /** @description Dispatch created, status `in_transit`. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dispatch"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    itemsBulkMinimum: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkMinimum"];
+            };
+        };
+        responses: {
+            /** @description Result per item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkMinimumResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    itemsMissingMinimum: {
+        parameters: {
+            query?: {
+                category_id?: number;
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of items without a minimum. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedMissingMinimumList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    publicItemsList: {
+        parameters: {
+            query?: {
+                /** @description Filter on a searchable attribute. */
+                "attr[key]"?: string;
+                branch_id?: number;
+                category_id?: number;
+                in_stock?: "true" | "false";
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of catalogue items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedPublicItemList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    salesReceipts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Receipts of the sale, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    receiptsPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Receipt or credit note number, for example RCP-000001 or CRN-000001. */
+                number: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The receipt PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reportsSales: {
+        parameters: {
+            query: {
+                date_from: string;
+                date_to: string;
+                branch?: number;
+                category_id?: number;
+                item_id?: number;
+                staff_id?: number;
+                payment_method?: string;
+                /** @description Omit for JSON. `pdf`, `csv` or `xlsx` returns the file as an attachment. */
+                export?: components["parameters"]["ReportExport"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ReportDocument"];
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    reportsStock: {
+        parameters: {
+            query: {
+                date_from: string;
+                date_to: string;
+                location_id?: number;
+                category_id?: number;
+                q?: string;
+                flag?: "low" | "zero";
+                /** @description Omit for JSON. `pdf`, `csv` or `xlsx` returns the file as an attachment. */
+                export?: components["parameters"]["ReportExport"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ReportDocument"];
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    stockBranchReconciliation: {
+        parameters: {
+            query?: {
+                branch_id?: number;
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of reconciliation rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedReconciliationRowList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    warehouseSummary: {
+        parameters: {
+            query?: {
+                /** @description Attribute filters on searchable attributes: `attr[key]=value` (text equals; number, decimal, date equals; boolean true or false; select one of; multiselect holds every value, the parameter may repeat), and `attr[key][min]`, `attr[key][max]` for number, decimal and date. Unknown or non-searchable keys are 400. */
+                attr?: {
+                    [key: string]: string;
+                };
+                category_id?: number;
+                flag?: "low" | "zero";
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                q?: string;
+                status?: "draft" | "active";
+                warehouse_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of summary rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedWarehouseSummaryRowList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    stockAdjustmentsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of adjustments, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        results?: components["schemas"]["StockAdjustment"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    stockAdjustmentsCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockAdjustmentCreate"];
+            };
+        };
+        responses: {
+            /** @description The adjustment with its lines. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockAdjustment"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    stockAdjustmentsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The adjustment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockAdjustment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     dispatchesWaiting: {
         parameters: {
             query?: {
@@ -3243,6 +4885,7 @@ export interface operations {
                 user_id?: number;
                 branch_id?: number;
                 action?: string;
+                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff";
                 target_type?: string;
                 search?: string;
                 ordering?: "timestamp" | "-timestamp" | "user" | "-user" | "action" | "-action";
@@ -3277,6 +4920,7 @@ export interface operations {
                 user_id?: number;
                 branch_id?: number;
                 action?: string;
+                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff";
                 target_type?: string;
                 search?: string;
                 ordering?: "timestamp" | "-timestamp" | "user" | "-user" | "action" | "-action";
@@ -3302,6 +4946,93 @@ export interface operations {
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    notificationsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                unread?: boolean;
+                type?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of notifications. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        results?: components["schemas"]["Notification"][];
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    notificationsMarkAllRead: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many were marked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkAllReadResult"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    notificationsMarkRead: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notification, read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     salesList: {
@@ -3482,6 +5213,122 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CostedSale"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    customerList: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Part of a name or of the stored phone number. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of customers (limit and offset envelope `count`, `next`, `previous`, `results`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["Customer"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    customerRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The customer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    customerUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated customer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    customerSalesHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The customer, the summary and the sales. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerSalesHistory"];
                 };
             };
             401: components["responses"]["Unauthorized"];

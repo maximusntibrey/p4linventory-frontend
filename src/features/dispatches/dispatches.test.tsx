@@ -14,10 +14,10 @@ const card = (reference: string) => screen.getByText(reference).closest('tr')!;
 async function chooseBranchAndAddHp(quantity: string) {
   await h1('Dispatch to a branch');
   fireEvent.change(await screen.findByLabelText('Destination branch'), { target: { value: '2' } });
-  type('Find an item in the warehouse', 'HP');
+  type('Find an item in the warehouse', 'One');
   click('Search');
-  fireEvent.click(await screen.findByRole('button', { name: 'Add HP 250 G9' }));
-  type('Quantity: HP 250 G9', quantity);
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
+  type('Quantity: Item One', quantity);
 }
 
 describe('dispatch status list (F5.2)', () => {
@@ -81,10 +81,10 @@ describe('new dispatch (F5.2)', () => {
       'Accra Branch',
       'Kumasi Branch',
     ]);
-    type('Find an item in the warehouse', 'HP');
+    type('Find an item in the warehouse', 'One');
     click('Search');
     expect(await screen.findByText(/Available: 10/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Add HP 250 G9' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Item One' }));
     expect(screen.getByText('Added')).toBeTruthy();
     expect(screen.getByText('Available: 10', { selector: 'p' })).toBeTruthy();
   });
@@ -94,7 +94,7 @@ describe('new dispatch (F5.2)', () => {
     await chooseBranchAndAddHp('4');
     click('Review dispatch');
     expect(screen.getByText('Accra Branch')).toBeTruthy();
-    expect(screen.getByText(/4 × HP 250 G9/)).toBeTruthy();
+    expect(screen.getByText(/4 × Item One/)).toBeTruthy();
     click('Confirm dispatch');
     expect(
       await screen.findByText(/Dispatch TRF-000004 to Accra Branch is on its way/),
@@ -131,7 +131,7 @@ describe('new dispatch (F5.2)', () => {
     click('Review dispatch');
     click('Confirm dispatch');
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Not enough HP 250 G9 at Central Warehouse: 10 available.');
+    expect(alert.textContent).toContain('Not enough Item One at Central Warehouse: 10 available.');
     // Nothing was reserved.
     expect(mockStore.stock.find((r) => r.location_id === 1)!.available).toBe(10);
   });

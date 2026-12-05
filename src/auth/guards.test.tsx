@@ -77,18 +77,32 @@ describe('menu comes from the me response', () => {
   it.each([
     [
       'super_admin',
-      ['Home', 'Items', 'Warehouse', 'Branches', 'Users'],
-      ['Shortfalls', 'Sell', 'Find', 'Receive', 'Sales'],
+      ['Home', 'Items', 'Categories', 'Warehouse', 'Branches', 'Users'],
+      [
+        'Shortfalls',
+        'Sell',
+        'Find',
+        'Receive',
+        'Sales',
+        'Customers',
+        'Assign to branches',
+        'Transfer stock',
+      ],
       true,
     ],
     [
       'warehouse_admin',
-      ['Home', 'Items', 'Receive stock', 'Dispatch', 'Find'],
-      ['Shortfalls'],
+      ['Home', 'Items', 'Categories', 'Receive stock', 'Dispatch', 'Find'],
+      ['Shortfalls', 'Customers', 'Assign to branches'],
       true,
     ],
-    ['branch_admin', ['Home', 'Sell', 'Find', 'Stock', 'Receive'], ['Shortfalls', 'Sales'], true],
-    ['front_staff', ['Sell', 'Find', 'Stock', 'Receive', 'Sales'], [], false],
+    [
+      'branch_admin',
+      ['Home', 'Sell', 'Find', 'Stock', 'Receive'],
+      ['Shortfalls', 'Sales', 'Customers', 'Transfer stock'],
+      true,
+    ],
+    ['front_staff', ['Sell', 'Find', 'Stock', 'Receive', 'Sales'], ['Customers'], false],
   ] as [MockRole, string[], string[], boolean][])(
     '%s mock session',
     async (role, menu, more, audit) => {
@@ -109,6 +123,8 @@ describe('menu comes from the me response', () => {
           ...meByRole.super_admin,
           menu: [{ key: 'home', label: 'Home', path: '/' }],
           home_links: [],
+          // the action-driven links (Customers, Assign, Transfer) need an action; none is listed here
+          permissions: ['items.view'],
         }),
       ),
     );
@@ -125,7 +141,12 @@ describe('menu comes from the me response', () => {
     }));
     server.use(
       http.get('/api/v1/auth/me/', () =>
-        HttpResponse.json({ ...meByRole.super_admin, menu, home_links: [] }),
+        HttpResponse.json({
+          ...meByRole.super_admin,
+          menu,
+          home_links: [],
+          permissions: ['items.view'],
+        }),
       ),
     );
     renderApp('/', { as: 'super_admin' });

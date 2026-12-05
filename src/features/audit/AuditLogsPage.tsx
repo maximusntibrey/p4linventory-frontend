@@ -25,11 +25,24 @@ import type { Column, SortState } from '../../components/ui';
 import { humanise } from './humanise';
 
 type Event = components['schemas']['ActivityEvent'];
+type Role = NonNullable<
+  NonNullable<paths['/api/v1/activity-log/']['get']['parameters']['query']>['role']
+>;
 type Ordering = NonNullable<
   NonNullable<paths['/api/v1/activity-log/']['get']['parameters']['query']>['ordering']
 >;
 
+/** The acting user's job type, as the log's `role` filter takes it. */
+const jobTypes: { value: NonNullable<Role>; label: string }[] = [
+  { value: 'super_admin', label: 'Super Admin' },
+  { value: 'warehouse_admin', label: 'Warehouse Admin' },
+  { value: 'central_warehouse', label: 'Central Warehouse' },
+  { value: 'branch_admin', label: 'Branch Admin' },
+  { value: 'front_staff', label: 'Front Staff' },
+];
+
 const none = {
+  role: '',
   user_id: '',
   branch_id: '',
   action: '',
@@ -129,6 +142,7 @@ export function AuditLogsPage() {
     queryFn: () => api('get', '/api/v1/users/', { query: { page_size: 100 } }),
   });
   const filters = {
+    role: (applied.role || undefined) as Role | undefined,
     user_id: applied.user_id ? Number(applied.user_id) : undefined,
     branch_id: applied.branch_id ? Number(applied.branch_id) : undefined,
     action: applied.action.trim() || undefined,
@@ -227,6 +241,16 @@ export function AuditLogsPage() {
           sx={{ display: 'grid', gap: 1.5 }}
           aria-label="Audit log filters"
         >
+          {perms.includes('users.view') && (
+            <SelectField label="Job type" value={draft.role} onChange={set('role')}>
+              <option value="">All job types</option>
+              {jobTypes.map((j) => (
+                <option key={j.value} value={j.value}>
+                  {j.label}
+                </option>
+              ))}
+            </SelectField>
+          )}
           {people.data && (
             <SelectField label="User" value={draft.user_id} onChange={set('user_id')}>
               <option value="">All users</option>

@@ -11,10 +11,10 @@ import { renderApp } from '../../test/renderApp';
 const north = { ...warehouse, id: 9, code: 'NW', name: 'North Warehouse' };
 const addNorth = () => {
   mockStore.branches.push(north);
-  const hp = mockStore.stock.find(
-    (r) => r.location_id === warehouse.id && r.item_name === 'HP 250 G9',
+  const stockRow = mockStore.stock.find(
+    (r) => r.location_id === warehouse.id && r.item_name === 'Item One',
   )!;
-  mockStore.stock.push({ ...structuredClone(hp), location_id: 9, location_name: north.name });
+  mockStore.stock.push({ ...structuredClone(stockRow), location_id: 9, location_name: north.name });
 };
 const pickWarehouse = async (id: string) =>
   fireEvent.change(await screen.findByLabelText('Warehouse'), { target: { value: id } });
@@ -22,20 +22,20 @@ const pickWarehouse = async (id: string) =>
 async function fillReceipt() {
   await screen.findByRole('heading', { level: 1, name: 'Receive stock' });
   type('Supplier', 'Accra Wholesale');
-  type('Find an item to receive', 'HP');
+  type('Find an item to receive', 'One');
   click('Search');
-  fireEvent.click(await screen.findByRole('button', { name: 'Add HP 250 G9' }));
-  type('Quantity: HP 250 G9', '4');
-  type('Unit cost (GHS): HP 250 G9', '900');
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
+  type('Quantity: Item One', '4');
+  type('Unit cost (GHS): Item One', '900');
 }
 async function fillDispatch(warehouseId?: string) {
   await screen.findByRole('heading', { level: 1, name: 'Dispatch to a branch' });
   if (warehouseId) await pickWarehouse(warehouseId);
   fireEvent.change(await screen.findByLabelText('Destination branch'), { target: { value: '2' } });
-  type('Find an item in the warehouse', 'HP');
+  type('Find an item in the warehouse', 'One');
   click('Search');
-  fireEvent.click(await screen.findByRole('button', { name: 'Add HP 250 G9' }));
-  type('Quantity: HP 250 G9', '1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
+  type('Quantity: Item One', '1');
 }
 
 describe('goods receipt with several warehouses (contract 0.7.0)', () => {

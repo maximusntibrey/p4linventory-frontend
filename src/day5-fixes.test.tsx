@@ -44,7 +44,7 @@ describe('FIX-33 receipts carry cost, so only cost roles may read them', () => {
 describe('receiving screen fixes', () => {
   const open = async () => {
     renderApp('/receive/1', { as: 'branch_admin' });
-    await screen.findByLabelText('Received: HP 250 G9');
+    await screen.findByLabelText('Received: Item One');
   };
 
   it('FIX-34 a 409 on the decision reloads the delivery and shows its outcome, with no Confirm button', async () => {
@@ -65,10 +65,10 @@ describe('receiving screen fixes', () => {
     const cap = capture('post', '/api/v1/dispatches/1/receive/', () => apiError(500, 'x', 'x'));
     server.use(cap.handler);
     await open();
-    type('Received: HP 250 G9', '9');
+    type('Received: Item One', '9');
     click('Review delivery');
     expect(screen.getByText('More than the 2 that were sent.')).toBeTruthy();
-    expect(screen.getByLabelText('Received: HP 250 G9').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Received: Item One').getAttribute('aria-invalid')).toBe('true');
     expect(screen.queryByRole('button', { name: 'Confirm receipt' })).toBeNull();
     expect(cap.seen).toHaveLength(0);
   });
@@ -90,10 +90,10 @@ describe('dispatch fixes', () => {
     fireEvent.change(await screen.findByLabelText('Destination branch'), {
       target: { value: '2' },
     });
-    type('Find an item in the warehouse', 'HP');
+    type('Find an item in the warehouse', 'One');
     click('Search');
-    fireEvent.click(await screen.findByRole('button', { name: 'Add HP 250 G9' }));
-    type('Quantity: HP 250 G9', quantity);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
+    type('Quantity: Item One', quantity);
   };
 
   it('FIX-37 a quantity above what is available is warned about on the line; the server still decides', async () => {
@@ -157,11 +157,11 @@ describe('FIX-39 after a confirmed receipt the success message takes focus', () 
     renderApp('/goods-receipts', { as: 'warehouse_admin' });
     await screen.findByRole('heading', { level: 1, name: 'Receive stock' });
     type('Supplier', 'S');
-    type('Find an item to receive', 'HP');
+    type('Find an item to receive', 'One');
     click('Search');
-    fireEvent.click(await screen.findByRole('button', { name: 'Add HP 250 G9' }));
-    type('Quantity: HP 250 G9', '1');
-    type('Unit cost (GHS): HP 250 G9', '1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
+    type('Quantity: Item One', '1');
+    type('Unit cost (GHS): Item One', '1');
     click('Review receipt');
     click('Confirm receipt');
     const card = await screen.findByRole('status');

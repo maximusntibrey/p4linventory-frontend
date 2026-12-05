@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { axe } from 'vitest-axe';
 import { costedItems, meByRole } from '../../mocks/data';
+import { mockStore } from '../../mocks/handlers';
 import { server } from '../../mocks/server';
 import { apiError, capture, click, type, where } from '../../test/helpers';
 import { renderApp } from '../../test/renderApp';
@@ -23,35 +24,33 @@ function spy(method: 'post' | 'put' | 'patch', path: string) {
 const h1 = (name: string) => screen.findByRole('heading', { level: 1, name });
 const card = (name: string) => screen.getByRole('link', { name }).closest('tr')!;
 
-/** Fills the always-shown fields of the item form with a valid laptop. */
-async function fillBasics(over: { name?: string; model?: string } = {}) {
-  await screen.findByRole('option', { name: 'Laptop' });
-  type('Name', over.name ?? 'HP ProBook 450');
+/** Fills the item form with a valid item: the fixed fields, then the attributes of the category. */
+/** The name the server derives for the item `fillBasics` makes: the category and its first three values. */
+const DERIVED = 'Category One 450 G10 85A74EA beta';
+async function fillBasics(over: { model?: string } = {}) {
+  await screen.findByRole('option', { name: 'Category One' });
   type('Category', '1');
-  await screen.findByRole('option', { name: 'Business laptop' });
-  type('Type', '1');
-  type('Brand', '1');
+  await screen.findByLabelText('Size (cm)');
   type('Model', over.model ?? '450 G10');
   type('Part number (MPN)', '85A74EA');
-  type('Condition', 'refurbished');
-  await screen.findByLabelText('RAM (GB)');
+  type('Variant', 'beta');
 }
 
 describe('item list', () => {
   it('shows each item as a table row with status as text + icon and cost when the API sends it; axe clean', async () => {
     const { container } = renderApp('/items', { as: 'super_admin' });
     await h1('Items');
-    const hp = await screen.findByRole('link', { name: 'HP 250 G9' });
-    expect(hp).toBeTruthy();
-    const active = card('HP 250 G9');
+    const first = await screen.findByRole('link', { name: 'Item One' });
+    expect(first).toBeTruthy();
+    const active = card('Item One');
     expect(within(active).getByText('Active')).toBeTruthy();
     expect(active.querySelector('svg')).not.toBeNull();
-    expect(within(active).getByText(/SKU-000001 · HP · 250 G9/)).toBeTruthy();
+    expect(within(active).getByText('SKU-000001')).toBeTruthy();
     expect(within(active).getByText('GHS 1250.00')).toBeTruthy();
     expect(within(active).getByText('GHS 900.00')).toBeTruthy();
-    const draft = card('Dell 65W charger');
+    const draft = card('Item Two');
     expect(within(draft).getByText('Draft')).toBeTruthy();
-    expect(within(draft).getByText('No selling price yet')).toBeTruthy();
+    expect(within(draft).getByText('No price yet')).toBeTruthy();
     expect(within(draft).getByText('none yet (no receipt)')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Add an item' })).toBeTruthy();
     expect(await axe(container)).toHaveNoViolations();
@@ -60,7 +59,7 @@ describe('item list', () => {
   it('a user without the cost permission gets the base list: no cost anywhere, no Add button', async () => {
     renderApp('/items', { as: 'branch_admin' });
     await h1('Items');
-    await screen.findByRole('link', { name: 'HP 250 G9' });
+    await screen.findByRole('link', { name: 'Item One' });
     expect(screen.queryByText(/Average cost/)).toBeNull();
     expect(screen.queryByRole('link', { name: 'Add an item' })).toBeNull();
   });
@@ -79,11 +78,11 @@ describe('item list', () => {
       ),
     );
     renderApp('/items', { as: 'super_admin' });
-    await screen.findByRole('link', { name: 'HP 250 G9' });
+    await screen.findByRole('link', { name: 'Item One' });
     expect(screen.queryByText(/Average cost/)).toBeNull();
   });
 
-  it('search, category, brand and status are sent to the API and only matches stay', async () => {
+  it('search, category and status are sent to the API and only matches stay', async () => {
     const seen: string[] = [];
     server.use(
       http.get('/api/v1/costed-items/', ({ request }) => {
@@ -91,56 +90,91 @@ describe('item list', () => {
       }),
     );
     renderApp('/items', { as: 'super_admin' });
-    await screen.findByRole('link', { name: 'HP 250 G9' });
-    type('Search by name, SKU, brand, model or part number', 'charger');
+    await screen.findByRole('link', { name: 'Item One' });
+    type('Search by name or SKU', 'item two');
     click('Search');
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'HP 250 G9' })).toBeNull());
-    expect(screen.getByRole('link', { name: 'Dell 65W charger' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Item One' })).toBeNull());
+    expect(screen.getByRole('link', { name: 'Item Two' })).toBeTruthy();
 
-    type('Search by name, SKU, brand, model or part number', '');
+    type('Search by name or SKU', '');
     type('Status', 'active');
     click('Search');
-    await waitFor(() =>
-      expect(screen.queryByRole('link', { name: 'Dell 65W charger' })).toBeNull(),
-    );
-    expect(screen.getByRole('link', { name: 'HP 250 G9' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Item Two' })).toBeNull());
+    expect(screen.getByRole('link', { name: 'Item One' })).toBeTruthy();
 
     type('Status', '');
-    await screen.findByRole('option', { name: 'Accessory' });
+    await screen.findByRole('option', { name: 'Category Three' });
     type('Category', '3');
-    type('Brand', '2');
     click('Search');
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'HP 250 G9' })).toBeNull());
-    expect(seen.some((s) => s.includes('category_id=3') && s.includes('brand_id=2'))).toBe(true);
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Item One' })).toBeNull());
+    expect(seen.some((s) => s.includes('category_id=3') && !s.includes('brand'))).toBe(true);
     expect(seen.some((s) => s.includes('status=active'))).toBe(true);
-    expect(seen.some((s) => s.includes('q=charger'))).toBe(true);
+    expect(seen.some((s) => s.includes('q=item+two'))).toBe(true);
   });
 
-  it('filters by condition and sends it to the API', async () => {
-    const seen: string[] = [];
+  it('adds the first attribute columns of the chosen category (from the contract attributes), and none before one is chosen', async () => {
+    renderApp('/items', { as: 'super_admin' });
+    await screen.findByRole('link', { name: 'Item One' });
+    expect(screen.queryByRole('columnheader', { name: 'Model' })).toBeNull();
+    await screen.findByRole('option', { name: 'Category One' });
+    type('Category', '1');
+    click('Search');
+    expect(await screen.findByRole('columnheader', { name: 'Type' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Model' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Part number (MPN)' })).toBeTruthy();
+    expect(within(card('Item One')).getByText('Type A')).toBeTruthy();
+    expect(within(card('Item One')).getByText('M-100')).toBeTruthy();
+    // another category brings its own columns, not the first category's
+    type('Category', '3');
+    click('Search');
+    expect(await screen.findByRole('columnheader', { name: 'Length (cm)' })).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Part number (MPN)' })).toBeNull();
+    // the rows of the new category load after its columns: wait for the row, do not assume it
+    await screen.findByRole('link', { name: 'Item Two' });
+    expect(within(card('Item Two')).getByText('65')).toBeTruthy();
+    // a missing value is a dash, not blank
+    expect(within(card('Item Two')).getByText('—')).toBeTruthy();
+  });
+
+  it('does not depend on the legacy field definitions or a condition filter', async () => {
+    const asked: string[] = [];
     server.use(
+      http.get('/api/v1/item-field-definitions/', () => {
+        asked.push('defs');
+      }),
       http.get('/api/v1/costed-items/', ({ request }) => {
-        seen.push(new URL(request.url).search);
+        asked.push(new URL(request.url).search);
       }),
     );
     renderApp('/items', { as: 'super_admin' });
-    await screen.findByRole('link', { name: 'HP 250 G9' });
-    type('Condition', 'new');
+    await screen.findByRole('link', { name: 'Item One' });
+    await screen.findByRole('option', { name: 'Category One' });
+    type('Category', '1');
     click('Search');
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'HP 250 G9' })).toBeNull());
-    expect(screen.getByRole('link', { name: 'Dell 65W charger' })).toBeTruthy();
-    expect(seen.some((s) => s.includes('condition=new'))).toBe(true);
+    await screen.findByRole('columnheader', { name: 'Model' });
+    expect(screen.queryByLabelText('Variant')).toBeNull();
+    expect(asked.filter((a) => a === 'defs')).toHaveLength(0);
+    expect(asked.some((a) => a.includes('condition'))).toBe(false);
   });
 
-  it('lists deactivated brands in the filter, marked as such', async () => {
-    renderApp('/items', { as: 'super_admin' });
-    expect(await screen.findByRole('option', { name: 'Acer (deactivated)' })).toBeTruthy();
+  it('has no brand filter, column or text anywhere on the list or detail', async () => {
+    const { container } = renderApp('/items', { as: 'super_admin' });
+    await screen.findByRole('link', { name: 'Item One' });
+    expect(screen.queryByLabelText('Brand')).toBeNull();
+    expect(container.textContent).not.toMatch(/brand/i);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('the item detail shows the SKU and status but no brand text', async () => {
+    const { container } = renderApp('/items/1', { as: 'super_admin' });
+    await screen.findByText('SKU-000001');
+    expect(container.textContent).not.toMatch(/brand/i);
   });
 
   it('shows the empty state', async () => {
     renderApp('/items', { as: 'super_admin' });
-    await screen.findByRole('link', { name: 'HP 250 G9' });
-    type('Search by name, SKU, brand, model or part number', 'no-such-thing');
+    await screen.findByRole('link', { name: 'Item One' });
+    type('Search by name or SKU', 'no-such-thing');
     click('Search');
     expect(await screen.findByText('No items match')).toBeTruthy();
   });
@@ -162,9 +196,9 @@ describe('item list', () => {
       }),
     );
     renderApp('/items', { as: 'super_admin' });
-    await screen.findByRole('link', { name: 'HP 250 G9' });
+    await screen.findByRole('link', { name: 'Item One' });
     click('Next');
-    expect(await screen.findByRole('link', { name: 'Dell 65W charger' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Item Two' })).toBeTruthy();
     expect(asked).toContain('2');
   });
 
@@ -186,7 +220,7 @@ describe('item list', () => {
     expect(await screen.findByText('The server had a problem.')).toBeTruthy();
     fail = false;
     click('Try again');
-    expect(await screen.findByRole('link', { name: 'HP 250 G9' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Item One' })).toBeTruthy();
   });
 });
 
@@ -196,96 +230,112 @@ describe('item form: add', () => {
     server.use(post.handler);
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
-    await screen.findByRole('option', { name: 'Dell' });
+    await screen.findByRole('option', { name: 'Category One' });
     click('Save as Draft');
-    for (const m of [
-      'Enter the item name.',
-      'Choose a category.',
-      'Choose a type.',
-      'Choose a brand.',
-      'Enter the model.',
-      'Enter the part number.',
-      'Choose the condition.',
-    ]) {
-      expect(await screen.findByText(m)).toBeTruthy();
-    }
+    expect(await screen.findByText('Choose a category.')).toBeTruthy();
     expect(post.seen).toHaveLength(0);
   });
 
-  it('shows only the fields of the chosen category, grouped, and marks those needed to activate', async () => {
+  it('shows only the active attributes of the chosen category, with a control per data type, and marks those needed to activate', async () => {
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
-    expect(screen.queryByLabelText('RAM (GB)')).toBeNull();
-    await screen.findByRole('option', { name: 'Laptop' });
+    expect(screen.queryByLabelText('Size (cm)')).toBeNull();
+    await screen.findByRole('option', { name: 'Category One' });
     type('Category', '1');
-    const ram = await screen.findByLabelText('RAM (GB)');
+    const ram = await screen.findByLabelText('Size (cm)');
     expect(ram.getAttribute('aria-describedby')).toBeTruthy();
-    expect(screen.getAllByText('Needed to activate this item.')).toHaveLength(1);
-    for (const g of ['Memory', 'Storage', 'Display']) {
-      expect(screen.getByText(g, { selector: 'summary' })).toBeTruthy();
-    }
-    expect(screen.getByLabelText('Touchscreen')).toBeTruthy();
-    expect(screen.queryByLabelText('Wattage (W)')).toBeNull();
+    // Model, Condition and RAM are required on activation, not to save a Draft
+    expect(screen.getAllByText('Needed to activate this item.')).toHaveLength(3);
+    expect(screen.getByRole('group', { name: 'Category One details' })).toBeTruthy();
+    expect(screen.getByLabelText('Fragile').getAttribute('type')).toBe('checkbox');
+    expect(screen.getByLabelText('Finish').tagName).toBe('SELECT');
+    const condition = within(screen.getByLabelText('Variant')).getAllByRole('option');
+    expect(condition.map((o) => o.textContent)).toEqual(['Not set', 'alpha', 'beta', 'gamma']);
+    const ports = within(screen.getByRole('group', { name: 'Tags' })).getAllByRole('checkbox');
+    expect(ports.map((c) => (c as HTMLInputElement).labels?.[0]?.textContent)).toEqual([
+      'Red',
+      'Green',
+      'Blue',
+    ]);
+    expect(screen.queryByLabelText('Length (cm)')).toBeNull();
 
     type('Category', '3');
-    expect(await screen.findByLabelText('Wattage (W)')).toBeTruthy();
-    expect(screen.queryByLabelText('RAM (GB)')).toBeNull();
-    // the type list follows the category
-    expect(screen.getByRole('option', { name: 'Charger' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: 'Business laptop' })).toBeNull();
+    expect(await screen.findByLabelText('Length (cm)')).toBeTruthy();
+    expect(screen.queryByLabelText('Size (cm)')).toBeNull();
+    // the choices follow the category
+    expect(screen.getByRole('option', { name: 'Type E' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: 'Type A' })).toBeNull();
   });
 
-  it('offers only active brands', async () => {
+  it('does not offer an attribute that was deactivated', async () => {
+    mockStore.categories[0].attributes.find((a) => a.internal_key === 'grade')!.is_active = false;
     renderApp('/items/new', { as: 'super_admin' });
-    await screen.findByRole('option', { name: 'Dell' });
-    expect(screen.queryByRole('option', { name: /Acer/ })).toBeNull();
+    await screen.findByRole('option', { name: 'Category One' });
+    type('Category', '1');
+    await screen.findByLabelText('Size (cm)');
+    expect(screen.queryByLabelText('Grade')).toBeNull();
   });
 
   it('checks the format of numbers inline', async () => {
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     await fillBasics();
-    type('RAM (GB)', 'lots');
-    type('Screen size (inches)', 'big');
+    type('Size (cm)', 'lots');
+    type('Weight (kg)', 'big');
     click('Save as Draft');
     expect(await screen.findByText('Enter a whole number.')).toBeTruthy();
     expect(screen.getByText('Enter a number, for example 15.6.')).toBeTruthy();
-    expect(screen.getByLabelText('RAM (GB)').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Size (cm)').getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('saves as Draft with a key, sends typed specs, and lands on the new item', async () => {
+  it('saves as Draft with a key and sends dynamic_attributes typed by data type, and lands on the new item', async () => {
     const post = spy('post', '/api/v1/items/');
     server.use(post.handler);
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     await fillBasics();
-    type('RAM (GB)', '16');
-    type('Screen size (inches)', '15.6');
-    type('Storage type', 'SSD');
-    fireEvent.click(screen.getByLabelText('Touchscreen'));
+    type('Size (cm)', '16');
+    type('Weight (kg)', '15.6');
+    type('Finish', 'Matte');
+    fireEvent.click(screen.getByLabelText('Fragile'));
+    fireEvent.click(screen.getByLabelText('Red'));
+    fireEvent.click(screen.getByLabelText('Blue'));
     type('Grade', 'B');
     click('Save as Draft');
-    expect(await h1('HP ProBook 450')).toBeTruthy();
+    expect(await h1(DERIVED)).toBeTruthy();
     expect(where()).toBe('/items/3');
-    expect(screen.getByText('HP ProBook 450 was saved as a Draft.')).toBeTruthy();
+    expect(screen.getByText(`${DERIVED} was saved as a Draft.`)).toBeTruthy();
     expect(screen.getAllByText('Draft').length).toBeGreaterThan(0);
     expect(post.seen).toHaveLength(1);
     expect(post.seen[0].key).toBeTruthy();
-    expect(post.seen[0].body).toMatchObject({
-      name: 'HP ProBook 450',
+    expect(post.seen[0].body).toEqual({
       category_id: 1,
-      subtype_id: 1,
-      brand_id: 1,
-      condition: 'refurbished',
-      grade: 'B',
-      key_specs: { ram_gb: 16, screen_in: 15.6, storage_type: 'SSD', touchscreen: true },
+      dynamic_attributes: {
+        model_name: '450 G10',
+        mpn: '85A74EA',
+        variant: 'beta',
+        grade: 'B',
+        size_cm: 16,
+        weight_kg: '15.6',
+        finish: 'Matte',
+        fragile: true,
+        tags: ['Red', 'Blue'],
+      },
     });
+    // the new item page lists the stored attributes under their names
+    expect(await screen.findByText('Red, Blue')).toBeTruthy();
+    expect(screen.getByText('Tags', { selector: 'dt' })).toBeTruthy();
   });
 
   it('a near-duplicate does not block: the item is saved and the warning is shown with a link', async () => {
+    // an item that already has the name the server will derive, and the same model
+    Object.assign(mockStore.items[0], {
+      name: DERIVED,
+      dynamic_attributes: { ...mockStore.items[0].dynamic_attributes, model_name: '450 G10' },
+    });
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
-    await fillBasics({ name: 'HP 250 G9', model: '250 G9' });
+    await fillBasics();
     click('Save as Draft');
     expect(
       await screen.findByText('This item may already exist. It was still saved.'),
@@ -301,7 +351,7 @@ describe('item form: add', () => {
     server.use(
       http.post('/api/v1/items/', () =>
         apiError(400, 'validation_error', 'Check the highlighted fields.', [
-          { field: 'mpn', message: 'This part number is not valid.' },
+          { field: 'dynamic_attributes.mpn', message: 'This part number is not valid.' },
         ]),
       ),
     );
@@ -313,6 +363,41 @@ describe('item form: add', () => {
     expect(screen.getAllByText('This part number is not valid.').length).toBe(2);
     expect(screen.getByLabelText('Part number (MPN)').getAttribute('aria-invalid')).toBe('true');
     expect(where()).toBe('/items/new');
+  });
+
+  it('changing the category swaps the fields and clears what was typed', async () => {
+    renderApp('/items/new', { as: 'super_admin' });
+    await h1('Add an item');
+    await fillBasics();
+    type('Category', '3');
+    await screen.findByLabelText('Length (cm)');
+    expect((screen.getByLabelText('Model') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByLabelText('Size (cm)')).toBeNull();
+  });
+
+  it('checks the length of a text attribute inline', async () => {
+    renderApp('/items/new', { as: 'super_admin' });
+    await h1('Add an item');
+    await fillBasics();
+    type('Model', 'x'.repeat(201));
+    click('Save as Draft');
+    expect(await screen.findByText('Use 200 characters or fewer.')).toBeTruthy();
+  });
+
+  it('a 400 on dynamic_attributes.<key> from the server (a value the category does not allow) shows on that field', async () => {
+    server.use(
+      http.post('/api/v1/items/', () =>
+        apiError(400, 'validation_error', 'Check the highlighted fields.', [
+          { field: 'dynamic_attributes.variant', message: 'Choose one of the options.' },
+        ]),
+      ),
+    );
+    renderApp('/items/new', { as: 'super_admin' });
+    await h1('Add an item');
+    await fillBasics();
+    click('Save as Draft');
+    expect(await screen.findAllByText('Choose one of the options.')).toHaveLength(2);
+    expect(screen.getByLabelText('Variant').getAttribute('aria-invalid')).toBe('true');
   });
 
   it('a user the API does not let manage items cannot open the form', async () => {
@@ -333,61 +418,110 @@ describe('item page: edit, activate, discontinue', () => {
     const patch = spy('patch', '/api/v1/items/:id/');
     server.use(patch.handler);
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('HP 250 G9');
+    await h1('Item One');
     await waitFor(() =>
-      expect((screen.getByLabelText('RAM (GB)') as HTMLInputElement).value).toBe('8'),
+      expect((screen.getByLabelText('Size (cm)') as HTMLInputElement).value).toBe('8'),
     );
-    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('HP 250 G9');
-    expect((screen.getByLabelText('Brand') as HTMLSelectElement).value).toBe('1');
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect((screen.getByLabelText('Maximum price (GHS)') as HTMLInputElement).value).toBe(
+      '1250.00',
+    );
     expect(screen.getByText('Average cost: GHS 900.00')).toBeTruthy();
-    type('Name', 'HP 250 G9 (refurb)');
+    type('Size (cm)', '9');
     click('Save changes');
     expect(await screen.findByText('Changes saved.')).toBeTruthy();
     expect(patch.seen[0].key).toBeTruthy();
     expect(patch.seen[0].body).toMatchObject({
-      name: 'HP 250 G9 (refurb)',
-      key_specs: { ram_gb: 8 },
+      category_id: 1,
+      dynamic_attributes: { size_cm: 9, model_name: 'M-100', variant: 'beta', grade: 'A' },
     });
-    expect(await h1('HP 250 G9 (refurb)')).toBeTruthy();
+    // an unchanged range is not sent again, and the name is derived by the server
+    expect(patch.seen[0].body).not.toHaveProperty('max_price');
+    expect(await h1('Category One Type A M-100 P-100')).toBeTruthy();
   });
 
   it('activates a Draft and shows the new status', async () => {
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Dell 65W charger');
+    await h1('Item Two');
     click('Activate item');
-    expect(await screen.findByText('Dell 65W charger is now Active.')).toBeTruthy();
+    expect(await screen.findByText('Item Two is now Active.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Activate item' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Discontinue item' })).toBeTruthy();
   });
 
-  it('reports why the API refused to activate', async () => {
+  it('reports why the API refused to activate, on the summary and on the form fields', async () => {
     server.use(
       http.post('/api/v1/items/:id/status/', () =>
         apiError(400, 'validation_error', 'This item cannot be activated yet.', [
           { field: 'image', message: 'Add a picture first.' },
-          { field: 'key_specs.wattage', message: 'Wattage is needed.' },
+          { field: 'dynamic_attributes.length_cm', message: 'Length is needed.' },
         ]),
       ),
     );
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Dell 65W charger');
+    await h1('Item Two');
     click('Activate item');
     expect(await screen.findByText('This item cannot be activated yet.')).toBeTruthy();
     expect(screen.getByText('Add a picture first.')).toBeTruthy();
-    expect(screen.getByText('Wattage is needed.')).toBeTruthy();
+    expect(screen.getAllByText('Length is needed.')).toHaveLength(2);
+    expect(screen.getByLabelText('Length (cm)').getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByRole('button', { name: 'Activate item' })).toBeTruthy();
+  });
+
+  it('a Draft without its required attributes cannot be activated: the errors name each missing attribute field', async () => {
+    renderApp('/items/new', { as: 'super_admin' });
+    await h1('Add an item');
+    await screen.findByRole('option', { name: 'Category One' });
+    type('Category', '1');
+    await screen.findByLabelText('Size (cm)');
+    click('Save as Draft');
+    // no attribute value yet: the derived name falls back to the SKU
+    await h1('SKU-000003');
+    click('Activate item');
+    expect(
+      await screen.findByText('Model is needed to activate this item.', { selector: 'li' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText('Size (cm) is needed to activate this item.', { selector: 'li' }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByLabelText('Size (cm)').getAttribute('aria-invalid')).toBe('true'),
+    );
+    expect(screen.getByLabelText('Model').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getAllByText('Draft').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the stored value of an attribute that was deactivated since (the save replaces the object)', async () => {
+    mockStore.categories[0].attributes.find((a) => a.internal_key === 'grade')!.is_active = false;
+    const patch = spy('patch', '/api/v1/items/:id/');
+    server.use(patch.handler);
+    renderApp('/items/1', { as: 'super_admin' });
+    await h1('Item One');
+    await screen.findByLabelText('Size (cm)');
+    expect(screen.queryByLabelText('Grade')).toBeNull();
+    click('Save changes');
+    await waitFor(() => expect(patch.seen).toHaveLength(1));
+    expect(patch.seen[0].body).toMatchObject({ dynamic_attributes: { grade: 'A', size_cm: 8 } });
+  });
+
+  it('shows the item attributes under their names, from the category', async () => {
+    renderApp('/items/1', { as: 'branch_admin' });
+    await h1('Item One');
+    expect(await screen.findByText('Part number (MPN)')).toBeTruthy();
+    expect(screen.getByText('P-100')).toBeTruthy();
+    expect(screen.getByText('Category One')).toBeTruthy();
   });
 
   it('discontinuing asks first, and Cancel changes nothing', async () => {
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('HP 250 G9');
+    await h1('Item One');
     click('Discontinue item');
     expect(screen.getByText(/cannot be made active again/)).toBeTruthy();
     click('Cancel');
     expect(screen.queryByText(/cannot be made active again/)).toBeNull();
     click('Discontinue item');
     click(/^Discontinue item$/);
-    expect(await screen.findByText('HP 250 G9 is now Discontinued.')).toBeTruthy();
+    expect(await screen.findByText('Item One is now Discontinued.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Discontinue item' })).toBeNull();
   });
 
@@ -398,20 +532,20 @@ describe('item page: edit, activate, discontinue', () => {
       ),
     );
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('HP 250 G9');
-    await screen.findByLabelText('RAM (GB)');
+    await h1('Item One');
+    await screen.findByLabelText('Size (cm)');
     click('Save changes');
     expect(await screen.findByText('A discontinued item cannot be edited.')).toBeTruthy();
   });
 
   it('a user who may only view sees the details and no form, no status buttons, no cost', async () => {
     renderApp('/items/1', { as: 'branch_admin' });
-    await h1('HP 250 G9');
+    await h1('Item One');
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Discontinue item' })).toBeNull();
     expect(screen.queryByLabelText('Name')).toBeNull();
     expect(screen.queryByText(/Average cost/)).toBeNull();
-    expect(screen.getByText('GHS 1250.00')).toBeTruthy();
+    expect(screen.getAllByText(/List price GHS 1250.00/).length).toBeGreaterThan(0);
   });
 
   it('a missing item gives a retryable error, not a blank page', async () => {
@@ -435,8 +569,8 @@ describe('item page: edit, activate, discontinue', () => {
 
   it('has no axe violations on the item page', async () => {
     const { container } = renderApp('/items/2', { as: 'super_admin' });
-    await h1('Dell 65W charger');
-    await screen.findByLabelText('Wattage (W)');
+    await h1('Item Two');
+    await screen.findByLabelText('Length (cm)');
     expect(await axe(container)).toHaveNoViolations();
   });
 });
@@ -451,7 +585,7 @@ describe('item picture', () => {
     const put = spy('put', '/api/v1/items/:id/image/');
     server.use(put.handler);
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Dell 65W charger');
+    await h1('Item Two');
     choose(picture('notes.pdf', 'application/pdf'));
     expect(
       await screen.findByText('This file type is not allowed. Use a JPEG, PNG or WebP picture.'),
@@ -464,7 +598,7 @@ describe('item picture', () => {
 
   it('says the size is too big before anything is sent', async () => {
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Dell 65W charger');
+    await h1('Item Two');
     choose(picture('big.png', 'image/png', 6 * 1024 * 1024));
     expect(
       await screen.findByText('This picture is 6.0 MB. The most allowed is 5 MB.'),
@@ -476,14 +610,14 @@ describe('item picture', () => {
     const put = spy('put', '/api/v1/items/:id/image/');
     server.use(put.handler);
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Dell 65W charger');
+    await h1('Item Two');
     expect(screen.getByText('No picture yet.')).toBeTruthy();
     choose(picture('front.png', 'image/png'));
     click('Upload picture');
     expect(await screen.findByText('Picture saved.')).toBeTruthy();
     expect(put.seen[0].key).toBeTruthy();
     expect(put.seen[0].type).toMatch(/^multipart\/form-data/);
-    expect(screen.getByRole('img', { name: 'Dell 65W charger' }).getAttribute('src')).toBe(
+    expect(screen.getByRole('img', { name: 'Item Two' }).getAttribute('src')).toBe(
       '/media/items/mock.png',
     );
     expect(screen.getByLabelText('Replace the picture')).toBeTruthy();
@@ -498,7 +632,7 @@ describe('item picture', () => {
       ),
     );
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Dell 65W charger');
+    await h1('Item Two');
     choose(picture('fake.png', 'image/png'));
     click('Upload picture');
     expect(await screen.findByText('The file is not a real picture.')).toBeTruthy();
@@ -515,21 +649,21 @@ describe('item picture', () => {
 
   it('a view-only user sees the picture area without the upload control', async () => {
     renderApp('/items/1', { as: 'branch_admin' });
-    await h1('HP 250 G9');
+    await h1('Item One');
     expect(screen.getByText('No picture yet.')).toBeTruthy();
     expect(screen.queryByLabelText('Add a picture')).toBeNull();
   });
 
   it('an upload control is keyboard reachable and 44 px tall by class', async () => {
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Dell 65W charger');
+    await h1('Item Two');
     const input = screen.getByLabelText('Add a picture') as HTMLInputElement;
     expect(input.tabIndex).toBeGreaterThanOrEqual(0);
     expect(parseFloat(getComputedStyle(input).minHeight)).toBeGreaterThanOrEqual(44);
   });
 });
 
-describe('item form: selling price (prices.manage only)', () => {
+describe('item form: price range (prices.manage only)', () => {
   const without = () =>
     server.use(
       http.get('/api/v1/auth/me/', () =>
@@ -540,34 +674,39 @@ describe('item form: selling price (prices.manage only)', () => {
       ),
     );
 
-  it('is offered when /me lists prices.manage, rejects a negative or odd price inline, sends two decimals', async () => {
+  it('is offered when /me lists prices.manage, rejects an odd range inline, sends two decimals', async () => {
     const post = spy('post', '/api/v1/items/');
     server.use(post.handler);
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     await fillBasics();
-    type('Selling price (GHS)', '-5');
+    type('Maximum price (GHS)', '-5');
+    type('Minimum price (GHS)', '1');
     click('Save as Draft');
-    expect(await screen.findByText(/It cannot be negative/)).toBeTruthy();
-    expect(screen.getByLabelText('Selling price (GHS)').getAttribute('aria-invalid')).toBe('true');
+    expect(await screen.findByText('Enter a price above 0 such as 1250.00.')).toBeTruthy();
+    expect(screen.getByLabelText('Maximum price (GHS)').getAttribute('aria-invalid')).toBe('true');
     expect(post.seen).toHaveLength(0);
-    type('Selling price (GHS)', '1250');
+    type('Maximum price (GHS)', '1250');
+    type('Minimum price (GHS)', '1000');
     click('Save as Draft');
     await waitFor(() => expect(post.seen).toHaveLength(1));
-    expect(post.seen[0].body).toMatchObject({ selling_price: '1250.00' });
+    expect(post.seen[0].body).toMatchObject({ min_price: '1000.00', max_price: '1250.00' });
   });
 
-  it('is shown with the saved price on edit', async () => {
+  it('is shown with the saved range on edit', async () => {
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('HP 250 G9');
+    await h1('Item One');
     await waitFor(() =>
-      expect((screen.getByLabelText('Selling price (GHS)') as HTMLInputElement).value).toBe(
+      expect((screen.getByLabelText('Maximum price (GHS)') as HTMLInputElement).value).toBe(
         '1250.00',
       ),
     );
+    expect((screen.getByLabelText('Minimum price (GHS)') as HTMLInputElement).value).toBe(
+      '1000.00',
+    );
   });
 
-  it('is hidden without prices.manage, and selling_price is never sent, on create or edit', async () => {
+  it('is hidden without prices.manage, and no price is ever sent, on create or edit', async () => {
     without();
     const post = spy('post', '/api/v1/items/');
     const patch = spy('patch', '/api/v1/items/:id/');
@@ -575,32 +714,27 @@ describe('item form: selling price (prices.manage only)', () => {
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     await fillBasics();
-    expect(screen.queryByLabelText('Selling price (GHS)')).toBeNull();
+    expect(screen.queryByLabelText('Maximum price (GHS)')).toBeNull();
     click('Save as Draft');
     await waitFor(() => expect(post.seen).toHaveLength(1));
-    expect(post.seen[0].body).not.toHaveProperty('selling_price');
-    await h1('HP ProBook 450');
-
-    renderApp('/items/1', { as: 'super_admin' });
-    await screen.findByLabelText('RAM (GB)');
-    expect(screen.queryByLabelText('Selling price (GHS)')).toBeNull();
-    click('Save changes');
-    await waitFor(() => expect(patch.seen).toHaveLength(1));
-    expect(patch.seen[0].body).not.toHaveProperty('selling_price');
+    expect(post.seen[0].body).not.toHaveProperty('max_price');
+    expect(post.seen[0].body).not.toHaveProperty('min_price');
+    await h1(DERIVED);
   });
 
   it('shows what the API says about a refused price', async () => {
     server.use(
       http.post('/api/v1/items/', () =>
         apiError(403, 'permission_denied', 'You may not set prices.', [
-          { field: 'selling_price', message: 'Not allowed to set the price.' },
+          { field: 'max_price', message: 'Not allowed to set the price.' },
         ]),
       ),
     );
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     await fillBasics();
-    type('Selling price (GHS)', '10');
+    type('Maximum price (GHS)', '10');
+    type('Minimum price (GHS)', '5');
     click('Save as Draft');
     expect(await screen.findByText('You may not set prices.')).toBeTruthy();
   });

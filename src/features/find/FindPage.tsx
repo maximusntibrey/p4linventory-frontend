@@ -1,3 +1,4 @@
+import { useBranchFilter } from '../workingBranch/BranchFilter';
 import { useState } from 'react';
 import Box from '@mui/material/Box';
 import { useQuery } from '@tanstack/react-query';
@@ -77,10 +78,12 @@ export function FindPage() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const { branch: viewed } = useBranchFilter();
   const list = useQuery({
     placeholderData: (prev) => prev,
-    queryKey: ['find', 'stock', q, page],
-    queryFn: () => api('get', '/api/v1/stock/', { query: { page, q: q || undefined } }),
+    queryKey: ['find', 'stock', q, page, viewed],
+    queryFn: () =>
+      api('get', '/api/v1/stock/', { query: { page, q: q || undefined, location_id: viewed } }),
   });
   const toggle = (id: string) =>
     setOpen((s) => {

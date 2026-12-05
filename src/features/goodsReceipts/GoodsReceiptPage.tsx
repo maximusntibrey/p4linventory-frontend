@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import Box from '@mui/material/Box';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ClipboardCheck, Trash2 } from 'components/icons';
+import { ClipboardCheck, Send, Trash2 } from 'components/icons';
 import { api, ApiError, rowsOf } from '../../api';
 import type { components } from '../../api';
 import { useIdempotencyKey, useSingleFlight } from '../../api/idempotency';
+import { useCurrentMe } from '../../auth/guards';
 import { ApiProblem } from '../../components/ApiProblem';
 import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { ResultCard } from '../../components/focus';
@@ -13,7 +14,7 @@ import type { Candidate } from '../../components/ItemPicker';
 import { amountPattern, twoDecimals } from '../../lib/money';
 import { formatAccra } from '../../lib/time';
 import { ghs } from '../items/labels';
-import { Button, Card, PageHeader, SelectField, TextField } from '../../components/ui';
+import { Button, Card, LinkButton, PageHeader, SelectField, TextField } from '../../components/ui';
 import { useWarehouses } from '../branches/useWarehouses';
 
 type S = components['schemas'];
@@ -30,7 +31,7 @@ const findItems = async (q: string): Promise<Candidate[]> =>
     await api('get', '/api/v1/items/', {
       query: { q: q || undefined, status: 'active', page_size: 20 },
     }),
-  ).map((i) => ({ item_id: i.id, sku: i.sku, name: i.name, note: i.brand_name ?? undefined }));
+  ).map((i) => ({ item_id: i.id, sku: i.sku, name: i.name }));
 
 /** Format checks only. Whether the receipt is allowed (active items, no duplicates) is the server's call. */
 function check(
@@ -56,6 +57,7 @@ function check(
 
 /** Receive stock into the warehouse: supplier, item lines with quantity and unit cost, review, confirm. */
 export function GoodsReceiptPage() {
+  const canAssign = useCurrentMe().permissions.includes('dispatches.create');
   const qc = useQueryClient();
   const keys = useIdempotencyKey();
   const flight = useSingleFlight();
@@ -114,7 +116,11 @@ export function GoodsReceiptPage() {
         <PageHeader title="Receive stock" />
         <ResultCard>
           <Box component="p" sx={{ m: 0, fontSize: '1.125rem', fontWeight: 600 }}>
-            Receipt {done.reference} is confirmed. The stock is in the warehouse.
+            Receipt {done.reference} is confirmed. The stock is in the warehouse as unassigned
+            stock.
+          </Box>
+          <Box component="p" sx={{ m: 0 }}>
+            It goes to a branch only when you assign it there and the branch approves.
           </Box>
           <Box component="p" sx={{ m: 0, fontSize: '0.875rem', color: 'text.secondary' }}>
             {done.supplier_name} · {formatAccra(done.received_at)} · {done.received_by}
@@ -128,9 +134,21 @@ export function GoodsReceiptPage() {
             ))}
           </Box>
         </ResultCard>
-        <Button icon={ClipboardCheck} onClick={reset} sx={{ width: { xs: '100%', sm: 'auto' } }}>
-          Receive another delivery
-        </Button>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          <Button icon={ClipboardCheck} onClick={reset} sx={{ width: { xs: '100%', sm: 'auto' } }}>
+            Receive another delivery
+          </Button>
+          {canAssign && (
+            <LinkButton
+              to="/assignments/new"
+              icon={Send}
+              variant="secondary"
+              sx={{ width: { xs: '100%', sm: 'auto' } }}
+            >
+              Assign to branches
+            </LinkButton>
+          )}
+        </Box>
       </Box>
     );
   }
@@ -176,7 +194,7 @@ export function GoodsReceiptPage() {
           </Box>
           <ConfirmPanel
             danger={false}
-            title="Confirm this receipt? A confirmed receipt cannot be edited."
+            title="Confirm this receipt? The stock arrives unassigned in the warehouse, and a confirmed receipt cannot be edited."
             confirmLabel="Confirm receipt"
             pending={create.isPending}
             onConfirm={() => flight.start() && create.mutate(body(), { onSettled: flight.end })}

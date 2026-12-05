@@ -1,8 +1,8 @@
 # DevOps Requirements
 
-**Status:** Proposed, awaiting owner approval. Applies to both repos.
+**Status:** Updated 2026-11-30 to the verified state and change requests CR1 to CR9 (hosting is decided: Railway). Applies to both repos; this is the frontend's working copy, and where it differs from the backend copy the backend copy is authoritative.
 
-> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [TASKS](TASKS.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
+> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Tasks are in `tasks.md` at the workspace root.
 
 *Nov 17, 2026 · Maximus*
 
@@ -23,9 +23,9 @@ Everything needed to host, build, deploy, back up, watch and release the Invento
 | 9 | Dates | None attached to the plan. Work is tracked by sprint and day number |
 | 10 | Time zone and currency | Africa/Accra, Ghana cedi (GHS) |
 
-Items marked [NEW] elsewhere are not in the original specification. The hosting provider is not chosen yet: see section 12.
+Items marked [NEW] elsewhere are not in the original specification. Hosting (O1.1) is decided: Railway, with production and staging live. The older note that hosting is on hold is stale (D22).
 
-The same enforced rules for any AI or person, and the Fix log and Deployment log, live in the project's `TASKS.md`.
+The enforced rules for any AI or person, and the Fix log and Deployment log, live in `tasks.md` at the workspace root (the only task file).
 
 ## 2. Environments
 
@@ -45,15 +45,15 @@ Three environments, each with its own database, secrets and domain. Staging mirr
 
 ## 3. Hosting and target architecture
 
-The hosting provider is chosen by the owner in step O1.1. Whatever is chosen must provide the parts below.
+The hosting provider is Railway (O1.1 done; production and staging are live, see `RAILWAY.md`). Whatever host is used must provide the parts below.
 
 | Component | Technology | Notes |
 |---|---|---|
 | Backend app | Django served by Gunicorn | Behind the host's HTTPS reverse proxy |
 | Database | Managed PostgreSQL | Daily automated backups, same engine on staging |
 | Frontend | React production build (static files) | Served by a static host or CDN over HTTPS |
-| Images and documents | Django `FileSystemStorage` on a persistent Railway Volume | Owner-approved project exception; mount at `/data` and include in the verified backup plan |
-| Scheduled jobs | Host scheduler or cron running Django management commands | Overdue transfer reminders, backups |
+| Images, documents, reports and receipt files | Django `FileSystemStorage` on a persistent Railway Volume | Owner-approved project exception; mount at `/data` and include in the verified backup plan; durable retention rules in section 6 and O3.12 |
+| Scheduled jobs | Railway cron service running Django management commands | Scheduled reports (Sprint 3), overdue transfer reminders (Sprint 4) |
 | Error monitoring | Sentry on backend and frontend | One environment tag per environment |
 | Uptime check | External monitor on `/health/` and the frontend URL | Alerts the owner |
 | Secrets | Host secret store or environment variables | Never in git |
@@ -67,6 +67,16 @@ Settings that must hold in staging and production:
 - The backend exposes `/health/`, which checks the app and the database connection.
 - Time zone Africa/Accra. Timestamps are timezone-aware.
 - The system is online-only for now. Offline mode is not planned.
+
+Additional components for the change requests (Sprint 3):
+
+- **Scheduler (D15):** a Railway cron service running a management command, no broker; idempotent, overlap lock, run log, Africa/Accra set explicitly. It generates daily, weekly and monthly reports and, from Sprint 4, overdue-transfer reminders (O3.11).
+- **Report and receipt files (O3.12):** durable, private, included in backups, checksummed, never served statically, with a tested retention job. The retention period is an owner decision.
+- **PDF and Excel (D16, O3.10):** a pure-Python PDF library is preferred over one needing system packages, plus an Excel writer; hashed pins, production image built in CI, a 5,000-row report benchmark. New dependencies need owner approval.
+- **Email (O3.14):** a provider and sending domain with SPF, DKIM and DMARC, `EMAIL_*` settings, retry and a failed state, failures logged and alerted. Used for e-receipt sharing.
+- **Public receipt page hosting (O3.15):** the public link route is served without login, with `noindex`, a strict CSP, a Referrer-Policy and throttling against brute force. The frontend is a static build served by Caddy (`Caddyfile`).
+- **Frontend security headers (O3.16):** CSP, HSTS, `nosniff` and `frame-ancestors` in the Caddyfile. A custom parent domain (an owner decision) would let session cookies be `SameSite=Lax`; today login must still work with third-party cookies blocked.
+- **Alerting (O3.13):** Sentry DSN on both apps and alert rules for failed scheduled runs and emails.
 
 ## 4. Git, branching and release tags
 
@@ -88,14 +98,16 @@ Release tags, applied to `main` in both repos at the same time:
 
 | Tag | Release |
 |---|---|
-| `v1.0.0` | MVP (end of Sprint 2) |
-| `v1.1.0` | Sprint 3 |
+| `v1.0.0` | MVP (end of Sprint 2); `v1.0.1` is a patch |
+| `v1.1.0` | Sprint 3, all change requests |
 | `v1.2.0` | Sprint 4 |
 | `v1.3.0` | Phase 1 complete (Sprint 5) |
 | `v2.1.0` | Sprint 6 |
 | `v2.2.0` | Sprint 7 |
 | `v2.3.0` | Sprint 8 |
-| `v2.4.0` | Phase 2 complete (Sprint 9) |
+| `v2.4.0` | Sprint 9 |
+| `v2.5.0` | Sprint 10 |
+| `v2.6.0` | Phase 2 complete (Sprint 11) |
 
 Patch releases use the third number (for example `v1.0.1`). Sprint 1 ends with a `sprint-1-demo` tag on `develop` and no release.
 
@@ -108,7 +120,7 @@ Every pull request runs the repo's one check command in CI and must be green bef
 | Backend CI (`eqp4l-backend`) | Every pull request | Lint and format (`ruff`), type check, security scan (`bandit`, `pip-audit`), tests against a real PostgreSQL service, missing-migration check |
 | Frontend CI (`p4linventory-frontend`) | Every pull request | Lint, type check, unit and component tests, accessibility checks, production build, dependency audit |
 | Staging deploy | Merge into `develop` | Migrations, deployment, then the smoke tests in section 9 |
-| End-to-end tests | After a staging deploy | Login, pick a branch, add an item, receive, dispatch, receive at branch, sell, find |
+| End-to-end tests | After a staging deploy | Mock-mode Playwright specs and real-API specs; from Sprint 3 the 10-step CR9 flow (category and attributes, item with range, intake, assignment and rejection, sale with customer and range checks, e-receipt PDF and share, reports per role, price request, audit per role) |
 | Production deploy | Version tag on `main`, after owner approval | Verified backup, migrations, backend, frontend, smoke tests |
 
 The frontend CI uses mock responses (MSW) built from the OpenAPI contract. At the end of each sprint the frontend also runs against the real backend on staging.
@@ -121,12 +133,12 @@ Stock balances and the stock ledger are the heart of the system, so database cha
 
 - **Migrations in git.** Every schema change is a Django migration committed with the code. An applied migration is never edited: add a new one instead.
 - **Order of rollout.** Migration on staging, then a restore-and-rehearse check for risky ones, then production after a verified backup.
-- **Risky migrations.** The product and variant split (Sprint 3) is rehearsed on a staging copy of production-like data, with the rollback tested, before it is merged.
+- **Risky migrations and the approval gate (CR1).** The one-off migration of laptop, accessory and part data into generic categories and attributes (inventory 0003 to 0007) is rehearsed on a production copy (O3.8). On production, `AUTO_MIGRATE` is off: a gated manual migration job runs only after a verified backup, with a checklist row in the deployment log (O3.6). The destructive drop is a separate release. The product and variant split from the old plan is no longer scheduled.
 - **Append-only data.** The audit trail and the stock ledger accept inserts only. No application role can update or delete them, and the database user the app connects with should not hold update or delete rights on those tables where the host allows it.
 - **Stock changes.** Every stock change runs through one service with database transactions and row-level locking, plus idempotency keys to block duplicate submissions.
 - **Least privilege.** The app's database user has only the rights it needs. Admin and migration credentials are separate and held by the owner.
-- **Seed and import data.** Seed data (`SA-0001`, three branches, sample items) is for local and staging. Real data is loaded into production only through the opening-balance CSV import, which writes ledger movements, after the owner's go-ahead.
-- **Images and documents.** Stored in object storage with enforced types and sizes. Removed from view, not deleted, once a product has history. Backed up with the database.
+- **Seed and import data.** Seed data (`SA-0001`, one dev user per role, three branches, prices and stock; no categories once CR1 is delivered) is for local and staging. Real data is loaded into production only through the opening-balance CSV import, which writes ledger movements, after the owner's go-ahead.
+- **Images and documents.** Stored on the persistent Railway Volume (see section 3) with enforced types and sizes. Removed from view, not deleted, once an item has history. Backed up with the database.
 
 ## 7. Backups and recovery
 
@@ -157,8 +169,10 @@ Recovery steps, kept in `RUNBOOK.md` in the backend repo:
 - **Dependency updates.** Arrive as pull requests, one dependency or group at a time, with the security scan re-run.
 - **Secret scanning.** On in both repos. A leaked secret is rotated at once and recorded in the Fix log.
 - **Access.** Production access is limited to the owner and anyone the owner names. Access changes are recorded.
-- **Website API.** From Sprint 9: keys stored hashed, rate limits at the edge and in the app, and a check that no costs, customers or sales data can be reached.
-- **Security reviews.** At the end of Sprint 2 (MVP endpoints), Sprint 5 (Phase 1), and Sprint 9 (Phase 2), covering secrets, access, HTTPS, CORS, headers and dependency audit.
+- **Website API.** Keys stored hashed, rate limits at the edge and in the app, and a check that no costs, customers, sales data or minimum prices can be reached (Sprint 10).
+- **Customer data.** Customer name, contact and email never appear in logs, Sentry events, URLs or exports beyond role scope (X15.1). Receipt links are unguessable, expiring and revocable (X15.2).
+- **Alerts.** Sentry DSN set for backend and frontend, an alert rule for scheduled-run and email failures, a scheduler heartbeat, and an uptime alert channel beyond one mailbox (O3.13).
+- **Security reviews.** At the end of Sprint 2 (MVP endpoints), Sprint 5 (Phase 1), and Sprint 10 (website API), covering secrets, access, HTTPS, CORS, headers and dependency audit.
 
 ## 9. Deployment procedure, smoke tests and rollback
 
@@ -212,19 +226,21 @@ After every hotfix, the same fix is merged back into `develop` and into the open
 
 ## 11. DevOps sprint plan
 
-Each sprint is 5 working days and keeps 10 to 20% of the time free for bugs and feedback. DevOps steps are tracked as `O<sprint>.<n>` in `TASKS.md`. Every sprint also does its git steps for both repos, a backup check and a docs update. No dates are attached.
+Each sprint is 5 working days and keeps 10 to 20% of the time free for bugs and feedback. DevOps steps are tracked as `O<sprint>.<n>` in `tasks.md`. Every sprint also does its git steps for both repos, a backup check and a docs update. No dates are attached.
 
-| Sprint | DevOps work | Release |
+| Sprint | DevOps work (IDs in `tasks.md`) | Release |
 |---|---|---|
-| 1 | O1.1 Owner chooses hosting, database, storage and domains. O1.2 Docker Compose and `.env.example` for local use. O1.3 and O1.4 backend and frontend CI. O1.5 staging environment with secrets. O1.6 automatic deploy of `develop` to staging with smoke tests. O1.7 `/health/` endpoint and Sentry on staging. O1.8 branch protection and secret scanning | None (demo tag `sprint-1-demo`) |
-| 2 | O2.1 production environment (database, storage, HTTPS, domains, CORS, secure cookies). O2.2 automated daily backups. O2.3 restore test on staging. O2.4 rollback rehearsed and written into the runbook. O2.5 monitoring and uptime checks. O2.6 owner go-ahead, verified backup, deploy and smoke tests. O2.7 deployment log entry | `v1.0.0` (MVP) |
-| 3 | O3.1 scheduled backups confirmed. O3.2 product and variant migration rehearsed on staging with rollback tested. O3.3 verified backup, deploy, smoke tests, log entry | `v1.1.0` |
-| 4 | O4.1 scheduler for the overdue transfer reminder on staging and production. O4.2 concurrency tests at staging data volume. O4.3 verified backup, deploy, smoke tests, log entry | `v1.2.0` |
-| 5 | O5.1 infrastructure security review. O5.2 restore test repeated. O5.3 performance check (search and product list within about 2 seconds). O5.4 verified backup, deploy, smoke tests, log entry | `v1.3.0` (Phase 1 complete) |
-| 6 | O6.1 receipt print and share checked on real phones and a printer. O6.2 verified backup, deploy, smoke tests, log entry | `v2.1.0` |
-| 7 | O7.1 concurrency and load check for simultaneous sales. O7.2 verified backup, deploy, smoke tests, log entry | `v2.2.0` |
-| 8 | O8.1 report and CSV export run times and timeouts checked. O8.2 verified backup, deploy, smoke tests, log entry | `v2.3.0` |
-| 9 | O9.1 website API exposure checks (key storage, rate limits, CORS, no costs or customer data). O9.2 final restore test with recovery time. O9.3 runbook reviewed. O9.4 owner go-ahead, verified backup, deploy, smoke tests, log entry. O9.5 infrastructure notes for POS integration (a later update, not scheduled) | `v2.4.0` (Phase 2 complete) |
+| 1 | O1.1 to O1.8: hosting (Railway), Docker Compose, CI, staging, deploy of `develop`, `/health/`, branch protection. Partial: O1.6 (staging smoke tests are manual), O1.7 (Sentry has no DSN), O1.8 (secret scanning is a local script only) | None (demo tag `sprint-1-demo`) |
+| 2 | O2.1 to O2.7: production environment, rollback rehearsed on staging, monitoring and uptime, `v1.0.0` deployment log. Partial: O2.2 (backups only local), O2.3 (restore only local) | `v1.0.0` (MVP) |
+| 3 | O3.3 verify what production runs; O3.4 CI triggers; O3.5 deploy guard (only `main` and `develop` deploy); O3.6 migration approval gate (AUTO_MIGRATE off on production); O3.7 hosted backups with retention; O3.8 CR1 migration rehearsal on a production copy; O3.9 hosted restore test; O3.10 PDF and Excel libraries; O3.11 scheduler for scheduled reports; O3.12 report and receipt storage with retention; O3.13 failure alerting; O3.14 email delivery for receipts; O3.15 secure receipt link hosting; O3.1 staging validation; O3.16 frontend security headers; O3.2 production deployment | `v1.1.0` |
+| 4 | O4.1 secret scanning, O4.2 dependency automation, O4.3 tag and branch hygiene, O4.4 verify audit UNKNOWNs, O4.5 concurrency load tests, O4.6 deployment | `v1.2.0` |
+| 5 | O5.1 infrastructure security review, O5.2 e2e in CI plus upgrade-path test, O5.3 restore drill, O5.4 deployment | `v1.3.0` (Phase 1 complete) |
+| 6 | O6.1 receipt print and mobile validation, O6.2 concurrency load for sales, O6.3 deployment | `v2.1.0` |
+| 7 | O7.1 deployment | `v2.2.0` |
+| 8 | O8.1 report timeout and memory checks, O8.2 deployment | `v2.3.0` |
+| 9 | O9.1 log drain and retention, frontend error monitoring, O9.2 deployment | `v2.4.0` |
+| 10 | O10.1 website API security review, O10.2 deployment | `v2.5.0` |
+| 11 | O11.1 final restore test with recovery time, O11.2 runbook review, O11.3 deployment | `v2.6.0` (Phase 2 complete) |
 
 ## 12. Acceptance criteria and open questions
 
@@ -238,21 +254,22 @@ Each sprint is 5 working days and keeps 10 to 20% of the time free for bugs and 
 - Monitoring and uptime checks are live on production.
 - `v1.0.0` is deployed to production with the owner's go-ahead, a verified backup and passing smoke tests, and is recorded in the deployment log.
 
-### Phase 1 complete (end of Sprint 5)
+### Sprint 3 (`v1.1.0`, change requests) and Phase 1 complete (end of Sprint 5, `v1.3.0`)
 
+- Sprint 3: the migration approval gate (O3.6) and a rehearsal of the CR1 migration on a production copy (O3.8) are done before the production migration; hosted backups with a restore test exist (O3.7, O3.9); the scheduler for scheduled reports, report and receipt storage, failure alerting, email delivery, public receipt link headers and frontend security headers (O3.11 to O3.16) work on staging; production deploys only after the owner's go-ahead (O3.2).
 - Every release from `v1.1.0` to `v1.3.0` followed the full deployment procedure and has a deployment log entry.
-- The overdue transfer reminder runs on a schedule in production.
-- An infrastructure security review and a repeated restore test are done and recorded.
+- An infrastructure security review and a repeated restore drill are done and recorded (O5.1, O5.3).
 
-### Phase 2 complete (end of Sprint 9)
+### Phase 2 complete (end of Sprint 11, `v2.6.0`)
 
-- Every release from `v2.1.0` to `v2.4.0` followed the full deployment procedure and has a deployment log entry.
-- The website API is protected by keys and rate limits, and a check shows no costs, customer or sales data can be reached.
-- The runbook is complete and a final restore test with its recovery time is recorded.
+- Every release from `v2.1.0` to `v2.6.0` followed the full deployment procedure and has a deployment log entry.
+- The website API is protected by hashed keys and rate limits, and a check shows no costs, customer or sales data, and no minimum price, can be reached (O10.1).
+- The runbook is complete and a final restore test with its recovery time is recorded (O11.1, O11.2).
 
 ### Open questions for the owner
 
-- Which hosting provider, database host, object storage and domain names to use (step O1.1)
-- How long backups and logs are kept
-- Package installs in the working environment: allow the package registries (PyPI, npm, GitHub) in the account's network settings, then open a new chat
-- POS integration infrastructure is not scheduled and will be planned in a later update (Backend section 14)
+- How long backups, logs, generated reports, receipt files and customer details are kept (retention; Ghana DPA 2012; D17), and which off-platform backup plan and bucket to use (O3.7, O3.12).
+- Email provider and sending domain for receipts (O3.14), and whether to use a custom parent domain so cookies can be SameSite=Lax (O3.16).
+- New dependencies for PDF and Excel generation need owner approval (D16, O3.10).
+- Package installs in the working environment: allow the package registries (PyPI, npm, GitHub) in the account's network settings, then open a new chat.
+- POS integration infrastructure is not scheduled (Backend section 14).

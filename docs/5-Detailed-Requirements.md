@@ -1,8 +1,11 @@
 # Inventory & Warehouse System: Detailed Requirements
 
+
+> **SUPERSEDED BY CHANGE REQUESTS (2026-11-30).** This document is background only. Change requests CR1 to CR9 win. Where this text conflicts, use [1-Overview-and-Sprints.md](1-Overview-and-Sprints.md), [2-Frontend-Requirements.md](2-Frontend-Requirements.md), [3-Backend-Requirements.md](3-Backend-Requirements.md) and `tasks.md` (workspace root, decisions D1 to D22). Statements below that are corrected inline are marked **[Superseded CRn]**. In particular: (CR1) there are no fixed categories (Laptop, Laptop Part, Accessory), sub-types, condition or grade lists or fixed Brand field, categories and attributes are defined by Super Admin and Warehouse Admin; (CR6, CR8) there is no single selling price, every price is a minimum and maximum range with optional branch overrides, and the maximum is the list price; (CR4) audit logs are not open: Front Staff none, Branch Admin own-branch users, Warehouse Admin warehouse users, Super Admin all; (CR3) rejected stock returns to the sender and does not stay reserved as a discrepancy; (CR7) the warehouse is a full module (warehouse page, intake, assignment, adjustments, movement ledger); (CR5) every sale has customer details and an immutable e-receipt, and completed sales are voided by reversal; reports and the permission matrix (CR2) are in file 3. Barcodes remain out of scope.
+
 > **Status: Background, synced with files 1 to 4 on 2026-11-18.** This was the 11 November 2026 detailed requirements. It has been updated so it no longer conflicts with the current documents, which win on any difference: [1-Overview-and-Sprints.md](1-Overview-and-Sprints.md), [2-Frontend-Requirements.md](2-Frontend-Requirements.md), [3-Backend-Requirements.md](3-Backend-Requirements.md) and [4-DevOps-Requirements.md](4-DevOps-Requirements.md). Main changes: barcodes, per-unit records, serials and scanning are deferred; calendar dates are replaced by the 9-sprint plan; sales are in the MVP.
 >
-> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [TASKS](TASKS.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
+> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · `tasks.md` (workspace root) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
 
 Prepared 11 November 2026, synced 18 November 2026. Baseline: the Inventory & Warehouse Management System functional workflow specification, plus decisions made earlier in this project.
 
@@ -26,7 +29,7 @@ Prepared 11 November 2026, synced 18 November 2026. Baseline: the Inventory & Wa
 ### Assumptions confirmed
 
 - **Condition and grade scale:** New, Refurbished and Used, with grade A, B or C.
-- **Pricing:** one price list with an optional branch override, and cost visible to Super Admin and Warehouse Admin only.
+- **Pricing:** **[Superseded CR6, CR8]** every price is a minimum and maximum range (the maximum is the list price) with a base range and optional branch overrides; cost is visible to Super Admin and Warehouse Admin only.
 - **Who confirms receipt at a branch:** Branch Admin plus front staff who hold the Receive stock permission, granted per person by a Super Admin.
 - **Payments, receipts and taxes:** cash, mobile money, card and split payments, with printed and digital receipts. How taxes and levies appear on receipts is to be confirmed with an accountant before the receipt format is finalised.
 - **Connectivity:** the system is online-only for now. Offline mode can be revisited if outages are frequent.
@@ -63,7 +66,7 @@ Stock is counted as a quantity per SKU at each location. Individual pieces (unit
 |---|---|---|
 | SKU | Yes | Unique, system-generated or imported, never reused, immutable once used in a transaction |
 | Name | Yes | Clear display name, including key spec for laptops |
-| Category | Yes | Laptop, Laptop Part or Accessory, with a sub-type |
+| Category | Yes | **[Superseded CR1]** a user-defined category; no fixed Laptop, Laptop Part or Accessory and no sub-type |
 | Brand | Yes | Chosen from a managed list |
 | Model name | Yes | For example, ThinkPad T14 Gen 3 |
 | Manufacturer part number (MPN) | Yes | The manufacturer's model or part number |
@@ -71,7 +74,7 @@ Stock is counted as a quantity per SKU at each location. Individual pieces (unit
 | Condition | Yes | New, Refurbished or Used |
 | Unit of measure | Yes | Piece by default; set for items sold otherwise |
 | Images | Yes (at least one) | Several per product, one marked primary; JPG, PNG or WebP; size limit enforced |
-| Selling price | Yes | Held in the price list (section 3.8) |
+| Price range | Yes | **[Superseded CR6, CR8]** base minimum and maximum, optional branch overrides (section 3.8) |
 | Cost price | No | Recorded at receipt; restricted visibility |
 | Currency | Yes | Ghana cedi (GHS) |
 | Tax category | No | Applied if taxes are configured |
@@ -83,7 +86,7 @@ Stock is counted as a quantity per SKU at each location. Individual pieces (unit
 | Status | Yes | Draft, Active or Discontinued |
 | Audit fields | Auto | Created by, created at, last changed by, last changed at |
 
-### 3.3 Laptops
+### 3.3 Laptops **[Superseded CR1: example attribute set only; fixed fields, brand, condition and grade lists no longer apply]**
 
 Each distinct configuration is its own SKU.
 
@@ -106,7 +109,7 @@ Per-unit details (battery condition, lock status, cosmetic grade and notes, test
 | Security | TPM; fingerprint reader; Kensington lock slot |
 | Physical | Colour; chassis material; weight (kg); dimensions (mm) |
 
-### 3.4 Laptop parts
+### 3.4 Laptop parts **[Superseded CR1: example attribute set only]**
 
 Common to all parts:
 
@@ -151,7 +154,7 @@ Type-specific fields:
 | Optical drive | Interface; thickness; type (DVD, Blu-ray) |
 | Screws and small parts | Kit contents; fits models |
 
-### 3.5 Accessories
+### 3.5 Accessories **[Superseded CR1: example attribute set only]**
 
 Common to all accessories:
 
@@ -208,10 +211,10 @@ So that per-piece tracking can be added later without rework, the data model kee
 
 ### 3.8 Pricing
 
-- A central price list sets the selling price per SKU, with price history (old price, new price, who changed it, when).
-- Optional branch price override, as confirmed in the Overview.
-- Only Super Admin, or a role granted a "Manage prices" permission, can change prices.
-- Front staff cannot override a price during a sale unless given that permission.
+- **[Superseded CR6, CR8]** Every price record has a minimum and a maximum (0 < min <= max); the maximum is the list price, there is no separate selling price. A base range applies to all branches. Price changes are audit-logged (who, item, branch, old and new, reason); price history screens come in Sprint 7.
+- Branch overrides (own min and max) are set by Super Admin or Warehouse Admin; the effective range is the override, else the base, and is used everywhere. Branch Admin and Front Staff see only their own branch's effective range; the public API returns the maximum only.
+- Only Super Admin and Warehouse Admin set ranges and overrides (CR2); the per-person "Manage prices" grant is removed. Branch Admin may submit a price change request for the own branch (P2).
+- At sale time the seller may lower the line price within the branch's effective range; a sale outside the range is rejected for every role, Super Admin included.
 - Cost is recorded at warehouse receipt. An average-cost method is used for margin and stock valuation reports, and any other method needs to be confirmed.
 
 ### 3.9 Stock per location
@@ -244,7 +247,7 @@ Each SKU at each location carries: on hand, reserved, in transit, quarantined or
 
 - Quantities are positive whole numbers unless the unit of measure allows decimals.
 - Required fields depend on category, as set out above.
-- Prices cannot be negative. A selling price below cost triggers a warning.
+- Prices cannot be negative and must satisfy 0 < min <= max. The below-cost warning is not part of Sprint 3.
 - Enumerated fields (condition, grade, RAM type, storage type) use managed lists, not free text.
 - Stock balances cannot go negative.
 
@@ -265,16 +268,16 @@ Warehouse to branch (Warehouse Admin only) and branch to branch (Branch Admin) b
 1. Sender chooses the destination, items and quantities (and, for branch transfers, a reason).
 2. The system validates available stock and reserves the quantities. They show as In transit.
 3. The destination is notified in the app.
-4. The destination enters the quantity that actually arrived for each item, then chooses approve all, approve partially (with a note) or reject (with a reason). Any shortfall is a discrepancy.
+4. The destination enters the quantity that actually arrived for each item, then chooses approve all, approve partially (with a note) or reject (with a reason). Any shortfall is a discrepancy. **[Superseded CR3]** A rejection returns the stock to the sender (warehouse for warehouse-to-branch, sending branch for branch-to-branch), with a reason, status Rejected, audit-logged.
 5. Only the approved quantities are credited to the destination. The sender cannot approve receipt.
-6. An unresolved shortfall stays linked to the transfer as a discrepancy until resolved by one of: return to sender, confirm loss, record damage, or another authorised disposition. Any admin role (Super Admin, Warehouse Admin, Branch Admin) may resolve it; front staff cannot. Basic resolution of dispatch shortfalls is in the MVP; branch-to-branch transfers follow in Sprint 4.
+6. **[Superseded CR3 for rejections; partial or short receipts keep this manual path per D13]** An unresolved shortfall stays linked to the transfer as a discrepancy until resolved by one of: return to sender, confirm loss, record damage, or another authorised disposition. Any admin role (Super Admin, Warehouse Admin, Branch Admin) may resolve it; front staff cannot. Basic resolution of dispatch shortfalls is in the MVP; branch-to-branch transfers follow in Sprint 4.
 7. **[NEW]** Transfers not confirmed within a configurable time (suggested 48 hours) trigger a reminder and appear on dashboards as overdue.
 8. **[NEW]** Discrepancy resolution paths are part of the acceptance criteria, since partial receipts will occur from day one.
 
 ## 6. Sales
 
 - Users record sales in the system, in the branch they are working in. Staff search for the item, enter the quantity and confirm. The system blocks a sale if any item's quantity is more than the stock available at that branch.
-- Prices come from the price list.
+- **[Superseded CR8]** The line price is prefilled with the branch's maximum and may be lowered within the effective range. Customer name and contact are required (CR5a); every sale has an immutable e-receipt (CR5b).
 - Payment methods: cash, mobile money, card, and split payments across methods. Methods are configurable.
 - **[NEW] Customer details:** optional for most sales, with name and phone required for warranty-bearing items so claims can be traced.
 - **[NEW] Receipt:** unique reference, branch, staff, items, prices, total, payment method and time. It can be printed or shared digitally.
@@ -314,6 +317,7 @@ Warehouse to branch (Warehouse Admin only) and branch to branch (Branch Admin) b
 
 - The audit trail is append-only. No application role can edit or delete it.
 - Each event records user ID, role and workspace, active branch, action, reference, previous and new values, timestamp, and IP or device.
+- **[CR4]** Audit access is scoped: Front Staff none, Branch Admin own-branch users, Warehouse Admin warehouse users, Super Admin all with filters; read-only for everyone. Events also include category, attribute, item, price and range changes, warehouse intake, adjustment, assignment and rejection, entered against list sale prices and blocked out-of-range attempts, receipt downloads and shares, report generation and downloads, and price change requests.
 - Events include logins, failed logins, logouts, account and role changes, branch access and switches, receipts, dispatches, receiving decisions, transfers, sales, cancellations, refunds, exchanges, role switches, shortfall resolutions, adjustments, approvals, exports and sensitive admin changes.
 - **User track record:** each user's page shows their full timeline of logins, branch switches, sales, adjustments, transfers and approvals, filterable by date, branch and action type.
 - The stock ledger is append-only. Each movement references its source transaction and carries location, item, quantity, user and time.

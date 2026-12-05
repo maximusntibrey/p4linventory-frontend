@@ -76,9 +76,9 @@ describe('ErrorBoundary', () => {
     spy.mockRestore();
   });
 
-  it('an item with no subtype (null from the real API) opens instead of going blank', async () => {
+  it('an item with attributes left empty (a Draft) opens instead of going blank', async () => {
     renderApp('/items/2', { as: 'super_admin' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Dell 65W charger' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Item Two' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 });

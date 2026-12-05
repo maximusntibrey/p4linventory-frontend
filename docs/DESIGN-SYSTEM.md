@@ -138,7 +138,34 @@ Card, who sees it (from the server's permission list, never from a role name), d
 | Recent sales | `sales.record` | `GET /sales/` | live |
 | Cancelled sales today | `sales.cancel` | none | planned |
 
-Audit logs stay off the dashboard. Every card has a loading skeleton, an empty state and an error state with retry. Backend gaps are listed in TASKS under "Dashboard backend needs".
+Audit logs stay off the dashboard. Every card has a loading skeleton, an empty state and an error state with retry. Backend gaps are listed in tasks.md under "Dashboard backend needs".
+
+## Minimalistic UI and simple icons (CR9)
+
+- One task per screen with one primary button, few fields, plain words, no decorative graphics. Add nothing to a screen that its job does not need.
+- Icons are simple outline icons from one set (`components/icons.tsx`, backed by `@ant-design/icons`). Every action button has a visible text label; icon-only controls (hamburger, bell, profile) carry an aria-label and a tooltip. Status is always words plus an icon, never colour alone.
+- Template leftovers that do not belong in a minimalistic UI (unwired header widgets, demo cards, "planned" placeholder cards) are wired to real data or removed (F15.9, F16.1, F48.1).
+
+## Empty, forbidden and error states (every screen)
+
+Every screen defines all four states, using the shared components (`QueryGate`, `ApiProblem`, `EmptyState`, `Skeleton`, `Forbidden`):
+
+| State | Pattern |
+|---|---|
+| Loading | Skeleton placeholders in the shape of the content, not a spinner on a blank page |
+| Empty | `EmptyState` with one sentence and the next step for this role. Fresh install: no categories, so SA and WA see "Create your first category" with a button to `/categories`; other roles see "Ask an admin to set up categories". Never a blank table |
+| Error | `ApiProblem` with the plain-language server message and a Retry button; offline has its own wording |
+| Forbidden | The `Forbidden` page for a direct URL the role may not open, and a hidden button for an action the role may not take. The server returns 403 as well; the frontend never relies on hiding alone |
+
+A placeholder screen (`ComingSoon`) must never ship in production paths (X15.9).
+
+## Dynamic form and list patterns (CR1)
+
+- **Fields come from attribute definitions.** The Add and Edit Item form renders one field per active attribute of the chosen category: text and number as text fields (number with the unit as a suffix), yes or no as a switch or segmented control, date as a date field, single-select as a select, multi-select as a multi-select. Required, help text and options come from the definition. Server field errors map to the field; no field is hard-coded (the fixed Brand select is removed by F14.3).
+- **Category first.** Choosing the category changes the attribute fields and the price hints. With no categories the form shows the first-run empty state.
+- **Price section** (Super Admin and Warehouse Admin only): base minimum and maximum, then "Different price for specific branches" as an expandable list with a branch picker (bulk select) and per-branch min and max, prefilled from the base, with a required reason. Inline validation 0 < min <= max; money is a string, never a float.
+- **Dynamic list.** Columns are the category's show-in-list attributes; filters are the searchable attributes, type-aware (select and multi-select as checkboxes, yes or no as a switch, number as a min and max pair, date as a range). On phones each row is a labelled card and the filters sit in the bottom-sheet drawer.
+- **Range visibility.** Show a price range only when the API returned it for this role; Branch Admin and Front Staff never get base ranges, and other branches show the maximum only. The e-receipt and public receipt page never show the minimum price.
 
 ## How to add a screen
 
@@ -157,8 +184,8 @@ Compared side by side with `docs/ui-reference/` (login, dashboard, drawer expand
 | Colours | Blue palette, white drawer | Orange and navy brand palette, navy drawer with an orange active bar, AA-tested status colours one step darker | Brand (logo colours) and WCAG AA |
 | Fonts | Public Sans | Bebas Neue for headings, brand and big numbers; Inter for the rest | Owner decision |
 | Tap targets | About 40 px | At least 44 px (buttons, icon buttons, inputs, list rows, checkboxes) | Workspace rule |
-| Icon buttons | Icon only | Still icon only in the header (hamburger, bell, profile, more) with an aria-label and tooltip; every action button elsewhere has a visible text label | Mantis pattern kept for the header; open question in TASKS |
-| Header | GitHub link, "Ctrl + K" search, bell with a badge | Search box that jumps to any menu screen, disabled bell ("No notifications yet"), profile menu with the working branch and switcher | No invented data; one place for branch controls |
+| Icon buttons | Icon only | Still icon only in the header (hamburger, bell, profile, more) with an aria-label and tooltip; every action button elsewhere has a visible text label | Mantis pattern kept for the header; open question in tasks.md |
+| Header | GitHub link, "Ctrl + K" search, bell with a badge | Search box that jumps to any menu screen, disabled bell ("No notifications yet"; wiring planned in F15.9), profile menu with the working branch and switcher | No invented data; one place for branch controls |
 | Drawer | Promo card, demo menu | Menu from `/me`, no promo card, Home always present | Server-driven menu |
 | Dashboard | Demo charts and tables | Role-aware stat, chart and list cards from our APIs; "Not available yet" for missing data; no trend chips | No fake numbers |
 | Tables | Horizontal table | Below 1024 px every row is a labelled card | Mobile layout without sideways scroll |
