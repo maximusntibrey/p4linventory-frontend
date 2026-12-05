@@ -8,6 +8,7 @@ import { dropBranchScoped, meKey } from '../../auth/session';
 import { ApiProblem } from '../../components/ApiProblem';
 import { QueryGate } from '../../components/QueryGate';
 import { Button, PageHeader } from '../../components/ui';
+import { useBranchFilter } from './BranchFilter';
 
 type Props = {
   /** Switching from a branch already chosen: Cancel is offered. When it is the required first pick there is none. */
@@ -20,6 +21,7 @@ export function BranchPicker({ onCancel, onDone }: Props) {
   const me = useCurrentMe();
   const qc = useQueryClient();
   const keys = useIdempotencyKey();
+  const { setBranch } = useBranchFilter();
   const list = useQuery({
     queryKey: ['branches', 'pick'],
     queryFn: () =>
@@ -38,6 +40,8 @@ export function BranchPicker({ onCancel, onDone }: Props) {
       qc.setQueryData(meKey, updated);
       // Everything the old branch scoped is dropped, not just stale; /me was just replaced.
       dropBranchScoped(qc);
+      // A Super Admin's chosen branch is also the viewed branch, so the header shows it and can switch away from it.
+      if (updated.all_branches) setBranch(updated.working_branch?.id);
       onDone();
     },
   });

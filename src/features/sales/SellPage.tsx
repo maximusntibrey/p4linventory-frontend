@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import Box from '@mui/material/Box';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, ListChecks, ShoppingCart, Trash2 } from 'components/icons';
+import { ArrowLeft, ArrowRight, ListChecks, Search, ShoppingCart, Trash2 } from 'components/icons';
 import { api, ApiError, rowsOf } from '../../api';
 import type { components } from '../../api';
 import { useIdempotencyKey, useSingleFlight } from '../../api/idempotency';
@@ -12,50 +12,112 @@ import { ResultCard } from '../../components/focus';
 import { ItemPicker } from '../../components/ItemPicker';
 import type { Candidate } from '../../components/ItemPicker';
 import { BranchPicker } from '../workingBranch/BranchPicker';
+import { ReceiptDownload } from './ReceiptDownload';
 import { ghs } from '../items/labels';
 import { fromCents, paymentCodes, paymentLabel, toCents } from './labels';
 import Typography from '@mui/material/Typography';
 import { Button, Card, PageHeader, SelectField, TextField, LinkButton } from '../../components/ui';
+import { amountPattern, twoDecimals } from '../../lib/money';
 
 type S = components['schemas'];
-type Line = Candidate & { quantity: string; price: string | null };
-type Step = 'items' | 'pay' | 'review';
+type Line = Candidate & {
+  quantity: string;
+  /** The price per unit as typed. Starts as the maximum the API showed. */
+  price: string;
+  /** The maximum the API showed (the list price at this branch), null when the item has none yet. */
+  max: string | null;
+  /** The minimum, present only when the API shows one to this user (never for Front Staff). */
+  min: string | null;
+  needsMinimum: boolean;
+};
+type Step = 'items' | 'customer' | 'pay' | 'review';
 
-const steps: Step[] = ['items', 'pay', 'review'];
+const steps: Step[] = ['items', 'customer', 'pay', 'review'];
 const stepTitle: Record<Step, string> = {
   items: 'Items',
+  customer: 'Customer',
   pay: 'Payment',
   review: 'Confirm',
 };
 
-/** Sale lines priced from the price list. The client never sends a price; this is only what the screen shows while you build the list. */
+/** What a typed price is worth in cents, 0 when it is not a price. */
+const priceCents = (l: Line) =>
+  amountPattern.test(l.price.trim()) ? toCents(twoDecimals(l.price)) : 0;
 const lineCents = (l: Line) =>
-  l.price && /^[1-9]\d*$/.test(l.quantity.trim()) ? toCents(l.price) * Number(l.quantity) : 0;
+  /^[1-9]\d*$/.test(l.quantity.trim()) ? priceCents(l) * Number(l.quantity) : 0;
+
+/**
+ * Immediate check of a typed price against the range the API showed. The message never names a bound.
+ * Where no minimum is shown (Front Staff) only the format and the maximum can be checked here; the server
+ * still decides every price.
+ */
+const priceProblem = (l: Line): string | undefined => {
+  if (l.max === null) return undefined;
+  const p = l.price.trim();
+  if (!amountPattern.test(p) || priceCents(l) <= 0) return 'Enter a price such as 1250.00.';
+  const cents = priceCents(l);
+  if ((l.min !== null && cents < toCents(l.min)) || cents > toCents(l.max))
+    return 'This price is outside the allowed range.';
+  return undefined;
+};
+
+const phonePattern = /^\+?[\d\s()-]{9,}$/;
+/** The digits to search by: the last nine, so 024…, +233 24… and 233 24… all find the same customer. */
+const phoneKey = (v: string) => {
+  const digits = v.replace(/\D/g, '');
+  return digits.length >= 9 ? digits.slice(-9) : digits;
+};
 
 /** Sell: add items and quantities, pick how the customer pays, confirm. The server prices the sale and refuses overselling. */
 export function SellPage() {
   const me = useCurrentMe();
+  const canDownloadReceipt = me.permissions.includes('receipts.download');
   const qc = useQueryClient();
   const keys = useIdempotencyKey();
   const flight = useSingleFlight();
   const [step, setStep] = useState<Step>('items');
   const [lines, setLines] = useState<Line[]>([]);
   const [payment, setPayment] = useState('');
+  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  // Set when the typed phone matched a customer on record: the stored name is used.
+  const [found, setFound] = useState<S['Customer'] | null | undefined>(undefined);
+  const [looking, setLooking] = useState(false);
+  const [lookupError, setLookupError] = useState<{ error: unknown; at: number } | null>(null);
   const [problem, setProblem] = useState<{
     // By item id, so a message stays with its line when another line is removed.
     quantities: Record<number, string | undefined>;
     list?: string;
     payment?: string;
+    phone?: string;
+    name?: string;
+    email?: string;
   } | null>(null);
   // Item ids in the order they were sent: the server names lines by position in that request.
   const [sent, setSent] = useState<number[]>([]);
   const [done, setDone] = useState<S['Sale'] | null>(null);
   const [addError, setAddError] = useState<{ error: unknown; at: number } | null>(null);
   const where = me.working_branch;
+  const [changingBranch, setChangingBranch] = useState(false);
 
+  // Only a changed price is sent: an untouched line is priced by the server at the branch maximum.
   const body = (): S['SaleCreate'] => ({
     payment_method: payment,
-    lines: lines.map((l) => ({ item_id: l.item_id, quantity: Number(l.quantity) })),
+    customer: {
+      name: name.trim(),
+      phone: phone.trim(),
+      ...(email.trim() !== '' && { email: email.trim() }),
+    },
+    lines: lines.map((l) => ({
+      item_id: l.item_id,
+      quantity: Number(l.quantity),
+      ...(l.max !== null &&
+      l.price.trim() !== twoDecimals(l.max) &&
+      amountPattern.test(l.price.trim())
+        ? { unit_price: twoDecimals(l.price) }
+        : {}),
+    })),
   });
   const sell = useMutation({
     mutationFn: (b: S['SaleCreate']) =>
@@ -68,11 +130,13 @@ export function SellPage() {
     },
     // A quantity above the stock (409) or a refused line (400 on lines.*) sends you back to the lines with the server's message.
     onError: (e) => {
+      if (!(e instanceof ApiError)) return;
       if (
-        e instanceof ApiError &&
-        (e.kind === 'conflict' || e.errors.some((x) => x.field?.startsWith('lines.')))
+        e.kind === 'conflict' ||
+        e.errors.some((x) => x.field?.replace('[', '.').startsWith('lines.'))
       )
         setStep('items');
+      else if (e.errors.some((x) => x.field?.startsWith('customer'))) setStep('customer');
     },
   });
   const server = sell.error instanceof ApiError ? sell.error : undefined;
@@ -90,10 +154,21 @@ export function SellPage() {
   const add = async (c: Candidate) => {
     try {
       const item = await api('get', '/api/v1/items/{id}/', { path: { id: c.item_id } });
+      const max = item.max_price ?? item.selling_price ?? null;
       setLines((ls) =>
         ls.some((l) => l.item_id === c.item_id)
           ? ls
-          : [...ls, { ...c, quantity: '1', price: item.selling_price ?? null }],
+          : [
+              ...ls,
+              {
+                ...c,
+                quantity: '1',
+                price: max ?? '',
+                max,
+                min: item.min_price ?? null,
+                needsMinimum: item.needs_minimum,
+              },
+            ],
       );
       setAddError(null);
     } catch (e) {
@@ -104,13 +179,44 @@ export function SellPage() {
     setStep('items');
     setLines([]);
     setPayment('');
+    setPhone('');
+    setName('');
+    setEmail('');
+    setFound(undefined);
+    setLookupError(null);
     setProblem(null);
     setDone(null);
     sell.reset();
   };
+  // A name is locked to the one on record only when the viewer may not edit customers.
+  const nameLocked =
+    found !== undefined && found !== null && !me.permissions.includes('customers.edit');
+  const lookup = async () => {
+    if (!phonePattern.test(phone.trim())) {
+      setProblem({ quantities: {}, phone: 'Enter a phone number such as 024 123 4567.' });
+      return;
+    }
+    setLooking(true);
+    setLookupError(null);
+    try {
+      const key = phoneKey(phone);
+      const page = await api('get', '/api/v1/customers/', { query: { search: key, limit: 50 } });
+      const match = page.results.find((c) => c.phone.replace(/\D/g, '').endsWith(key)) ?? null;
+      setFound(match);
+      setProblem(null);
+      if (match) {
+        setName(match.name);
+        setEmail(match.email);
+      }
+    } catch (e) {
+      setLookupError({ error: e, at: Date.now() });
+    } finally {
+      setLooking(false);
+    }
+  };
 
   const total = lines.reduce((sum, l) => sum + lineCents(l), 0);
-  const unpriced = lines.filter((l) => !l.price).length;
+  const unpriced = lines.filter((l) => l.max === null).length;
   const unpricedNote = unpriced > 0 && (
     <Typography variant="subtitle1" component="p" sx={{ m: 0, color: 'error.main' }}>
       {unpriced} {unpriced === 1 ? 'item has' : 'items have'} no price yet, so{' '}
@@ -124,6 +230,10 @@ export function SellPage() {
         /^[1-9]\d*$/.test(l.quantity.trim()) ? undefined : 'Enter a whole number, 1 or more.',
       ]),
     );
+  const priceError = (l: Line) => {
+    const at = sent.indexOf(l.item_id);
+    return at >= 0 ? server?.fieldError(`lines.${at}.unit_price`) : undefined;
+  };
   const lineError = (l: Line) => {
     const at = sent.indexOf(l.item_id);
     return (
@@ -134,15 +244,18 @@ export function SellPage() {
     );
   };
 
-  // A Super Admin works in the branch picked here; nobody sells without one.
-  if (!where) {
+  // A Super Admin works in the branch picked here; nobody sells without one. Changing it is always possible.
+  if (!where || changingBranch) {
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <PageHeader title="Sell" />
         <Box component="p" sx={{ m: 0 }}>
           Choose the branch you are selling at.
         </Box>
-        <BranchPicker onDone={() => undefined} />
+        <BranchPicker
+          onCancel={where ? () => setChangingBranch(false) : undefined}
+          onDone={() => setChangingBranch(false)}
+        />
       </Box>
     );
   }
@@ -155,6 +268,16 @@ export function SellPage() {
           <Typography variant="body1" sx={{ m: 0 }}>
             Sale {done.reference} is recorded.
           </Typography>
+          {done.receipt_number && (
+            <Box component="p" sx={{ m: 0 }}>
+              Receipt <strong>{done.receipt_number}</strong>
+            </Box>
+          )}
+          {done.customer && (
+            <Box component="p" sx={{ m: 0 }}>
+              Customer: {done.customer.name}
+            </Box>
+          )}
           <Box component="p" sx={{ m: 0 }}>
             Total <strong>{ghs(done.total)}</strong> · {paymentLabel(done.payment_method)}
           </Box>
@@ -167,6 +290,16 @@ export function SellPage() {
           </Box>
         </ResultCard>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {done.receipt_number && canDownloadReceipt && (
+            <ReceiptDownload
+              number={done.receipt_number}
+              variant="primary"
+              label="Download receipt (PDF)"
+            />
+          )}
+          <LinkButton to={`/sales/${done.id}`} variant="secondary">
+            View sale details
+          </LinkButton>
           <Button icon={ShoppingCart} onClick={reset} sx={{ width: { xs: '100%', sm: 'auto' } }}>
             Sell again
           </Button>
@@ -204,6 +337,11 @@ export function SellPage() {
         <Box component="strong" sx={{ color: 'text.primary' }}>
           {where.name}
         </Box>
+        {me.permissions.includes('working_branch.select') && (
+          <Button variant="secondary" sx={{ ml: 1 }} onClick={() => setChangingBranch(true)}>
+            Change branch
+          </Button>
+        )}
       </Box>
       <Box
         component="ol"
@@ -229,7 +367,7 @@ export function SellPage() {
             }}
           >
             <Typography variant="body2" aria-current={s === step ? 'step' : undefined}>
-              Step {i + 1} of 3: {stepTitle[s]}
+              Step {i + 1} of 4: {stepTitle[s]}
             </Typography>
           </Box>
         ))}
@@ -303,8 +441,19 @@ export function SellPage() {
                   </Typography>
                   <Typography variant="body2" component="p" sx={{ m: 0, color: 'text.secondary' }}>
                     {l.available !== undefined && `${l.available} available · `}
-                    {l.price ? `${ghs(l.price)} each` : 'No price yet'}
+                    {l.max ? `List price ${ghs(l.max)} each` : 'No price yet'}
                   </Typography>
+                  {l.needsMinimum && (
+                    <Typography
+                      variant="subtitle1"
+                      component="p"
+                      role="alert"
+                      sx={{ m: 0, color: 'error.main' }}
+                    >
+                      This item has no minimum price yet, so the sale will be refused. Ask someone
+                      who manages prices to set it.
+                    </Typography>
+                  )}
                   <TextField
                     label={`Quantity: ${l.name}`}
                     inputMode="numeric"
@@ -319,6 +468,23 @@ export function SellPage() {
                     }
                     error={lineError(l)}
                   />
+                  {l.max !== null && (
+                    <TextField
+                      label={`Price each (GHS): ${l.name}`}
+                      hint="Starts at the list price. A lower price must stay inside the allowed range."
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={l.price}
+                      onChange={(e) =>
+                        setLines((ls) =>
+                          ls.map((x) =>
+                            x.item_id === l.item_id ? { ...x, price: e.target.value } : x,
+                          ),
+                        )
+                      }
+                      error={priceProblem(l) ?? priceError(l)}
+                    />
+                  )}
                   <Button
                     variant="secondary"
                     icon={Trash2}
@@ -351,17 +517,110 @@ export function SellPage() {
             sx={{ width: { xs: '100%', sm: 'auto' }, alignSelf: { sm: 'flex-start' } }}
             onClick={() => {
               const quantities = quantityProblems();
-              const list = lines.length === 0 ? 'Add at least one item.' : undefined;
+              const list =
+                lines.length === 0
+                  ? 'Add at least one item.'
+                  : lines.some((l) => priceProblem(l))
+                    ? 'Fix the prices marked below.'
+                    : undefined;
               setProblem({ quantities, list });
               if (!list && Object.values(quantities).every((q) => !q)) {
                 sell.reset();
-                setStep('pay');
+                setStep('customer');
               }
             }}
           >
-            Next: payment
+            Next: customer
           </Button>
         </>
+      )}
+
+      {step === 'customer' && (
+        <Card sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <Typography variant="h2">Customer</Typography>
+          <Typography variant="body2" component="p" sx={{ m: 0, color: 'text.secondary' }}>
+            Type the phone number first. It identifies the customer: a number already on record
+            reuses that customer, a new number creates one. You see only customers who have bought
+            at this branch, unless your role sees all.
+          </Typography>
+          <TextField
+            label="Customer phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="off"
+            value={phone}
+            onChange={(e) => {
+              setPhone(e.target.value);
+              setFound(undefined);
+            }}
+            error={problem?.phone ?? server?.fieldError('customer.phone')}
+          />
+          <Button
+            variant="secondary"
+            icon={Search}
+            disabled={looking}
+            onClick={() => void lookup()}
+            sx={{ alignSelf: 'flex-start' }}
+          >
+            {looking ? 'Looking…' : 'Find customer'}
+          </Button>
+          {lookupError && <ApiProblem error={lookupError.error} at={lookupError.at} />}
+          {found && (
+            <Typography variant="body1" component="p" role="status" sx={{ m: 0 }}>
+              Existing customer {found.reference}: {found.name}.{' '}
+              {nameLocked ? 'The name on record is used.' : 'You can correct the name below.'}
+            </Typography>
+          )}
+          {found === null && (
+            <Typography variant="body1" component="p" role="status" sx={{ m: 0 }}>
+              No customer with this number yet. A new customer is created with the sale.
+            </Typography>
+          )}
+          <TextField
+            label="Customer name"
+            autoComplete="off"
+            value={name}
+            readOnly={nameLocked}
+            onChange={(e) => setName(e.target.value)}
+            error={problem?.name ?? server?.fieldError('customer.name')}
+          />
+          <TextField
+            label="Customer email (optional)"
+            type="email"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            error={problem?.email ?? server?.fieldError('customer.email')}
+          />
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            <Button variant="secondary" icon={ArrowLeft} onClick={() => setStep('items')}>
+              Back
+            </Button>
+            <Button
+              icon={ArrowRight}
+              onClick={() => {
+                const next = {
+                  quantities: {},
+                  phone: phonePattern.test(phone.trim())
+                    ? undefined
+                    : 'Enter a phone number such as 024 123 4567.',
+                  name: name.trim() ? undefined : 'Enter the customer name.',
+                  email:
+                    email.trim() === '' || /^\S+@\S+\.\S+$/.test(email.trim())
+                      ? undefined
+                      : 'Enter a valid email address, or leave it empty.',
+                };
+                if (next.phone || next.name || next.email) setProblem(next);
+                else {
+                  setProblem(null);
+                  setStep('pay');
+                }
+              }}
+            >
+              Next: payment
+            </Button>
+          </Box>
+        </Card>
       )}
 
       {step === 'pay' && (
@@ -381,7 +640,7 @@ export function SellPage() {
             ))}
           </SelectField>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-            <Button variant="secondary" icon={ArrowLeft} onClick={() => setStep('items')}>
+            <Button variant="secondary" icon={ArrowLeft} onClick={() => setStep('customer')}>
               Back
             </Button>
             <Button
@@ -416,9 +675,16 @@ export function SellPage() {
           >
             {lines.map((l) => (
               <li key={l.item_id}>
-                {Number(l.quantity)} × {l.name} ({l.sku}){l.price ? ` at ${ghs(l.price)} each` : ''}
+                {Number(l.quantity)} × {l.name} ({l.sku})
+                {l.max !== null && amountPattern.test(l.price.trim())
+                  ? ` at ${ghs(twoDecimals(l.price))} each`
+                  : ''}
               </li>
             ))}
+          </Box>
+          <Box component="p" sx={{ m: 0 }}>
+            Customer: <strong>{name.trim()}</strong> ({phone.trim()}
+            {email.trim() ? `, ${email.trim()}` : ''})
           </Box>
           <Box component="p" sx={{ m: 0 }}>
             Payment: <strong>{paymentLabel(payment)}</strong>
@@ -428,7 +694,7 @@ export function SellPage() {
           </Typography>
           {unpricedNote}
           <Typography variant="body2" component="p" sx={{ m: 0, color: 'text.secondary' }}>
-            The final price comes from the price list.
+            The server checks every price against the allowed range before it records the sale.
           </Typography>
           <ConfirmPanel
             danger={false}

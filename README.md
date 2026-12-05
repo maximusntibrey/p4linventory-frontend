@@ -1,6 +1,10 @@
 # Payless4Laptops Inventory: frontend
 
-React + TypeScript + Vite, mobile-first. Requirements live in `docs/`.
+React + TypeScript + Vite, mobile-first. Requirements live in `docs/` (start with `docs/README.md`).
+
+## Status (verified 2026-11-30)
+
+Sprints 1 and 2 are built (MVP `v1.0.0`). Sprint 3 delivers the change requests CR1 to CR9 (generic categories and attributes, final permissions, transfer rejection, scoped audit log, customer info and e-receipts, reports, price ranges and branch overrides, warehouse module). Built so far for the change requests: Category Manager and dynamic item form (F11.1, F11.2); the dynamic item list is partial (F11.3). Everything else (warehouse page, price ranges, sell with customer info, receipts, reports) is planned in `tasks.md` at the workspace root, the only task file. Barcodes are out of scope. API contract 0.11.0 is current (synced 2026-12-04); planned 1.0.0.
 
 ## Run it locally (Windows)
 
@@ -12,7 +16,7 @@ Or manually: `npm ci`, `copy .env.example .env`, `npm run dev`.
 
 Modes (set `VITE_API_MODE` in `.env`):
 
-- `mock`: MSW mock responses, no backend needed. Only in dev, and only when set explicitly; a production build is always `real`.
+- `mock`: MSW mock responses, no backend needed. Only in dev, and only when set explicitly; a production build is always `real`. It starts like a fresh install (no categories, items or stock, so the first-run screens show); set `VITE_MOCK_DATA=sample` to load the neutral sample set (Category One/Two/Three, Item One/Two, Brand A/B/C).
 - `real` (anything else, including unset): in `npm run dev` the browser calls the same origin (http://localhost:5173) and the Vite proxy forwards `/api`, `/media` and `/health` to `VITE_BACKEND_URL` (default `http://localhost:8000`), so no CORS is involved. A production build calls `VITE_API_URL` (Railway sets the backend's public HTTPS origin before building). To test the production-style cross-origin path in dev, set `VITE_API_DIRECT=true` (then `VITE_API_URL` is used and the backend must allow the origin in its CORS settings).
 - The backend must trust the dev origin for CSRF: its `CSRF_TRUSTED_ORIGINS` has to include `http://localhost:5173` (and `http://127.0.0.1:5173` if you browse that address).
 

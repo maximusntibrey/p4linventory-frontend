@@ -7,16 +7,15 @@ import { api, ApiError, rowsOf } from '../../api';
 import type { components } from '../../api';
 import { useCurrentMe } from '../../auth/guards';
 import { describeError } from '../../components/ErrorSummary';
-import { Forbidden } from '../../pages/Forbidden';
+import { FirstRun, useFirstRun } from '../../components/FirstRun';
 import {
-  averageCost,
-  conditionCodes,
-  conditionLabels,
-  costText,
-  ghs,
-  itemStatusBadge,
-  itemStatuses,
-} from './labels';
+  activeAttributes,
+  attributeText,
+  categoriesKey,
+  listCategories,
+} from '../categories/categoryApi';
+import { Forbidden } from '../../pages/Forbidden';
+import { averageCost, costText, ghs, itemStatusBadge, itemStatuses } from './labels';
 import {
   DataTable,
   EmptyState,
@@ -30,34 +29,30 @@ import {
 import type { Column } from '../../components/ui';
 
 type S = components['schemas'];
-type Condition = S['Item']['condition'];
 type Item = S['Item'] | S['ItemWithCost'];
 type Filters = {
   q: string;
   status: S['ItemStatus'] | '';
   category: string;
-  brand: string;
-  condition: Condition | '';
 };
-const none: Filters = { q: '', status: '', category: '', brand: '', condition: '' };
+const none: Filters = { q: '', status: '', category: '' };
 
 export function ItemsPage() {
   const me = useCurrentMe();
   const canManage = me.permissions.includes('items.manage');
   const canImport = me.permissions.includes('items.import');
+  const canPrice = me.permissions.includes('prices.manage');
   // The cost list is asked for only when /me says this user may see cost; the base list never has it.
   const withCost = me.permissions.includes('items.view_cost');
+  const firstRun = useFirstRun();
   const [filters, setFilters] = useState(none);
   const [draft, setDraft] = useState(none);
   const [page, setPage] = useState(1);
-  const categories = useQuery({
-    queryKey: ['items', 'categories'],
-    queryFn: () => api('get', '/api/v1/item-categories/'),
-  });
-  const brands = useQuery({
-    queryKey: ['items', 'brands'],
-    queryFn: () => api('get', '/api/v1/brands/'),
-  });
+  const categories = useQuery({ queryKey: categoriesKey, queryFn: listCategories });
+  // The category filter that was applied (not the draft) decides which attribute columns show.
+  const shownAttributes = activeAttributes(
+    categories.data?.find((c) => String(c.id) === filters.category),
+  ).slice(0, 3);
   const list = useQuery({
     placeholderData: (prev) => prev,
     queryKey: ['items', 'list', withCost, filters, page],
@@ -66,9 +61,7 @@ export function ItemsPage() {
         page,
         q: filters.q || undefined,
         status: filters.status || undefined,
-        condition: filters.condition || undefined,
         category_id: filters.category ? Number(filters.category) : undefined,
-        brand_id: filters.brand ? Number(filters.brand) : undefined,
       };
       return withCost
         ? api('get', '/api/v1/costed-items/', { query })
@@ -99,18 +92,39 @@ export function ItemsPage() {
             {item.name}
           </Box>
           <Box component="span" sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
-            {item.sku} · {item.brand_name ?? 'No brand'} · {item.model_name}
+            {item.sku}
           </Box>
+          {canPrice && item.needs_minimum && (
+            <Box component="span" sx={{ display: 'inline-flex', pt: 0.5 }}>
+              <StatusWord status="low" label="Set minimum" />
+            </Box>
+          )}
         </Box>
       ),
     },
-    { id: 'condition', header: 'Condition', cell: (item) => conditionLabels[item.condition] },
     {
       id: 'price',
-      header: 'Selling price',
+      header: 'List price',
       align: 'right',
-      cell: (item) => (item.selling_price ? ghs(item.selling_price) : 'No selling price yet'),
+      cell: (item) =>
+        item.max_price ? (
+          <Box component="span" sx={{ display: 'flex', flexDirection: 'column' }}>
+            <span>{ghs(item.max_price)}</span>
+            {item.min_price && (
+              <Box component="span" sx={{ typography: 'body2', color: 'text.secondary' }}>
+                Minimum {ghs(item.min_price)}
+              </Box>
+            )}
+          </Box>
+        ) : (
+          'No price yet'
+        ),
     },
+    ...shownAttributes.map((a): Column<Item> => ({
+      id: `attr-${a.internal_key}`,
+      header: a.name,
+      cell: (item) => attributeText(item.dynamic_attributes?.[a.internal_key]),
+    })),
     ...(withCost && (data ? rowsOf(data) : []).some((i) => averageCost(i) !== undefined)
       ? [
           {
@@ -145,6 +159,11 @@ export function ItemsPage() {
               </LinkButton>
             )}
             {canManage && (
+              <LinkButton to="/categories" icon={Tag} variant="secondary">
+                Manage categories
+              </LinkButton>
+            )}
+            {canManage && (
               <LinkButton to="/items/new" icon={Plus}>
                 Add an item
               </LinkButton>
@@ -152,96 +171,78 @@ export function ItemsPage() {
           </>
         }
       />
-      <FilterForm
-        onSubmit={() => {
-          setFilters(draft);
-          setPage(1);
-        }}
-        search={
-          <TextField
-            label="Search by name, SKU, brand, model or part number"
-            value={draft.q}
-            onChange={(e) => setDraft({ ...draft, q: e.target.value })}
+      {firstRun ? (
+        <FirstRun />
+      ) : (
+        <>
+          <FilterForm
+            onSubmit={() => {
+              setFilters(draft);
+              setPage(1);
+            }}
+            search={
+              <TextField
+                label="Search by name or SKU"
+                value={draft.q}
+                onChange={(e) => setDraft({ ...draft, q: e.target.value })}
+              />
+            }
+          >
+            <SelectField
+              label="Category"
+              value={draft.category}
+              onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+            >
+              <option value="">All</option>
+              {(categories.data ?? [])
+                // Deactivated categories stay filterable only while they are the chosen one.
+                .filter((c) => c.is_active || String(c.id) === draft.category)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </SelectField>
+            <SelectField
+              label="Status"
+              value={draft.status}
+              onChange={(e) => setDraft({ ...draft, status: e.target.value as Filters['status'] })}
+            >
+              <option value="">All</option>
+              {itemStatuses.map((s) => (
+                <option key={s} value={s}>
+                  {itemStatusBadge[s].label}
+                </option>
+              ))}
+            </SelectField>
+          </FilterForm>
+          <DataTable
+            caption="Items"
+            columns={columns}
+            rows={data ? rowsOf(data) : []}
+            rowKey={(i) => String(i.id)}
+            state={list.isPending ? 'loading' : list.isError && !data ? 'error' : 'ready'}
+            errorMessage={list.isError ? describeError(list.error).title : undefined}
+            onRetry={() => void list.refetch()}
+            empty={
+              <EmptyState
+                icon={Tag}
+                title="No items match"
+                description="Change the search or the filters."
+              />
+            }
+            pagination={
+              data && data.count > data.page_size
+                ? {
+                    page: data.page,
+                    pageCount: Math.ceil(data.count / data.page_size),
+                    onPageChange: setPage,
+                  }
+                : undefined
+            }
           />
-        }
-      >
-        <SelectField
-          label="Category"
-          value={draft.category}
-          onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-        >
-          <option value="">All</option>
-          {(categories.data ?? []).map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          label="Brand"
-          value={draft.brand}
-          onChange={(e) => setDraft({ ...draft, brand: e.target.value })}
-        >
-          <option value="">All</option>
-          {(brands.data ?? []).map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-              {b.is_active ? '' : ' (deactivated)'}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          label="Condition"
-          value={draft.condition}
-          onChange={(e) =>
-            setDraft({ ...draft, condition: e.target.value as Filters['condition'] })
-          }
-        >
-          <option value="">All</option>
-          {conditionCodes.map((c) => (
-            <option key={c} value={c}>
-              {conditionLabels[c]}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          label="Status"
-          value={draft.status}
-          onChange={(e) => setDraft({ ...draft, status: e.target.value as Filters['status'] })}
-        >
-          <option value="">All</option>
-          {itemStatuses.map((s) => (
-            <option key={s} value={s}>
-              {itemStatusBadge[s].label}
-            </option>
-          ))}
-        </SelectField>
-      </FilterForm>
-      <DataTable
-        caption="Items"
-        columns={columns}
-        rows={data ? rowsOf(data) : []}
-        rowKey={(i) => String(i.id)}
-        state={list.isPending ? 'loading' : list.isError && !data ? 'error' : 'ready'}
-        errorMessage={list.isError ? describeError(list.error).title : undefined}
-        onRetry={() => void list.refetch()}
-        empty={
-          <EmptyState
-            icon={Tag}
-            title="No items match"
-            description="Change the search or the filters."
-          />
-        }
-        pagination={
-          data && data.count > data.page_size
-            ? {
-                page: data.page,
-                pageCount: Math.ceil(data.count / data.page_size),
-                onPageChange: setPage,
-              }
-            : undefined
-        }
-      />
+        </>
+      )}
     </Box>
   );
 }

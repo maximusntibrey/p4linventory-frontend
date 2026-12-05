@@ -47,23 +47,23 @@ const transfer = (
   has_open_discrepancy: false,
 });
 
-const hp = {
+const itemOne = {
   id: 1,
   sku: 'SKU-000001',
-  name: 'HP 250 G9',
+  name: 'Item One',
   category_id: 1,
-  subtype_id: 1,
-  brand_id: 1,
-  brand_name: 'HP',
-  model_name: '250 G9',
-  mpn: '6S6D3EA',
-  condition: 'refurbished',
-  grade: 'A',
   unit_of_measure: 'piece',
   status: 'active',
-  key_specs: {},
+  dynamic_attributes: {
+    model_name: 'M-100',
+    mpn: 'P-100',
+    variant: 'beta',
+    grade: 'A',
+  },
   image_url: null,
   show_on_website: true,
+  max_price: '1250.00',
+  needs_minimum: false,
   selling_price: '1250.00',
   created_at: t,
   updated_at: t,
@@ -77,12 +77,12 @@ async function setup(page: Page) {
     decisions: [] as unknown[],
   };
   const dispatches: S['Dispatch'][] = [
-    transfer(1, accra, [line(1, 1, 'HP 250 G9', 2), line(2, 2, 'Dell 65W charger', 5)]),
-    transfer(2, kumasi, [line(3, 1, 'HP 250 G9', 3)]),
+    transfer(1, accra, [line(1, 1, 'Item One', 2), line(2, 2, 'Item Two', 5)]),
+    transfer(2, kumasi, [line(3, 1, 'Item One', 3)]),
   ];
   await stubAuth(page, { signedIn: true });
   await stubData(page);
-  await page.route('**/api/v1/items/**', (r) => r.fulfill({ json: page1([hp]) }));
+  await page.route('**/api/v1/items/**', (r) => r.fulfill({ json: page1([itemOne]) }));
   await page.route('**/api/v1/stock/**', (r) =>
     r.fulfill({
       json: page1([
@@ -91,7 +91,7 @@ async function setup(page: Page) {
           location_name: warehouse.name,
           item_id: 1,
           sku: 'SKU-000001',
-          item_name: 'HP 250 G9',
+          item_name: 'Item One',
           on_hand: 12,
           reserved: 2,
           available: 10,
@@ -117,7 +117,7 @@ async function setup(page: Page) {
           id: i + 1,
           item_id: l.item_id,
           sku: 'SKU-000001',
-          item_name: 'HP 250 G9',
+          item_name: 'Item One',
           quantity: l.quantity,
           unit_cost: l.unit_cost,
         })),
@@ -136,7 +136,7 @@ async function setup(page: Page) {
       const made = transfer(
         dispatches.length + 1,
         branches.find((b) => b.id === body.destination_id)!,
-        body.lines.map((l, i) => line(90 + i, l.item_id, 'HP 250 G9', l.quantity)),
+        body.lines.map((l, i) => line(90 + i, l.item_id, 'Item One', l.quantity)),
       );
       dispatches.push(made);
       return r.fulfill({ status: 201, json: made });
@@ -187,16 +187,16 @@ test('receive stock with the keyboard: supplier, item line, review, confirm, ref
   await page.getByLabel('Supplier').focus();
   await page.keyboard.type('Accra Wholesale');
   await page.getByLabel('Find an item to receive').focus();
-  await page.keyboard.type('HP');
+  await page.keyboard.type('One');
   await page.keyboard.press('Enter');
-  const add = page.getByRole('button', { name: 'Add HP 250 G9' });
+  const add = page.getByRole('button', { name: 'Add Item One' });
   await expect(add).toBeVisible();
   await tall(add);
   await add.focus();
   await page.keyboard.press('Enter');
-  await page.getByLabel('Quantity: HP 250 G9').fill('5');
-  await page.getByLabel('Unit cost (GHS): HP 250 G9').fill('910.5');
-  for (const label of ['Supplier', 'Quantity: HP 250 G9', 'Unit cost (GHS): HP 250 G9']) {
+  await page.getByLabel('Quantity: Item One').fill('5');
+  await page.getByLabel('Unit cost (GHS): Item One').fill('910.5');
+  for (const label of ['Supplier', 'Quantity: Item One', 'Unit cost (GHS): Item One']) {
     await tall(page.getByLabel(label, { exact: true }));
   }
   await flat(page);
@@ -204,7 +204,7 @@ test('receive stock with the keyboard: supplier, item line, review, confirm, ref
   await tall(review);
   await review.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText(/5 × HP 250 G9 \(SKU-000001\) at GHS 910\.50 each/)).toBeVisible();
+  await expect(page.getByText(/5 × Item One \(SKU-000001\) at GHS 910\.50 each/)).toBeVisible();
   await flat(page);
   const confirm = page.getByRole('button', { name: 'Confirm receipt' });
   await tall(confirm);
@@ -228,20 +228,38 @@ test('dispatch: status list, a new dispatch to a branch, one request on a double
   await expect(page.getByRole('heading', { level: 1, name: 'Dispatch' })).toBeVisible();
   await expect(page.getByText('TRF-000001')).toBeVisible();
   await expect(page.getByRole('row').getByText('In transit').first()).toBeVisible();
+  // On a phone the page's two or more actions collapse into one "Actions" drawer (PageHeader).
+  const actions = page.getByRole('button', { name: 'Actions' });
+  const openActions = async () => {
+    if (await actions.isVisible()) await actions.click();
+  };
+  await openActions();
   await tall(page.getByRole('link', { name: 'New dispatch' }));
-  await openFilters(page);
+  await page.keyboard.press('Escape');
+  if (await actions.isVisible())
+    await expect(page.getByRole('link', { name: 'New dispatch' })).toBeHidden();
+  // Retry the Filters button until the Status field shows: a click during the Actions drawer's closing animation is lost.
+  await expect(async () => {
+    if (!(await page.getByLabel('Status').isVisible())) await openFilters(page);
+    await expect(page.getByLabel('Status')).toBeVisible({ timeout: 1500 });
+  }).toPass();
   await tall(page.getByLabel('Status'));
   await page.keyboard.press('Escape');
   await flat(page);
 
+  // A click on Actions during the drawer's closing animation is lost, so retry until the link shows.
+  await expect(async () => {
+    if (!(await page.getByRole('link', { name: 'New dispatch' }).isVisible())) await openActions();
+    await expect(page.getByRole('link', { name: 'New dispatch' })).toBeVisible({ timeout: 1500 });
+  }).toPass();
   await page.getByRole('link', { name: 'New dispatch' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Dispatch to a branch' })).toBeVisible();
   await page.getByLabel('Destination branch').selectOption({ label: 'Accra Branch' });
-  await page.getByLabel('Find an item in the warehouse').fill('HP');
+  await page.getByLabel('Find an item in the warehouse').fill('One');
   await page.getByLabel('Find an item in the warehouse').press('Enter');
   await expect(page.getByText(/Available: 10/).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Add HP 250 G9' }).click();
-  await page.getByLabel('Quantity: HP 250 G9').fill('4');
+  await page.getByRole('button', { name: 'Add Item One' }).click();
+  await page.getByLabel('Quantity: Item One').fill('4');
   await flat(page);
   await page.getByRole('button', { name: 'Review dispatch' }).click();
   await flat(page);
@@ -265,16 +283,16 @@ test('branch receiving: pick a branch, quantities start as sent, a shortfall is 
   await flat(page);
   await open.click();
 
-  await expect(page.getByLabel('Received: HP 250 G9')).toHaveValue('2');
-  await expect(page.getByLabel('Received: Dell 65W charger')).toHaveValue('5');
-  await tall(page.getByLabel('Received: HP 250 G9'));
+  await expect(page.getByLabel('Received: Item One')).toHaveValue('2');
+  await expect(page.getByLabel('Received: Item Two')).toHaveValue('5');
+  await tall(page.getByLabel('Received: Item One'));
   await tall(page.getByRole('button', { name: 'Received all' }));
-  await page.getByLabel('Received: Dell 65W charger').fill('3');
+  await page.getByLabel('Received: Item Two').fill('3');
   await expect(page.getByText('Short by 2')).toBeVisible();
   await flat(page);
   await page.getByRole('button', { name: 'Review delivery' }).click();
   await expect(page.getByText('Add a note about the shortfall.')).toBeVisible();
-  await page.getByLabel('Note about the shortfall').fill('Two chargers missing');
+  await page.getByLabel('Note about the shortfall').fill('Two units missing');
   await page.getByRole('button', { name: 'Review delivery' }).click();
   await expect(page.getByText(/Receive 5 of 7 units \(short by 2\)/)).toBeVisible();
   await flat(page);
@@ -284,7 +302,7 @@ test('branch receiving: pick a branch, quantities start as sent, a shortfall is 
   expect(posted.decisions).toEqual([
     {
       decision: 'approve_partial',
-      note: 'Two chargers missing',
+      note: 'Two units missing',
       lines: [
         { line_id: 1, qty_received: 2, qty_accepted: 2 },
         { line_id: 2, qty_received: 3, qty_accepted: 3 },

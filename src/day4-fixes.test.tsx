@@ -30,16 +30,16 @@ describe('FIX-28 cost never appears for a user without items.view_cost', () => {
       http.put('/api/v1/items/:id/image/', () => leak({ image_url: '/media/x.png' })),
     );
     const { client } = renderApp('/items/2', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Dell 65W charger' });
-    await screen.findByLabelText('Wattage (W)');
-    type('Wattage (W)', '65');
-    // The item has no subtype (null, as the real API can send): the form asks for one.
-    await screen.findByRole('option', { name: 'Charger' });
-    type('Type', '3');
+    await screen.findByRole('heading', { level: 1, name: 'Item Two' });
+    await screen.findByLabelText('Length (cm)');
+    type('Length (cm)', '65');
+    // The item has no Type value yet: the form offers the category's options for it.
+    await screen.findByRole('option', { name: 'Type E' });
+    type('Type', 'Type E');
     click('Save changes');
     expect(await screen.findByText('Changes saved.')).toBeTruthy();
     click('Activate item');
-    expect(await screen.findByText('Dell 65W charger is now Active.')).toBeTruthy();
+    expect(await screen.findByText('Item Two is now Active.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Add a picture'), {
       target: { files: [new File([new ArrayBuffer(5)], 'a.png', { type: 'image/png' })] },
     });
@@ -67,7 +67,7 @@ describe('FIX-28 cost never appears for a user without items.view_cost', () => {
       ),
     );
     renderApp('/items', { as: 'super_admin' });
-    await screen.findByRole('link', { name: 'HP 250 G9' });
+    await screen.findByRole('link', { name: 'Item One' });
     expect(screen.queryByText(/Average cost/)).toBeNull();
   });
 });
@@ -81,20 +81,18 @@ describe('FIX-29 the price is built from the typed text', () => {
       }),
     );
     renderApp('/items/new', { as: 'super_admin' });
-    await screen.findByRole('option', { name: 'Laptop' });
-    await screen.findByRole('option', { name: 'Dell' });
-    type('Name', 'X');
+    await screen.findByRole('option', { name: 'Category One' });
     type('Category', '1');
-    await screen.findByRole('option', { name: 'Business laptop' });
+    await screen.findByRole('option', { name: 'Type A' });
     type('Type', '1');
-    type('Brand', '1');
     type('Model', 'M');
     type('Part number (MPN)', 'P');
-    type('Condition', 'new');
-    type('Selling price (GHS)', '12345678901234567.5');
+    type('Variant', 'alpha');
+    type('Maximum price (GHS)', '12345678901234567.5');
+    type('Minimum price (GHS)', '1');
     click('Save as Draft');
     await waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]).toMatchObject({ selling_price: '12345678901234567.50' });
+    expect(seen[0]).toMatchObject({ max_price: '12345678901234567.50', min_price: '1.00' });
   });
 
   it('on edit, an item with a price says it cannot be removed, and clearing the box keeps it', async () => {
@@ -105,13 +103,15 @@ describe('FIX-29 the price is built from the typed text', () => {
       }),
     );
     renderApp('/items/1', { as: 'super_admin' });
-    const price = await screen.findByLabelText('Selling price (GHS)');
-    await screen.findByLabelText('RAM (GB)');
-    fireEvent.change(price, { target: { value: '' } });
+    const max = await screen.findByLabelText('Maximum price (GHS)');
+    await screen.findByLabelText('Size (cm)');
+    fireEvent.change(max, { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Minimum price (GHS)'), { target: { value: '' } });
     expect(screen.getByText(/can be changed but not removed/)).toBeTruthy();
     click('Save changes');
     await waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]).not.toHaveProperty('selling_price');
+    expect(seen[0]).not.toHaveProperty('max_price');
+    expect(seen[0]).not.toHaveProperty('min_price');
   });
 });
 

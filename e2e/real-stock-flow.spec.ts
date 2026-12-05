@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
+  createActiveItem,
   expectNotBlank,
   logOut,
   open,
@@ -12,12 +13,15 @@ import {
 
 test.describe.configure({ mode: 'serial' });
 
+/** The item the first test creates (the real system starts without items); every later test uses it. */
+let itemName = '';
+
 /** Item picker used by receipt, dispatch and sale: search by name, add the first match. */
 async function addItem(page: Page, pickerLabel: string) {
-  await page.getByLabel(pickerLabel).fill('HP 250');
+  await page.getByLabel(pickerLabel).fill(itemName);
   await page.getByRole('button', { name: 'Search' }).click();
   await page
-    .getByRole('button', { name: /^Add HP 250 G9 Laptop/ })
+    .getByRole('button', { name: new RegExp(`^Add ${itemName}`) })
     .first()
     .click();
 }
@@ -34,13 +38,20 @@ async function dispatchFromWarehouse(page: Page, qty: string): Promise<string> {
   await pickWarehouse(page);
   await page.getByLabel('Destination branch').selectOption({ label: 'Accra Central' });
   await addItem(page, 'Find an item in the warehouse');
-  await page.getByLabel(/^Quantity: HP 250/).fill(qty);
+  await page.getByLabel(new RegExp(`^Quantity: ${itemName}`)).fill(qty);
   await page.getByRole('button', { name: 'Review dispatch' }).click();
   await page.getByRole('button', { name: 'Confirm dispatch' }).click();
   const done = page.getByText(/TRF-\d+/).first();
   await expect(done).toBeVisible();
   return /TRF-\d+/.exec(await done.innerText())![0];
 }
+
+test('Super Admin: sets up a category and an active item for the flow', async ({ page }) => {
+  const w = watch(page);
+  await signIn(page, 'super_admin');
+  itemName = (await createActiveItem(page)).item;
+  await w.assertClean();
+});
 
 test('Warehouse Admin: stock view, goods receipt, three dispatches', async ({ page }) => {
   const w = watch(page);
@@ -53,7 +64,7 @@ test('Warehouse Admin: stock view, goods receipt, three dispatches', async ({ pa
   await pickWarehouse(page);
   await page.getByLabel('Supplier').fill(`E2E Supplier ${unique()}`);
   await addItem(page, 'Find an item to receive');
-  await page.getByLabel(/^Quantity: HP 250/).fill('12');
+  await page.getByLabel(new RegExp(`^Quantity: ${itemName}`)).fill('12');
   await page.getByLabel(/^Unit cost/).fill('2000.00');
   await page.getByRole('button', { name: 'Review receipt' }).click();
   await page.getByRole('button', { name: 'Confirm receipt' }).click();
@@ -135,9 +146,9 @@ test('Front Staff finds an item and sells it; Super Admin cancels the sale', asy
   await pickBranchIfAsked(page, 'Accra Central');
 
   await open(page, '/find');
-  await page.getByLabel('Item name or SKU').fill('HP 250');
+  await page.getByLabel('Item name or SKU').fill(itemName);
   await page.getByRole('button', { name: 'Search' }).click();
-  await expect(page.getByText(/HP 250 G9 Laptop/).first()).toBeVisible();
+  await expect(page.getByText(itemName).first()).toBeVisible();
   await page
     .getByRole('button', { name: /other branches for/i })
     .first()
@@ -146,7 +157,7 @@ test('Front Staff finds an item and sells it; Super Admin cancels the sale', asy
   await open(page, '/sell');
   await pickBranchIfAsked(page, 'Accra Central');
   await addItem(page, 'Find an item to sell');
-  await page.getByLabel(/^Quantity: HP 250/).fill('1');
+  await page.getByLabel(new RegExp(`^Quantity: ${itemName}`)).fill('1');
   await page.getByRole('button', { name: 'Next: payment' }).click();
   await page.getByLabel('Payment method').selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Next: confirm' }).click();

@@ -9,11 +9,13 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
   hint?: string;
   /** Plain-language message, taken from the API's errors. */
   error?: string;
+  /** A multi-line box (a textarea), for lists such as one option per line. */
+  multiline?: boolean;
 };
 
 /** Labelled input in the Mantis auth-form pattern (InputLabel + OutlinedInput + FormHelperText). Works with react-hook-form's register. */
 export const Field = forwardRef<HTMLInputElement, Props>(function Field(
-  { label, hint, error, ...rest },
+  { label, hint, error, multiline, ...rest },
   ref,
 ) {
   const id = useId();
@@ -31,6 +33,8 @@ export const Field = forwardRef<HTMLInputElement, Props>(function Field(
       <OutlinedInput
         id={id}
         fullWidth
+        multiline={multiline}
+        minRows={multiline ? 3 : undefined}
         error={Boolean(error)}
         inputRef={ref}
         inputProps={{

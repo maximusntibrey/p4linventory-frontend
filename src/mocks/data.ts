@@ -120,6 +120,7 @@ const menus = {
   super_admin: [
     entry('home', 'Home', '/'),
     entry('items', 'Items', '/items'),
+    entry('categories', 'Categories', '/categories'),
     entry('warehouse', 'Warehouse', '/warehouse'),
     entry('branches', 'Branches', '/branches'),
     entry('users', 'Users', '/users'),
@@ -127,6 +128,7 @@ const menus = {
   warehouse_admin: [
     entry('home', 'Home', '/'),
     entry('items', 'Items', '/items'),
+    entry('categories', 'Categories', '/categories'),
     entry('receive_stock', 'Receive stock', '/receive-stock'),
     entry('dispatch', 'Dispatch', '/dispatch'),
     entry('find', 'Find', '/find'),
@@ -204,15 +206,24 @@ export const me: S['Me'] = {
     'dispatches.waiting',
     'dispatches.receive',
     'sales.record',
+    'receipts.download',
     'sales.cancel',
     'items.import',
     'activity.view',
     'shortfalls.resolve',
     'find.use',
     'dashboard.view',
+    'prices.view_all_ranges',
+    'warehouse.view',
+    'reports.stock',
+    'warehouse.adjust',
+    'transfers.branch_to_branch',
+    'customers.view',
+    'customers.edit',
   ],
   menu: menus.super_admin,
   home_links: homeLinks.super_admin,
+  catalog: { has_active_category: true, can_create_categories: true },
 };
 
 /** Mock sessions by role. Menus follow the FE requirements table; Branch Admin and Front Staff get no cost permission. */
@@ -230,6 +241,7 @@ export const meByRole: Record<MockRole, S['Me']> = {
     user: users[3],
     active_role: 'warehouse_admin',
     working_branch: warehouse,
+    catalog: { has_active_category: true, can_create_categories: true },
     permissions: [
       'branches.view',
       'items.view',
@@ -247,6 +259,12 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'shortfalls.resolve',
       'find.use',
       'dashboard.view',
+      'prices.view_all_ranges',
+      'warehouse.view',
+      'reports.stock',
+      'warehouse.adjust',
+      'customers.view',
+      'customers.edit',
     ],
   },
   central_warehouse: {
@@ -259,6 +277,7 @@ export const meByRole: Record<MockRole, S['Me']> = {
     user: users[5],
     active_role: 'central_warehouse',
     working_branch: null,
+    catalog: { has_active_category: true, can_create_categories: false },
     permissions: [
       'branches.view',
       'items.view',
@@ -267,6 +286,10 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'dispatches.view',
       'find.use',
       'goods_receipts.view',
+      'dispatches.create',
+      'warehouse.view',
+      'warehouse.adjust',
+      'reports.stock',
     ],
   },
   branch_admin: {
@@ -279,19 +302,25 @@ export const meByRole: Record<MockRole, S['Me']> = {
     user: users[1],
     active_role: 'branch_admin',
     working_branch: branchA,
+    catalog: { has_active_category: true, can_create_categories: false },
     permissions: [
       'branches.view',
       'items.view',
       'stock.view',
+      'warehouse.view',
+      'reports.stock',
       'dispatches.view',
       'dispatches.waiting',
       'dispatches.receive',
       'sales.record',
+      'receipts.download',
       'sales.cancel',
       'activity.view',
       'shortfalls.resolve',
       'find.use',
       'dashboard.view',
+      'transfers.branch_to_branch',
+      'customers.view',
     ],
   },
   front_staff: {
@@ -304,6 +333,7 @@ export const meByRole: Record<MockRole, S['Me']> = {
     user: users[2],
     active_role: 'front_staff',
     working_branch: branchA,
+    catalog: { has_active_category: true, can_create_categories: false },
     permissions: [
       'working_branch.select',
       'items.view',
@@ -311,7 +341,9 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'dispatches.waiting',
       'dispatches.receive',
       'sales.record',
+      'receipts.download',
       'find.use',
+      'customers.view',
     ],
   },
 };
@@ -367,106 +399,100 @@ export const activityEvents: S['ActivityEvent'][] = [
   ev(6, '14:05', users[0], null, 'user_created', 'user', 'USR-0004'),
 ];
 
-export const categories: S['ItemCategory'][] = [
-  { id: 1, name: 'Laptop', subtypes: [{ id: 1, name: 'Business laptop' }] },
-  { id: 2, name: 'Laptop Part', subtypes: [{ id: 2, name: 'Battery' }] },
-  { id: 3, name: 'Accessory', subtypes: [{ id: 3, name: 'Charger' }] },
-];
-export const brands: S['Brand'][] = [
-  { id: 1, name: 'HP', is_active: true },
-  { id: 2, name: 'Dell', is_active: true },
-  { id: 3, name: 'Acer', is_active: false },
-];
-const common: S['ItemFieldDefinition'][] = [
-  { key: 'name', label: 'Name', type: 'text', required: true, group: null, in_key_specs: false },
-  {
-    key: 'grade',
-    label: 'Grade',
-    type: 'choice',
-    required: false,
-    choices: ['A', 'B', 'C'],
-    group: null,
-    in_key_specs: false,
-  },
-  {
-    key: 'description',
-    label: 'Description',
-    type: 'text',
-    required: false,
-    group: null,
-    in_key_specs: false,
-  },
-];
-export const fieldDefinitions: S['ItemFieldDefinition'][] = [
-  ...common,
-  {
-    key: 'ram_gb',
-    label: 'RAM (GB)',
-    type: 'integer',
+let attrId = 0;
+const attr = (
+  internal_key: string,
+  name: string,
+  data_type: S['AttributeDataType'],
+  extra: { options?: string[]; required?: boolean } = {},
+): S['Attribute'] => ({
+  id: ++attrId,
+  internal_key,
+  name,
+  data_type,
+  options: extra.options ?? [],
+  required: extra.required ?? false,
+  is_active: true,
+  display_order: attrId,
+  unit: '',
+  help_text: '',
+  is_searchable: false,
+  show_in_list: false,
+});
+const variantAttr = () =>
+  attr('variant', 'Variant', 'select', {
+    options: ['alpha', 'beta', 'gamma'],
     required: true,
-    group: 'Memory',
-    in_key_specs: true,
+  });
+/** Generic categories with their attributes (contract). The old fixed fields are now attributes. */
+export const categories: S['Category'][] = [
+  {
+    id: 1,
+    internal_key: 'category-one',
+    name: 'Category One',
+    is_active: true,
+    display_order: 1,
+    attributes: [
+      attr('subtype', 'Type', 'select', { options: ['Type A', 'Type B'] }),
+      attr('model_name', 'Model', 'text', { required: true }),
+      attr('mpn', 'Part number (MPN)', 'text'),
+      variantAttr(),
+      attr('grade', 'Grade', 'select', { options: ['A', 'B', 'C'] }),
+      attr('size_cm', 'Size (cm)', 'number', { required: true }),
+      attr('finish', 'Finish', 'select', { options: ['Matte', 'Gloss'] }),
+      attr('weight_kg', 'Weight (kg)', 'decimal'),
+      attr('fragile', 'Fragile', 'boolean'),
+      attr('tags', 'Tags', 'multiselect', { options: ['Red', 'Green', 'Blue'] }),
+    ],
   },
   {
-    key: 'storage_type',
-    label: 'Storage type',
-    type: 'choice',
-    required: false,
-    choices: ['SSD', 'HDD'],
-    group: 'Storage',
-    in_key_specs: true,
+    id: 2,
+    internal_key: 'category-two',
+    name: 'Category Two',
+    is_active: true,
+    display_order: 2,
+    attributes: [
+      attr('subtype', 'Type', 'select', { options: ['Type C', 'Type D'] }),
+      attr('model_name', 'Model', 'text', { required: true }),
+      variantAttr(),
+    ],
   },
   {
-    key: 'screen_in',
-    label: 'Screen size (inches)',
-    type: 'decimal',
-    required: false,
-    group: 'Display',
-    in_key_specs: true,
-  },
-  {
-    key: 'touchscreen',
-    label: 'Touchscreen',
-    type: 'boolean',
-    required: false,
-    group: 'Display',
-    in_key_specs: true,
+    id: 3,
+    internal_key: 'category-three',
+    name: 'Category Three',
+    is_active: true,
+    display_order: 3,
+    attributes: [
+      attr('model_name', 'Model', 'text', { required: true }),
+      attr('length_cm', 'Length (cm)', 'number', { required: true }),
+      attr('subtype', 'Type', 'select', { options: ['Type E', 'Type F'] }),
+      attr('mpn', 'Part number (MPN)', 'text'),
+      variantAttr(),
+    ],
   },
 ];
-/** Category-driven: the Accessory category has its own, shorter list. */
-export const fieldDefinitionsFor = (categoryId: number): S['ItemFieldDefinition'][] =>
-  categoryId === 3
-    ? [
-        ...common,
-        {
-          key: 'wattage',
-          label: 'Wattage (W)',
-          type: 'integer',
-          required: true,
-          group: null,
-          in_key_specs: true,
-        },
-      ]
-    : fieldDefinitions;
-
 export const items: S['Item'][] = [
   {
     id: 1,
     sku: 'SKU-000001',
-    name: 'HP 250 G9',
+    name: 'Item One',
     category_id: 1,
-    subtype_id: 1,
-    brand_id: 1,
-    brand_name: 'HP',
-    model_name: '250 G9',
-    mpn: '6S6D3EA',
-    condition: 'refurbished',
-    grade: 'A',
     unit_of_measure: 'piece',
     status: 'active',
-    key_specs: { ram_gb: 8 },
+    dynamic_attributes: {
+      subtype: 'Type A',
+      model_name: 'M-100',
+      mpn: 'P-100',
+      variant: 'beta',
+      grade: 'A',
+      size_cm: 8,
+    },
     image_url: null,
     show_on_website: true,
+    min_price: '1000.00',
+    max_price: '1250.00',
+    needs_minimum: false,
     selling_price: '1250.00',
     created_at: t,
     updated_at: t,
@@ -474,21 +500,21 @@ export const items: S['Item'][] = [
   {
     id: 2,
     sku: 'SKU-000002',
-    name: 'Dell 65W charger',
+    name: 'Item Two',
     category_id: 3,
-    // An item with no subtype (CSV import): null, as the real API sends it.
-    subtype_id: null,
-    brand_id: 2,
-    brand_name: 'Dell',
-    model_name: 'LA65NM',
-    mpn: 'LA65NM190',
-    condition: 'new',
-    grade: null,
     unit_of_measure: 'piece',
     status: 'draft',
-    key_specs: {},
+    dynamic_attributes: {
+      model_name: 'M-200',
+      mpn: 'P-200',
+      variant: 'alpha',
+      length_cm: 65,
+    },
     image_url: null,
     show_on_website: false,
+    min_price: null,
+    max_price: null,
+    needs_minimum: false,
     selling_price: null,
     created_at: t,
     updated_at: t,
@@ -501,7 +527,7 @@ export const stock: S['StockBalance'][] = [
     location_name: warehouse.name,
     item_id: 1,
     sku: 'SKU-000001',
-    item_name: 'HP 250 G9',
+    item_name: 'Item One',
     on_hand: 12,
     reserved: 2,
     available: 10,
@@ -514,7 +540,7 @@ export const stock: S['StockBalance'][] = [
     location_name: branchA.name,
     item_id: 1,
     sku: 'SKU-000001',
-    item_name: 'HP 250 G9',
+    item_name: 'Item One',
     on_hand: 3,
     reserved: 0,
     available: 3,
@@ -527,7 +553,7 @@ export const stock: S['StockBalance'][] = [
     location_name: branchB.name,
     item_id: 1,
     sku: 'SKU-000001',
-    item_name: 'HP 250 G9',
+    item_name: 'Item One',
     on_hand: 2,
     reserved: 2,
     available: 0,
@@ -545,7 +571,7 @@ export const stockMovements: S['StockMovement'][] = [
     location_name: warehouse.name,
     item_id: 1,
     sku: 'SKU-000001',
-    item_name: 'HP 250 G9',
+    item_name: 'Item One',
     bucket: 'on_hand',
     quantity_delta: 12,
     balance_after: 12,
@@ -568,8 +594,20 @@ export const costedStock: S['StockBalanceWithCost'][] = stock.map((row) => ({
 }));
 
 export const availability: S['BranchAvailability'][] = [
-  { branch_id: branchA.id, branch_name: branchA.name, kind: 'branch', quantity: 3 },
-  { branch_id: branchB.id, branch_name: branchB.name, kind: 'branch', quantity: 0 },
+  {
+    branch_id: branchA.id,
+    branch_name: branchA.name,
+    kind: 'branch',
+    quantity: 3,
+    max_price: '1250.00',
+  },
+  {
+    branch_id: branchB.id,
+    branch_name: branchB.name,
+    kind: 'branch',
+    quantity: 0,
+    max_price: '1250.00',
+  },
 ];
 
 export const goodsReceipt: S['GoodsReceipt'] = {
@@ -583,7 +621,7 @@ export const goodsReceipt: S['GoodsReceipt'] = {
       id: 1,
       item_id: 1,
       sku: 'SKU-000001',
-      item_name: 'HP 250 G9',
+      item_name: 'Item One',
       quantity: 12,
       unit_cost: '900.00',
     },
@@ -603,7 +641,7 @@ export const dispatch: S['Dispatch'] = {
       id: 1,
       item_id: 1,
       sku: 'SKU-000001',
-      item_name: 'HP 250 G9',
+      item_name: 'Item One',
       qty_sent: 2,
       qty_received: null,
       qty_accepted: null,
@@ -615,7 +653,7 @@ export const dispatch: S['Dispatch'] = {
       id: 2,
       item_id: 2,
       sku: 'SKU-000002',
-      item_name: 'Dell 65W charger',
+      item_name: 'Item Two',
       qty_sent: 5,
       qty_received: null,
       qty_accepted: null,
@@ -666,15 +704,63 @@ const dispatchShort: S['Dispatch'] = {
 
 export const dispatches: S['Dispatch'][] = [dispatch, dispatchKumasi, dispatchShort];
 
+/** Customers. Customer 3 has no sale yet, so only SA and WA see it. */
+export const customers: S['Customer'][] = [
+  {
+    id: 1,
+    reference: 'CUS-000001',
+    name: 'Akua Serwaa',
+    phone: '+233241234567',
+    email: 'akua@example.com',
+    consent_text: '',
+    consent_at: null,
+    created_at: t,
+    updated_at: t,
+  },
+  {
+    id: 2,
+    reference: 'CUS-000002',
+    name: 'Kojo Annan',
+    phone: '+233201112223',
+    email: '',
+    consent_text: '',
+    consent_at: null,
+    created_at: t,
+    updated_at: t,
+  },
+  {
+    id: 3,
+    reference: 'CUS-000003',
+    name: 'Ama Boateng',
+    phone: '+233551230000',
+    email: '',
+    consent_text: '',
+    consent_at: null,
+    created_at: t,
+    updated_at: t,
+  },
+];
+const customerOf = (c: S['Customer']) => ({
+  id: c.id,
+  reference: c.reference,
+  name: c.name,
+  phone: c.phone,
+  email: c.email,
+});
+
 /** Sales at Accra: one completed, one cancelled. No cost anywhere (the contract's Sale never carries it). */
+export { customerOf };
 export const sales: S['Sale'][] = [
   {
     id: 1,
     reference: 'SAL-000001',
+    receipt_number: 'RCP-000001',
+    credit_note_number: null,
     location: branchA,
     staff: 'USR-0001',
     status: 'completed',
     payment_method: 'cash',
+    customer: customerOf(customers[0]),
     total: '1250.00',
     sold_at: t,
     lines: [
@@ -682,9 +768,11 @@ export const sales: S['Sale'][] = [
         id: 101,
         item_id: 1,
         sku: 'SKU-000001',
-        item_name: 'HP 250 G9',
+        item_name: 'Item One',
         quantity: 1,
         unit_price: '1250.00',
+        max_price: '1250.00',
+        discount: '0.00',
         line_total: '1250.00',
       },
     ],
@@ -693,10 +781,13 @@ export const sales: S['Sale'][] = [
   {
     id: 2,
     reference: 'SAL-000002',
+    receipt_number: 'RCP-000002',
+    credit_note_number: 'CRN-000001',
     location: branchA,
     staff: 'USR-0001',
     status: 'cancelled',
     payment_method: 'card',
+    customer: customerOf(customers[1]),
     total: '2500.00',
     sold_at: t,
     lines: [
@@ -704,9 +795,11 @@ export const sales: S['Sale'][] = [
         id: 201,
         item_id: 1,
         sku: 'SKU-000001',
-        item_name: 'HP 250 G9',
+        item_name: 'Item One',
         quantity: 2,
         unit_price: '1250.00',
+        max_price: '1250.00',
+        discount: '0.00',
         line_total: '2500.00',
       },
     ],

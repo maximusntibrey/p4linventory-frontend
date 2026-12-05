@@ -15,6 +15,9 @@ import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
+import NativeSelect from '@mui/material/NativeSelect';
+import InputLabel from '@mui/material/InputLabel';
+import FormControl from '@mui/material/FormControl';
 
 // project imports
 import Avatar from 'components/@extended/Avatar';
@@ -39,7 +42,7 @@ const initials = (name) =>
 // The user menu: who is signed in, the working branch (with switch), change password, log out.
 
 export default function Profile() {
-  const { user, branchName, onSwitchBranch, onChangePassword, onLogout, loggingOut, onProfileOpenChange } = useShell();
+  const { user, branchName, branchView, onSwitchBranch, onChangePassword, onLogout, loggingOut, onProfileOpenChange } = useShell();
 
   const anchorRef = useRef(null);
   const [open, setOpenState] = useState(false);
@@ -81,6 +84,14 @@ export default function Profile() {
           <Avatar alt={user.name} size="sm" color="primary" type="filled" sx={{ '&:hover': { outline: '1px solid', outlineColor: 'primary.main' } }}>
             {initials(user.name)}
           </Avatar>
+          <Stack sx={{ ml: 1, mr: 0.5, textAlign: 'left', minWidth: 0, maxWidth: { xs: 140, md: 220 } }} data-testid="header-identity">
+            <Typography variant="subtitle1" noWrap sx={{ lineHeight: 1.2 }}>
+              {user.name}
+            </Typography>
+            <Typography variant="caption" noWrap sx={{ color: 'text.secondary', lineHeight: 1.2 }}>
+              {user.role} · {branchName}
+            </Typography>
+          </Stack>
         </ButtonBase>
       </Tooltip>
       <Popper
@@ -123,6 +134,30 @@ export default function Profile() {
                       </Typography>
                     </Stack>
                   </CardContent>
+                  {branchView && (
+                    <CardContent sx={{ px: 2.5, py: 1.5 }}>
+                      <FormControl fullWidth size="small">
+                        <InputLabel shrink htmlFor="header-branch-view">
+                          Switch branch
+                        </InputLabel>
+                        <NativeSelect
+                          value={branchView.value ?? ''}
+                          inputProps={{ id: 'header-branch-view' }}
+                          onChange={(e) => {
+                            branchView.onChange(e.target.value ? Number(e.target.value) : undefined);
+                            setOpen(false);
+                          }}
+                        >
+                          <option value="">All branches</option>
+                          {branchView.options.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </NativeSelect>
+                      </FormControl>
+                    </CardContent>
+                  )}
                   <Divider />
                   <List component="nav" aria-label="Account" sx={{ p: 0, '& .MuiListItemIcon-root': { minWidth: 32 } }}>
                     {onSwitchBranch && (

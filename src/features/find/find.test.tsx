@@ -12,12 +12,12 @@ describe('find screen', () => {
   it('lists my branch stock; other branches only on request, by name and quantity; axe clean', async () => {
     const { container } = renderApp('/find', { as: 'front_staff' });
     await h1();
-    const card = (await screen.findByText('HP 250 G9')).closest('tr')!;
+    const card = (await screen.findByText('Item One')).closest('tr')!;
     expect(within(card).getByText('Accra Branch:')).toBeTruthy();
     expect(within(card).getByText('3 available')).toBeTruthy();
     expect(within(card).getByText('Low')).toBeTruthy();
     expect(within(card).queryByText('Kumasi Branch')).toBeNull();
-    const btn = within(card).getByRole('button', { name: /other branches for HP 250 G9/ });
+    const btn = within(card).getByRole('button', { name: /other branches for Item One/ });
     expect(btn.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(btn);
     expect(await within(card).findByText('Kumasi Branch')).toBeTruthy();
@@ -39,7 +39,7 @@ describe('find screen', () => {
       }),
     );
     renderApp('/find', { as: 'front_staff' });
-    await screen.findByText('HP 250 G9');
+    await screen.findByText('Item One');
     type('Item name or SKU', ' nothing-here ');
     click('Search');
     expect(await screen.findByText('No items found')).toBeTruthy();
@@ -53,7 +53,7 @@ describe('find screen', () => {
       ),
     );
     renderApp('/find', { as: 'front_staff' });
-    const card = (await screen.findByText('HP 250 G9')).closest('tr')!;
+    const card = (await screen.findByText('Item One')).closest('tr')!;
     fireEvent.click(within(card).getByRole('button', { name: /other branches/ }));
     expect(await within(card).findByText('Your account is not allowed to see this.')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
@@ -79,7 +79,7 @@ describe('find screen', () => {
 
   it('keyboard: Enter in the search box searches', async () => {
     renderApp('/find', { as: 'front_staff' });
-    await screen.findByText('HP 250 G9');
+    await screen.findByText('Item One');
     type('Item name or SKU', 'zzz');
     fireEvent.submit(screen.getByRole('search'));
     expect(await screen.findByText('No items found')).toBeTruthy();

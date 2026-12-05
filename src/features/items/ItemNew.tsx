@@ -1,19 +1,23 @@
 import { Link, useNavigate } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'components/icons';
+import { ArrowLeft, Tag } from 'components/icons';
+import { useCurrentMe } from '../../auth/guards';
 import { api } from '../../api';
 import type { components } from '../../api';
 import { useIdempotencyKey } from '../../api/idempotency';
 import { ApiProblem } from '../../components/ApiProblem';
+import { FirstRun, useFirstRun } from '../../components/FirstRun';
 import { ItemForm } from './ItemForm';
-import { Card, PageHeader } from '../../components/ui';
+import { Card, LinkButton, PageHeader } from '../../components/ui';
 
 /** Add an item. It is always saved as a Draft; the item page then offers Activate. */
 export function ItemNew() {
+  const me = useCurrentMe();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const keys = useIdempotencyKey();
+  const firstRun = useFirstRun();
   const create = useMutation({
     mutationFn: (body: components['schemas']['ItemWrite']) =>
       api('post', '/api/v1/items/', { body, idempotencyKey: keys.forAction(JSON.stringify(body)) }),
@@ -29,16 +33,30 @@ export function ItemNew() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <PageHeader title="Add an item" />
+      <PageHeader
+        title="Add an item"
+        actions={
+          // The route is open to anyone who can manage items, the permission /categories needs too.
+          me.permissions.includes('items.manage') ? (
+            <LinkButton to="/categories" icon={Tag} variant="secondary">
+              Manage categories
+            </LinkButton>
+          ) : undefined
+        }
+      />
       <ApiProblem error={create.error} at={create.submittedAt} />
-      <Card>
-        <ItemForm
-          pending={create.isPending}
-          error={create.error}
-          submitLabel="Save as Draft"
-          onSubmit={(body) => create.mutate(body)}
-        />
-      </Card>
+      {firstRun ? (
+        <FirstRun />
+      ) : (
+        <Card>
+          <ItemForm
+            pending={create.isPending}
+            error={create.error}
+            submitLabel="Save as Draft"
+            onSubmit={(body) => create.mutate(body)}
+          />
+        </Card>
+      )}
       <Box
         component={Link}
         to="/items"

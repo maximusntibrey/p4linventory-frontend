@@ -1,220 +1,227 @@
 # Frontend Requirements
 
-**Status:** Current. Applies to the `p4linventory-frontend` repo only.
+**Status:** Current. Applies to the `p4linventory-frontend` repo only. Updated 2026-11-30 to the verified state and change requests CR1 to CR9 (change requests win over older text).
 
-> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [TASKS](TASKS.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Background only: [5 Detailed Requirements](5-Detailed-Requirements.md), [6 Functional Workflow Specification](6-Functional-Workflow-Specification.md).
+> **Document set.** [README](README.md) · [1 Overview and Sprints](1-Overview-and-Sprints.md) · [2 Frontend](2-Frontend-Requirements.md) · [3 Backend](3-Backend-Requirements.md) · [4 DevOps](4-DevOps-Requirements.md) · [SKILLS](SKILLS.md) · [Gaps and actions](PROJECT_GAPS_AND_ACTIONS.md). Superseded background: [5](5-Detailed-Requirements.md), [6](6-Functional-Workflow-Specification.md).
 
-Everything the user sees and does. Business rules, data, permissions, stock logic and security are in the Backend tab ([3-Backend-Requirements.md](3-Backend-Requirements.md)). Shared decisions, the API contract and the sprint overview are in the Overview and sprints tab ([1-Overview-and-Sprints.md](1-Overview-and-Sprints.md)). Step-by-step tasks are the `F` steps in [TASKS.md](TASKS.md). The frontend never decides a business rule: it shows what the API allows and reports what the API rejects.
+Everything the user sees and does. Business rules, data, permissions, stock logic and security are in the Backend tab ([3-Backend-Requirements.md](3-Backend-Requirements.md)). Shared decisions, the API contract and the sprint overview are in [1-Overview-and-Sprints.md](1-Overview-and-Sprints.md). Tasks are the `F` and `X` rows in `tasks.md` (workspace root, the only task file); this document cites those IDs. The frontend never decides a business rule: it shows what the API allows and reports what the API rejects.
+
+Labels: **built** means verified in the 2026-11-30 audit (static review of code; tests were not re-run). **partial** means built but with parts that contradict the change requests. **planned** carries the task ID. Anything not verified is UNKNOWN.
 
 ## 1. Principles
 
 - One task per screen, with one big primary button.
-- Few fields, plain words, no clutter, no jargon.
-- Mobile-first, because branch staff will often use phones or tablets. It also works well on desktop.
-- Every icon has a short text label beside it, so nobody has to guess.
-- The same simple layout and behaviour for every role.
+- Minimalistic: few fields, plain words, no clutter, no jargon, simple icons.
+- Mobile-first (360 px), because branch staff often use phones or tablets. Works well on desktop.
+- Every icon has a short text label beside it.
+- The same simple layout and behaviour for every role. Menus and buttons come from what the API says the user may do; direct URLs to forbidden screens show a Forbidden page.
+- No hard-coded categories, fields, roles or business rules (CR1, CR2).
 
 ## 2. Look and feel
 
-- **Colour:** white background, grey text and borders, and one accent colour for buttons and links. Green, amber and red appear only for status (in stock, low, out, error).
-- **Type:** one clean font, generous spacing, and large tap targets (at least 44 px).
-- **Icons:** one simple outline set (Lucide is a good fit) used everywhere.
+- **Colour:** white background, grey text and borders, one orange accent (a WCAG AA fill with white text, a light tint, a mid tone for borders and focus). Green, amber and red appear only for status. Details in [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md).
+- **Type:** Bebas Neue for headings, brand and big numbers; Inter for body, forms, tables, IDs and prices; both self-hosted via `@fontsource`. Large tap targets (at least 44 px).
+- **Icons:** one simple outline style, always with a text label. The code uses `@ant-design/icons` today; Lucide was the original proposal and is not installed.
 - **Lists:** tables become simple cards on phones.
-- **Feedback:** short confirmation messages, friendly empty screens, and errors in plain words, for example "That quantity is more than the stock at this branch."
-- **Mode:** light mode only for now. Dark mode can come later.
+- **Feedback:** short confirmations, friendly empty screens, errors in plain words.
+- **Mode:** light mode only for now.
 
 ## 3. Layout and navigation
 
-- **Top bar:** current branch name, the user's ID, a switch-branch icon, and logout.
-- **Navigation:** a bottom tab bar on phones and a slim icon rail on desktop, with at most 5 items per role. Menus are built from what the API says the user may do.
+- **Top bar:** current branch name, user ID, switch-branch control (Front Staff), notification bell (planned F15.9; the bell in the code is a template leftover, not verified as wired), and logout.
+- **Navigation:** built from the menu and home links returned by `/auth/me/` (built). A bottom tab bar on phones and a slim rail on desktop, at most 5 items, extra entries under "More" / "Configure". There is no client-side role table.
+- **Planned menu per role (CR2, CR9; task F13.2, F12.1, X13.1):**
 
-| Role | Menu |
+| Role | Menu entries (planned) |
 |---|---|
-| Front Staff | Sell (cart), Find (magnifier), Stock (boxes), Receive (inbox) |
-| Branch Admin | Home (house), Sell, Find, Stock, Receive |
-| Warehouse Admin | Home, Items (tag), Receive stock (inbox), Dispatch (truck), Find |
-| Super Admin | Home, Items, Warehouse (boxes), Branches (store), Users (people). The activity log (clock), Sell, Find and Receive are opened from Home. |
+| Super Admin | Home, Items, Categories, Warehouse, Stock, Sales, Reports, Audit log, Users, Branches, Price requests |
+| Warehouse Admin | Home, Items, Categories, Warehouse, Stock, Reports (stock), Price requests, Audit log (warehouse users) |
+| Branch Admin | Home, Items, Warehouse (own assignments), Receive, Transfer, Sell, Sales, Stock, Reports, My price requests, Audit log (own branch users) |
+| Front Staff | Sell, Sales (own branch), Find, Stock, Items |
 
-Other icons: arrows for switching branch, bell for notifications (later).
+The real `/me` menu per role is UNKNOWN until X13.1 verifies it. The Category Manager has no icon key in the code today (`byKey` has no `categories`), so it is reachable only if the server menu lists it or by URL; F13.2 fixes that.
 
-**Role switcher (Sprint 5).** A user with more than one role sees a role switcher in the top bar. Switching changes the whole view to the selected role: its menu, its home dashboard and its screens. The top bar always shows the role in use.
+- **Role switcher** for users with more than one role: planned F23.1 (Sprint 5).
 
-## 4. Screens
+## 4. Definition of finished for every screen (CR9)
 
-### 4.1 Login and branch selection (MVP)
+A screen counts as finished only when all of these hold. F15.15 adds one test per screen and a checklist; X15.9 fails CI on a `ComingSoon` placeholder or mock data in production paths.
 
-- Login form with user ID and password, clear error messages, and a message when too many attempts are made.
-- Front staff then pick their working branch from the branches they may use. The top bar shows it, and the switch icon changes it at any time. Other users go straight to their default workspace.
+1. Appears in the menu of the roles that may use it, and in no other role's menu.
+2. Route guard with a Forbidden page for roles without permission (direct URL).
+3. Uses the real API through the typed client. Mock handlers exist only for tests and opt-in dev mode; production builds force real mode.
+4. Handles loading, empty, error and forbidden states (loading skeleton, friendly empty state, retry on error, Forbidden).
+5. Form validation with plain-language errors mapped from the API, no business rule duplicated in the frontend.
+6. Minimalistic design with simple, labelled icons.
+7. Works at 360 px, tap targets at least 44 px, keyboard operable, axe check passes.
+8. At least one frontend test (vitest and MSW).
+9. Included in the 10-step end-to-end flow (X15.4 to X15.8).
 
-### 4.2 Dashboard (MVP, basic)
+## 5. Screens (full CR9 list with verified status)
 
-- A few big numbers (stock per branch, quantities in transit, low stock) and a short recent-activity list. No charts in the MVP.
+Status as of 2026-11-30. "Built" rows still need CR rework where noted.
 
-### 4.3 Items (MVP, specifications added from Sprint 3)
+| Screen | Status | Task IDs and notes |
+|---|---|---|
+| App shell (role menu, Front Staff branch selector) | Built (menu from `/me`; Front Staff branch picker). Categories entry missing | F13.2, F12.1, X13.1 |
+| Login, forced password change, account password | Built | Sprint 1 |
+| Branches, Users (one-time password shown once) | Built | Sprint 1; role assignment F23.1 |
+| Category Manager (create, rename, reorder, deactivate and reactivate, empty state) | Built (F11.1), not in menu | F13.2 |
+| Attribute Manager | Partial: label, key, type, options, required, active and reorder built; unit, searchable, show-in-list, help text and date type missing | F13.5 |
+| Dynamic item list (columns and filters from attributes) | Partial: columns only for the first three attributes when a category is chosen; no attribute filters; fixed Brand column and filter; single "Selling price" column | F11.3 (remainder), F14.3 |
+| Add and Edit Item (dynamic fields) | Partial: dynamic category attributes built (F11.2); wrong parts are the mandatory Brand select, the single "Selling price" field, one image only, no notes | F14.3, F14.6, F15.14 |
+| Item detail | Partial: shows brand, single price, average cost for permitted roles and branch availability; no range, no branch prices | F14.5 |
+| Price section and branch overrides on the item form | Planned | F14.6, F15.2 |
+| BA Request price change; BA My requests (withdraw); SA and WA requests list with approve and reject | Missing (P2) | F15.10 |
+| Warehouse page (total, unassigned, in transit, assigned per item; attribute search and filters; low and zero flags) | Missing: `/warehouse` is a "Not built yet" placeholder | F14.7 |
+| Intake form (creates unassigned stock) | Partial: goods receipts screen built on the old supplier and cost model | F14.8 |
+| Assign to branches (several branches in one action, over-assignment blocked) | Partial: single-destination dispatch form | F14.11 |
+| Assignments list (with status) | Partial: dispatches list | F15.3 |
+| Adjustment form (damage, loss, found, count) and movement history | Missing (the contract has `/stock/movements/`, no screen uses it) | F15.4 |
+| BA incoming assignments: approve or reject | Partial: receive screens built, reject needs a reason; outcome wording still follows the old shortfall model | F13.1, F15.3 |
+| BA branch transfer (own-branch stock to another branch) | Partial: same dispatch form | F14.4 |
+| Receipt approve or reject screen | Partial, see incoming assignments | F13.1, F14.4 |
+| Sell screen (customer info, price per line) | Partial: lines, quantity and payment method built; no customer fields, no per-line price, price comes from the single price list | F14.10, F15.12, F15.11 (P2 repeat-customer picker) |
+| Sale confirmation | Partial: inline summary, no receipt number | F14.10, F15.5 |
+| Sales list and sale detail | Partial: list with expandable lines; no detail route, no customer column | F15.5 |
+| E-receipt view and PDF download | Missing | F15.5 |
+| Share by email and by secure link | Missing | F15.6 |
+| Public receipt page (no login, no navigation, mobile friendly, expired-link message) | Missing | F15.6 |
+| Void screen (reason, new receipt or credit note) | Partial: "Cancel" with reason built, no reversal receipt | F15.7 |
+| Reports page (Sales and Stock tabs per role, history daily, weekly, monthly, on-demand range, PDF and CSV or Excel download) | Missing (only an audit-log CSV export exists) | F15.8 |
+| Audit log screen (per-role scope, SA filters, before and after) | Partial: built with filters user, branch, action, target, date and CSV export; scope is server-side; missing job-type and role filter, before and after rendering and the new event kinds | F14.1, F14.9 |
+| Notifications (bell wired to the single notification system) | Missing | F15.9, later F19.1 |
+| Dashboard (built) | Built, with two "planned" placeholder cards (Stock value at cost, Items without a selling price) to remove | F16.1 |
+| Find, CSV import, Stock, Shortfalls | Built. Import still expects laptop-era columns; Shortfalls follows the old model | F15.13, F13.1 |
+| Fresh-install empty states | Partial: categories and items have them; no "create a category" / "ask an admin" prompt on Add Item, Home, Stock, Warehouse | F13.3 |
+| Role-by-screen test matrix | Missing | X15.3, F15.15 |
+| 10-step end-to-end flow | Missing | X15.4, X15.5, X15.6, X15.7, X15.8, X15.10 |
 
-- **List:** search box, filters (category, brand, condition, status), pagination, status badges, and cards on phones. Cost price is shown only when the API returns it.
-- **Add and edit:** a category-driven form. Choosing a category and sub-type loads that category's field definitions from the API and shows only those fields, grouped in collapsible sections. Inline validation, save as Draft, activate when valid, warnings for duplicates and for a selling price below cost.
-- **Images:** one image in the MVP; several with a primary image, plus spec-sheet documents, from Sprint 3. Clear messages for wrong type or size.
-- **Warranty terms (Sprint 3):** warranty type (manufacturer, shop or none) and period in months on the item form.
+## 6. Screen requirements in detail
 
-### 4.4 Stock (MVP)
+### 6.1 Login and branch selection (built)
 
-- Stock by location (the warehouse and each branch) with a low-stock flag and search.
+Login with user ID and password, clear errors, throttling message. Front Staff pick their working branch after login; the top bar shows it and the switch control changes it. Switching drops cached branch-scoped data. Other users go to their default workspace. Forced password change at first login (built).
 
-### 4.5 Find (MVP)
+### 6.2 Category Manager and Attribute Manager (CR1; Category Manager built, Attribute Manager partial)
 
-- Search by name, SKU, brand or model. The result card shows stock at my branch, plus a list of other branches with branch name and quantity only.
+- Visible to Super Admin and Warehouse Admin only (CR2). Others get Forbidden.
+- Fresh install: no categories. SA and WA see "Create your first category"; everyone else sees "Ask an admin to set up categories" (F13.3).
+- Categories: create, rename, reorder, deactivate and reactivate. A category with items is never hard-deleted.
+- Attributes per category: label, internal key (auto, unique in the category), type (text, number, yes or no, date, single-select, multi-select), required, unit, options, searchable or filterable, show-in-list, order, help text. Deactivate instead of delete. The type is locked once values exist. Options can be added; removing an option in use is blocked and the server message is shown clearly. Brand, type, model and specs are ordinary attributes (F13.5, F14.3).
 
-### 4.6 Receive stock into the warehouse (MVP, Warehouse Admin)
+### 6.3 Dynamic item list, Add and Edit Item, item detail (CR1, CR6, CR8)
 
-- Supplier name, then item lines (search an item, enter quantity and cost), review and confirm. A success message shows the receipt reference.
+- **List:** search (name, SKU, searchable attributes), category filter, status, and type-aware filters for the category's searchable attributes (select, multi-select, yes or no, number range, date). Columns come from show-in-list attributes. Changing the category changes columns and filters. No hard-coded field (F11.3 remainder).
+- **Add and Edit:** core fields name, SKU, category, status, pictures (several, F15.14) and notes, plus the category's attributes rendered by type, with unit and help text, validated by the server. **Price section:** base minimum and maximum (0 < min <= max; the maximum is the list price) and "Different price for specific branches" with a bulk branch picker and per-branch min and max, prefilled from the base range, reason required for each override (F14.6). Visible to Super Admin and Warehouse Admin only. With zero categories the form shows the first-run prompt.
+- **Detail:** specs, stock per branch, effective price by branch, history, deactivate item (F14.5). Super Admin and Warehouse Admin see all ranges; Branch Admin and Front Staff see only the effective range of their own selling branch; other branches show the maximum only. The frontend never fetches base ranges for roles that must not see them (CR8, X14.1).
+- **Cost** is shown only when the API returns it (Super Admin and Warehouse Admin).
 
-### 4.7 Dispatch to a branch (MVP, Warehouse Admin)
+### 6.4 Warehouse module (CR7)
 
-- Choose the branch, add lines with quantities (showing what is available), and confirm. A list shows each dispatch and its status.
+- **Warehouse page** (SA, WA full; BA only own-branch assignments; FS Forbidden): per item total, unassigned, in transit, assigned; search and filters by category attributes; low and zero flags (F14.7).
+- **Intake** (SA, WA): creates unassigned stock (F14.8).
+- **Assign to branches** (SA, WA): one action, one or more branches with a quantity each; over-assignment is blocked with a clear message; assigned stock stays with the warehouse until the receiving Branch Admin approves (F14.11).
+- **Assignments list** with status (F15.3).
+- **Adjustments** (damage, loss, found, count) with a mandatory reason, append-only, and the **movement history** (F15.4).
+- **Incoming assignments** for Branch Admin: approve or reject; rejection needs a reason, the status becomes Rejected and the stock returns to the sender. The wording says so (F13.1, F15.3).
+- **Branch transfer** (SA; BA own-branch stock only): assign own-branch stock to another branch (F14.4). WA and FS do not see it.
 
-### 4.8 Branch receiving (MVP)
+### 6.5 Sell, sales, e-receipts (CR5, CR8)
 
-- A list of what is waiting at the working branch. Opening one shows each line with the quantity received, pre-filled with the quantity sent, a "Received all" shortcut, and a note for any shortfall. Shortfalls are clearly highlighted.
-- Open shortfalls are listed with a resolve action (return to sender, confirm loss, record damage) with a mandatory note. The action is shown to admin roles (Super Admin, Warehouse Admin, Branch Admin) when the API allows it, never to front staff. (MVP, from Sprint 2.)
+- **Sell** (SA, BA own branch, FS at the selected branch; not WA): item lines with quantity and a price per line prefilled with the maximum; the seller may lower it. The range hint is shown only to roles allowed to see it; an out-of-range price shows the server's error inline. The sale is rejected server-side if any line is outside the effective range, and no role is exempt. Customer block: name and contact required, email optional but prompted, format validation, consent wording shown (F14.10, F15.12). A repeat-customer picker by phone is P2 (F15.11).
+- **Sale confirmation** shows the receipt number and links to the e-receipt.
+- **Sales list and detail** (scoped per role): lines, totals, customer details only for roles that can view the sale (F15.5).
+- **E-receipt** view and PDF download (anyone who can view the sale); it never shows the minimum price or a discount against the range (F15.5). **Share** by email and by a secure, expiring, revocable link (F15.6). **Public receipt page** outside the login, mobile friendly, no navigation, with an expired or revoked link message (F15.6).
+- **Void or reverse** (SA, BA own branch): reason required, shows the new receipt or credit note; FS and WA do not see it. Completed sales are never edited in place (F15.7).
 
-### 4.9 Sell (MVP)
+### 6.6 Reports (CR5c, F15.8)
 
-- Search and select items, enter quantities, see a running list and total, choose a payment method, and confirm. About three steps. A clear message appears if a quantity is more than the stock available.
+One Reports page. Tabs per role: Sales (SA all branches with branch, category and staff filters; BA own branch) and Stock (SA, WA all branches and warehouse; BA own branch). WA sees Stock only; FS has no Reports. History lists for daily, weekly and monthly reports with download, an on-demand form for any range, PDF and CSV or Excel downloads, and a generating status. Reports are immutable and downloads are audit-logged by the server.
 
-### 4.10 Sales list and cancel (MVP)
+### 6.7 Audit log (CR4, F14.1, F14.9)
 
-- Sales for the branch, with a cancel action for Super Admin and Branch Admin that asks for a reason. Cancelled sales show a badge. Sale statuses are Completed, Cancelled, Refunded and Exchanged (the last two from Sprint 7).
+Super Admin: everything with filters (job type or role, date range, branch, action type, user). Warehouse Admin: warehouse users only. Branch Admin: own-branch users only. Front Staff: no menu entry, no page, 403 shows Forbidden. Read-only, with who, what, when and before and after values. No audit widget, link or export for roles outside their scope (the Dashboard renders no audit data today; to be confirmed by F14.9).
 
-### 4.11 Import (MVP)
+### 6.8 Price change requests (CR6b, P2, F15.10)
 
-- Upload a CSV, see a preview and an error report with row numbers, then confirm the import.
+Branch Admin submits for the own branch (item, proposed max and min, reason), sees "My requests" and can withdraw. Super Admin and Warehouse Admin list pending requests and approve or reject (reason required on reject). One pending request per item per branch. Decisions notify through the single notification system.
 
-### 4.12 Users and branches (MVP, Super Admin)
+### 6.9 Notifications (F15.9, F19.1)
 
-- Lists and add or edit forms. The auto-generated ID is shown after a user is created. Actions to deactivate a user and reset a password, and branch management.
+One in-app notification system (D14): assignments, decisions and requests. The bell and unread badge are wired to it; the center page follows in Sprint 4.
 
-### 4.13 Activity log (MVP)
+### 6.10 Find, Stock, Import, Users and branches (built)
 
-- A simple list, filterable by user, branch, action and date.
+- **Find:** search by name, SKU and searchable attributes; stock at the working branch plus other branches with branch name, quantity and maximum price only.
+- **Stock:** stock by location with a low-stock flag and search.
+- **Import:** CSV upload, preview, error report with row numbers, confirm. Must move to generic category and attribute columns, no `condition` (F15.13).
+- **Users and branches:** lists, forms, auto-generated ID, deactivate, reset password with a one-time password shown once.
 
-### 4.14 Screens added in later sprints
+### 6.11 Fresh install and empty states
 
-Branch transfers (send and receive, with shortfalls), stock adjustments and reversals with approval, a notification centre with a badge, branch access requests and role assignment, price history, price lists and branch overrides, discounts, receipts (print and share), customer details, split payments, daily close, returns and refunds, reports, inspection and grading on receiving, supplier records, and API key management.
+A fresh install has no categories, items or stock. Every list and the Home screen show a friendly empty state with the next step for the role (F13.3). No seeded categories in production code or mocks (F13.4).
 
-## 5. Forms and messages
+## 7. Forms and messages
 
 - Inline validation next to each field, with plain-language messages taken from the API's errors.
-- Confirmation messages after saving, friendly empty states, and a confirm step for risky actions (cancel a sale, deactivate a user).
-- Session expiry sends the user to login with a clear message, and no work is lost silently.
+- Confirmation messages after saving, friendly empty states, and a confirm step for risky actions (void a sale, deactivate a user, deactivate a category).
+- Session expiry sends the user to login with a clear message.
+- No personal data (customer name, contact, email) in the console, in URLs or in logs (X15.1).
 
-## 6. Responsive design and accessibility
+## 8. Responsive design and accessibility
 
 - Works at 360 px phone width, on tablets and on desktop, with no sideways scrolling.
-- Tap targets of at least 44 px, full keyboard navigation, readable colour contrast, and status never shown by colour alone.
+- Tap targets of at least 44 px, full keyboard navigation, readable colour contrast, status never shown by colour alone.
 - Every icon has a text label. English only for now.
 
-## 7. Performance and reliability
+## 9. Performance and reliability
 
 - Lists are paginated and search is debounced. Loading states are shown, and errors offer a retry.
-- No business logic is duplicated in the frontend.
+- No business logic is duplicated in the frontend. Money is handled as strings and cents, never floats. Writes carry idempotency keys.
 
-## 8. Frontend tests
+## 10. Frontend tests
 
-- **Component tests:** the category-driven item form and its validation, lists and filters, the sell flow, and the receiving flow.
-- **End-to-end smoke test against staging:** log in, pick a branch, add an item, receive stock, dispatch, receive at the branch, sell, and find.
-- **UI checks:** no sideways scroll at 360 px, every icon labelled, main flows work with the keyboard alone.
-- Tests run against mock responses in CI, and against the real backend at the end of each sprint.
+- **Component and integration tests** (vitest, React Testing Library, MSW, axe): about 35 test files exist covering the built features. Planned: one test per CR9 screen and a role-by-screen matrix (F15.15, X15.3).
+- **End-to-end:** Playwright specs exist per feature, in mock mode and in real-API mode against the local backend. Planned: the 10-step CR9 flow in real-API mode (X15.4 to X15.8): create category and attributes, item with range and branch range, warehouse intake, assign to two branches (one approves, one rejects), sale with customer details and range checks, PDF, email and link share, reports per role, price change request, audit per role, and forbidden screens per role.
+- Security tests: minimum-price leak (X14.1), customer PII leak (X15.1), public link abuse (X15.2).
+- Tests run against mock responses in CI and against the real backend at the end of each sprint. Mocks must be empty by default, with no laptop-era fixtures (F13.4).
 
-## 9. Frontend sprint plan (5-day sprints)
+## 11. Frontend plan by sprint
 
-### Sprint 1 (Days 1 to 5)
+The plan and day schedule live in `tasks.md`; this is a summary.
 
-- **Day 1:** UI kit (colours, spacing, icon set, buttons, cards, form fields, status badges, top bar, navigation); repo, environments and CI; app shell; API client built from the contract, with mock responses.
-- **Day 2:** login screen, layout, route guards, menu per role.
-- **Day 3:** working-branch selection and switching; branch management screens; user management screens; dashboard shell.
-- **Day 4:** item list, add and edit screens (form built from the item field definitions, one image); stock screen.
-- **Day 5:** receive stock, dispatch and branch receiving screens; screens for what is waiting at each branch.
+- **Sprints 1 and 2 (Days 1 to 10):** built and verified; MVP `v1.0.0`.
+- **Sprint 3 (Days 11 to 15), `v1.1.0`:**
+  - Day 11 (done or partial): F11.1, F11.2 done; F11.3 partial; F11.4 and X11.1 close-out open.
+  - Day 13: F13.2 shell, F13.3 empty states, F13.4 neutral mocks, F13.5 attribute fields.
+  - Day 14: F14.2 contract 0.10.0 sync, F14.3 remove Brand, F11.3 filters, F12.1 role guards, F13.1 rejection UI, F14.1 audit screen, F14.4 branch transfer and approval, F14.5 item detail, F14.6 price section, F14.7 warehouse page, F14.8 intake, F14.9 audit sweep, F14.10 sell screen, F14.11 assign to branches.
+  - Day 15: F15.2 effective price, F15.3 assignments, F15.4 adjustments and history, F15.5 sales and e-receipt, F15.6 share and public page, F15.7 void, F15.8 reports, F15.9 notifications, F15.10 price requests, F15.11 repeat customer, F15.12 consent and masking, F15.13 CSV, F15.14 pictures, F15.15 screen tests, F15.1 release check, and X15.x end-to-end flows.
+- **Sprint 4 (Days 16 to 20), `v1.2.0`:** F16.1 remove dashboard placeholders, F16.2 exclude the MSW worker from dist, F18.1 branch adjustments and reversals, F19.1 notification centre.
+- **Sprint 5 (Days 21 to 25), `v1.3.0`:** F22.1 branch access requests, F23.1 role assignment and role switcher, F24.1 paginated pickers.
+- **Sprint 6 (Days 26 to 30), `v2.1.0`:** F27.1 split payments, F28.1 daily close, F29.1 returns and refunds.
+- **Sprint 7 (Days 31 to 35), `v2.2.0`:** F32.1 role dashboards and sales history filters, F33.1 price history, F34.1 activity and movement history.
+- **Sprint 8 (Days 36 to 40), `v2.3.0`:** F37.1, F38.1, F39.1 extended report screens.
+- **Sprint 9 (Days 41 to 45), `v2.4.0`:** F42.1 export buttons.
+- **Sprint 10 (Days 46 to 50), `v2.5.0`:** F47.1 API key management, F48.1 remove template baggage and unused dependencies.
+- **Sprint 11 (Days 51 to 55), `v2.6.0`:** F52.1 inspection and grading, F53.1 supplier screens, F55.1 final acceptance.
 
-### Sprint 2 (Days 6 to 10)
+## 12. Frontend acceptance criteria
 
-- **Day 6:** sell screen, sales list, find screen, CSV import screen, cancel sale action.
-- **Day 7:** dashboards and activity log screens; shortfall list and resolve screen for dispatch shortfalls.
-- **Day 8:** component and end-to-end tests; bug fixes from testing.
-- **Day 9:** UI consistency pass, accessibility check, list performance check, and fixes.
-- **Day 10:** short user guide and walkthrough, and checks on the live frontend. MVP release (`v1.0.0`).
+### Sprint 3 (`v1.1.0`, CR9 exit criteria, X15.10)
 
-### Sprint 3 (Days 11 to 15)
+- Every screen in section 5 meets the definition of finished in section 4 and is reachable from the menu of the right roles only.
+- A fresh install shows empty states; a Super Admin creates a category and attributes, then an item with a base range and a branch range.
+- Warehouse intake, assignment to two branches, approval and rejection (stock returns to the sender) work through the screens.
+- A sale with customer details is validated against the branch range (out of range blocked, in range completes), produces an e-receipt with PDF download, email and link share, and the public page opens without login.
+- Reports and audit logs show per-role scope; Front Staff see neither.
+- No `brand`, `condition` or laptop-era field remains in production code; no placeholder screens; no mock data in production paths.
+- The signed checklist is recorded in `tasks.md`.
 
-- **Day 11:** fixes from real MVP use and UI polish from feedback.
-- **Day 12:** laptop specification form sections and laptop filters.
-- **Day 13:** part specification forms, compatibility picker, and "parts for laptop model X" search.
-- **Day 14:** accessory forms and filters; warranty terms on the item form, and the warranty end date shown on the sale and in the sales list.
-- **Day 15:** product and variant screens; several images with a primary image, and spec-sheet upload. Release `v1.1.0`.
+### Phase 1 complete (`v1.3.0`)
 
-### Sprint 4 (Days 16 to 20)
+- Role switcher, notification centre, branch access requests and branch-level adjustments work end to end.
 
-- **Day 16:** branch transfer screen: send.
-- **Day 17:** branch transfer screen: receive, with shortfalls; the Sprint 2 resolve screen extended to branch transfers.
-- **Day 18:** stock adjustment and reversal screens with approval.
-- **Day 19:** notification centre and badge.
-- **Day 20:** buffer, regression and release. Release `v1.2.0`.
+### Phase 2 complete (`v2.6.0`)
 
-### Sprint 5 (Days 21 to 25)
-
-- **Day 21:** branch access request and approval screens.
-- **Day 22:** role assignment screen, and the role switcher for users with more than one role.
-- **Day 23:** price history, manage prices, and below-cost warning display.
-- **Day 24:** user activity and stock movement history screens.
-- **Day 25:** accessibility review, UI test pass, documentation and release `v1.3.0`. Phase 1 complete.
-
-### Sprint 6 (Days 26 to 30)
-
-- **Day 26:** price list screens.
-- **Day 27:** branch price override screens.
-- **Day 28:** discount entry in the sell screen.
-- **Day 29:** receipt view (print and share), including the warranty end date for warranty-bearing items.
-- **Day 30:** customer details in the sell screen. Release `v2.1.0`.
-
-### Sprint 7 (Days 31 to 35)
-
-- **Day 31:** split payment entry.
-- **Day 32:** daily close screen.
-- **Day 33:** returns and refunds screens.
-- **Day 34:** sales history filters and role dashboards.
-- **Day 35:** polish and release `v2.2.0`.
-
-### Sprint 8 (Days 36 to 40)
-
-- **Day 36:** sales reports.
-- **Day 37:** stock reports.
-- **Day 38:** receipt, supplier, transfer and shortfall reports.
-- **Day 39:** adjustment and reversal history, stock valuation and margin.
-- **Day 40:** export buttons and release `v2.3.0`.
-
-### Sprint 9 (Days 41 to 45)
-
-- **Day 41:** API key management screen.
-- **Day 42:** inspection and grading on the receiving screen.
-- **Day 43:** buffer (warranty terms moved to Sprint 3).
-- **Day 44:** supplier screens.
-- **Day 45:** polish, final review and release `v2.4.0`. Phase 2 complete.
-
-## 10. Frontend acceptance criteria
-
-### MVP
-
-- Each role sees only its own menu, and the interface works at 360 px width.
-- A user can log in, pick a branch (front staff), add and edit an item, see stock, receive stock, dispatch, receive at a branch, sell, cancel a sale (allowed roles), resolve a dispatch shortfall (allowed roles), find an item with other branches' quantities, import a CSV and view the dashboard and activity log.
-- Every icon has a label, and the main flows work with a keyboard alone.
-
-### Phase 1 complete
-
-- All item specification forms (laptops, parts, accessories), including warranty terms, several images and spec sheets, are built from the API's field definitions and filter correctly.
-- A user with more than one role can switch role, and the whole view changes to that role.
-- Transfers, adjustments, notifications and access requests work end to end through the screens.
-
-### Phase 2 complete
-
-- Selling screens cover price lists, discounts, receipts, customer details, split payments, daily close and refunds.
-- Reports and exports are available to the right roles, and API key management works.
+- Split payments, daily close, returns and refunds, extended reports and exports, API key management, inspection and grading, and supplier records are built and tested.

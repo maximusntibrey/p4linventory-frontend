@@ -20,6 +20,7 @@ const as = (role: MockRole) => {
 };
 const sale = (quantity = 1) => ({
   payment_method: 'cash',
+  customer: { name: 'Esi Test', phone: '024 123 4567' },
   lines: [{ item_id: 1, quantity }],
 });
 const availableAtAccra = () =>
@@ -143,7 +144,7 @@ describe('sales mock enforces the contract', () => {
 describe('checkCsv (the mock of the server dry run)', () => {
   const head = 'sku,name,category,condition,opening_quantity,unit_cost';
   it('counts new and existing items and the opening quantity', () => {
-    const r = checkCsv(`${head}\nSKU-000001,,,,5,900.00\n,Dell 5420,Laptop,used,3,700`, [
+    const r = checkCsv(`${head}\nSKU-000001,,,,5,900.00\n,Item Four,Category One,used,3,700`, [
       'SKU-000001',
     ]);
     expect(r).toMatchObject({
@@ -155,9 +156,10 @@ describe('checkCsv (the mock of the server dry run)', () => {
     });
   });
   it('reports errors with the CSV row number (header is row 1)', () => {
-    const r = checkCsv(`${head}\nSKU-000001,,,,x,900.00\n,Dell,Laptop,used,3,abc\n,,,,1,1`, [
-      'SKU-000001',
-    ]);
+    const r = checkCsv(
+      `${head}\nSKU-000001,,,,x,900.00\n,Item Four,Category One,used,3,abc\n,,,,1,1`,
+      ['SKU-000001'],
+    );
     expect(r.errors.map((e) => [e.row, e.field])).toEqual([
       [2, 'opening_quantity'],
       [3, 'unit_cost'],
@@ -193,4 +195,205 @@ describe('costed sales mock (contract 0.4.1)', () => {
       expect((await send('GET', '/api/v1/costed-sales/1/')).status).toBe(403);
     },
   );
+});
+
+describe('sales mock: customer and price range (contract 0.10.0)', () => {
+  const withLine = (line: object, extra: object = {}) => ({
+    ...sale(1),
+    ...extra,
+    lines: [{ item_id: 1, quantity: 1, ...line }],
+  });
+  it('a customer with a name and a Ghana phone is required (400 on customer.*)', async () => {
+    as('front_staff');
+    const res = await send('POST', '/api/v1/sales/', {
+      ...sale(1),
+      customer: { name: '', phone: '12' },
+    });
+    expect(res.status).toBe(400);
+    const fields = (await res.json()).errors.map((e: { field: string }) => e.field);
+    expect(fields).toEqual(['customer.name', 'customer.phone']);
+  });
+  it('the phone is the identity: every Ghana format reuses the customer, a new number creates one', async () => {
+    as('front_staff');
+    const before = mockStore.customers.length;
+    for (const phone of ['024 123 4567', '+233 24 123 4567', '233241234567']) {
+      const res = await send('POST', '/api/v1/sales/', {
+        ...sale(1),
+        customer: { name: 'Different', phone },
+      });
+      expect(res.status).toBe(201);
+      expect((await res.json()).customer).toMatchObject({ id: 1, name: 'Akua Serwaa' });
+    }
+    expect(mockStore.customers).toHaveLength(before);
+    // the three sales above used the Accra stock; top it up so the new-number sale is not refused
+    const row = mockStore.stock.find((r) => r.location_id === 2 && r.item_id === 1)!;
+    row.on_hand += 10;
+    row.available += 10;
+    const fresh = await send('POST', '/api/v1/sales/', {
+      ...sale(1),
+      customer: { name: 'New', phone: '055 999 8888' },
+    });
+    expect((await fresh.json()).customer).toMatchObject({ id: before + 1, phone: '+233559998888' });
+  });
+  it('unit_price defaults to the maximum; inside the range it is kept and the discount is shown', async () => {
+    as('front_staff');
+    const def = await (await send('POST', '/api/v1/sales/', sale(1))).json();
+    expect(def.lines[0]).toMatchObject({
+      unit_price: '1250.00',
+      max_price: '1250.00',
+      discount: '0.00',
+    });
+    const cut = await (
+      await send('POST', '/api/v1/sales/', withLine({ unit_price: '1000.00' }))
+    ).json();
+    expect(cut.lines[0]).toMatchObject({
+      unit_price: '1000.00',
+      discount: '250.00',
+      line_total: '1000.00',
+    });
+  });
+  it('a price outside the branch range is 400 for every role and the message names no bound', async () => {
+    for (const role of ['front_staff', 'branch_admin', 'super_admin'] as const) {
+      as(role);
+      mockSession.workingBranch = mockStore.branches[1];
+      for (const unit_price of ['999.99', '1250.01']) {
+        const res = await send('POST', '/api/v1/sales/', withLine({ unit_price }));
+        expect(res.status).toBe(400);
+        const text = JSON.stringify(await res.json());
+        expect(text).toContain('lines.0.unit_price');
+        expect(text).not.toMatch(/1000|1250|minimum|maximum/i);
+      }
+    }
+  });
+  it('a branch override replaces the base range at that branch', async () => {
+    as('front_staff');
+    mockStore.overrides[1] = [
+      {
+        branch_id: 2,
+        branch_name: 'Accra Branch',
+        min_price: '1100.00',
+        max_price: '1200.00',
+        reason: 'r',
+        updated_at: 'x',
+      },
+    ];
+    const def = await (await send('POST', '/api/v1/sales/', sale(1))).json();
+    expect(def.lines[0].unit_price).toBe('1200.00');
+    expect((await send('POST', '/api/v1/sales/', withLine({ unit_price: '1050.00' }))).status).toBe(
+      400,
+    );
+  });
+  it('an item with a price but no minimum cannot be sold (400 on that line)', async () => {
+    as('front_staff');
+    Object.assign(mockStore.items[0], { min_price: null, needs_minimum: true });
+    const res = await send('POST', '/api/v1/sales/', sale(1));
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toContain('lines.0.unit_price');
+  });
+  it('items show each role its own range: SA and WA base, BA own branch, FS maximum only, CW no minimum', async () => {
+    const read = async (role: MockRole) => {
+      as(role);
+      return (await (await send('GET', '/api/v1/items/1/', undefined, null)).json()) as {
+        min_price?: string;
+        max_price?: string;
+      };
+    };
+    expect(await read('super_admin')).toMatchObject({ min_price: '1000.00', max_price: '1250.00' });
+    expect(await read('warehouse_admin')).toMatchObject({
+      min_price: '1000.00',
+      max_price: '1250.00',
+    });
+    expect(await read('branch_admin')).toMatchObject({
+      min_price: '1000.00',
+      max_price: '1250.00',
+    });
+    const fs = await read('front_staff');
+    expect(fs.max_price).toBe('1250.00');
+    expect(fs).not.toHaveProperty('min_price');
+    expect(await read('central_warehouse')).not.toHaveProperty('min_price');
+  });
+});
+
+describe('customers mock scope (contract 0.10.0)', () => {
+  const get = async (path: string) => (await send('GET', path, undefined, null)).json();
+  it('SA and WA see every customer; BA and FS only those with a sale at their branch; CW is 403', async () => {
+    as('super_admin');
+    expect((await get('/api/v1/customers/')).count).toBe(3);
+    as('warehouse_admin');
+    expect((await get('/api/v1/customers/')).count).toBe(3);
+    as('front_staff');
+    expect((await get('/api/v1/customers/')).count).toBe(2);
+    as('branch_admin');
+    expect((await send('GET', '/api/v1/customers/3/', undefined, null)).status).toBe(404);
+    as('central_warehouse');
+    expect((await send('GET', '/api/v1/customers/', undefined, null)).status).toBe(403);
+  });
+  it('edits are for SA and WA only, and the phone cannot change', async () => {
+    as('branch_admin');
+    expect((await send('PATCH', '/api/v1/customers/1/', { name: 'X' })).status).toBe(403);
+    as('warehouse_admin');
+    const ok = await send('PATCH', '/api/v1/customers/1/', { name: 'Akua S.', phone: '000' });
+    expect(await ok.json()).toMatchObject({ name: 'Akua S.', phone: '+233241234567' });
+  });
+  it('history summarises completed sales only and scopes to the own branch', async () => {
+    as('super_admin');
+    const h = await get('/api/v1/customers/2/sales/');
+    expect(h.summary.sales_count).toBe(0);
+    expect(h.sales[0].status).toBe('cancelled');
+    const k = await get('/api/v1/customers/1/sales/');
+    expect(k.summary).toMatchObject({ sales_count: 1, lifetime_spend: '1250.00' });
+  });
+});
+
+describe('assignments, transfers and rejection mock (contract 0.10.0)', () => {
+  it('an assignment over what is available is 409 naming the branch and line; nothing is reserved', async () => {
+    as('super_admin');
+    const res = await send('POST', '/api/v1/assignments/', {
+      branches: [
+        { destination_id: 2, lines: [{ item_id: 1, quantity: 6 }] },
+        { destination_id: 3, lines: [{ item_id: 1, quantity: 6 }] },
+      ],
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).errors[0].field).toBe('branches.1.lines.0.quantity');
+    expect(mockStore.stock.find((r) => r.location_id === 1)!.reserved).toBe(2);
+  });
+  it('a transfer from a warehouse to a branch is 400 (an assignment); a Branch Admin only moves own stock', async () => {
+    as('super_admin');
+    const bad = await send('POST', '/api/v1/transfers/', {
+      origin_id: 1,
+      destination_id: 2,
+      lines: [{ item_id: 1, quantity: 1 }],
+    });
+    expect(bad.status).toBe(400);
+    as('branch_admin');
+    const foreign = await send('POST', '/api/v1/transfers/', {
+      origin_id: 3,
+      destination_id: 2,
+      lines: [{ item_id: 1, quantity: 1 }],
+    });
+    expect(foreign.status).toBe(403);
+    as('front_staff');
+    expect(
+      (
+        await send('POST', '/api/v1/transfers/', {
+          origin_id: 2,
+          destination_id: 3,
+          lines: [{ item_id: 1, quantity: 1 }],
+        })
+      ).status,
+    ).toBe(403);
+  });
+  it('rejecting a delivery returns the reserved stock to the sender and opens no shortfall', async () => {
+    as('branch_admin');
+    const res = await send('POST', '/api/v1/dispatches/1/receive/', {
+      decision: 'reject',
+      reason: 'Wrong goods',
+    });
+    expect(res.status).toBe(200);
+    const row = await res.json();
+    expect(row).toMatchObject({ status: 'rejected', has_open_discrepancy: false });
+    expect(row.lines.every((l: { shortfall: number }) => l.shortfall === 0)).toBe(true);
+    expect(mockStore.stock.find((r) => r.location_id === 1 && r.item_id === 1)!.reserved).toBe(0);
+  });
 });

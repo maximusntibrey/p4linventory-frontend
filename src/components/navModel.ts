@@ -19,11 +19,40 @@ const raw = (e: Entry) => ({ key: e.key, to: e.path, label: e.label });
  * Menu = the server's menu; More = home links it does not repeat; Configure = Audit Logs, when the server
  * offers the `activity` entry (the entry is the permission signal, the route guard still checks `activity.view`).
  */
-export function navGroups(me: Pick<Me, 'menu' | 'home_links'>): NavGroupModel[] {
-  const hasAudit = [...me.menu, ...me.home_links].some((e) => e.key === AUDIT_KEY);
+/**
+ * Screens the server's menu has no slot for (it holds at most 5 entries). Each opens only with the action
+ * /me lists for it, so a user without the action never sees the link.
+ */
+const actionEntries: { permission: Me['permissions'][number]; entry: Entry }[] = [
+  {
+    permission: 'customers.view',
+    entry: { key: 'customers', label: 'Customers', path: '/customers' },
+  },
+  {
+    permission: 'dispatches.create',
+    entry: { key: 'assign', label: 'Assign to branches', path: '/assignments/new' },
+  },
+  {
+    permission: 'transfers.branch_to_branch',
+    entry: { key: 'transfer', label: 'Transfer stock', path: '/transfers/new' },
+  },
+];
+
+export function navGroups(
+  me: Pick<Me, 'menu' | 'home_links'> & Partial<Pick<Me, 'permissions'>>,
+): NavGroupModel[] {
+  // The entry is the server's signal; the action must be listed too, so a stale entry never exposes the log.
+  const hasAudit =
+    [...me.menu, ...me.home_links].some((e) => e.key === AUDIT_KEY) &&
+    (me.permissions === undefined || me.permissions.includes('activity.view'));
   const menuPaths = new Set(me.menu.map((e) => e.path));
   const menu = me.menu.filter((e) => e.key !== AUDIT_KEY).map(raw);
-  const more = me.home_links.filter((e) => e.key !== AUDIT_KEY && !menuPaths.has(e.path)).map(raw);
+  const linked = me.home_links.filter((e) => e.key !== AUDIT_KEY && !menuPaths.has(e.path));
+  const seen = new Set([...menuPaths, ...linked.map((e) => e.path)]);
+  const actions = actionEntries
+    .filter((a) => me.permissions?.includes(a.permission) && !seen.has(a.entry.path))
+    .map((a) => a.entry);
+  const more = [...linked, ...actions].map(raw);
   return [
     { label: 'Menu', items: menu },
     { label: 'More', items: more },

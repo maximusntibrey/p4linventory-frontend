@@ -6,6 +6,12 @@ export type ShellState = {
   branchName: string;
   /** Present only when the server lets this user switch the working branch. */
   onSwitchBranch?: () => void;
+  /** Present only for a user who works across all branches (Super Admin): a global view switch, never PUT working-branch. */
+  branchView?: {
+    value?: number;
+    options: { id: number; name: string }[];
+    onChange: (id?: number) => void;
+  };
   onChangePassword: () => void;
   onLogout: () => void;
   loggingOut: boolean;

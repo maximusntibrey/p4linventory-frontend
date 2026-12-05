@@ -106,9 +106,14 @@ function Outcome({ dispatch }: { dispatch: Dispatch }) {
           </Box>
         ))}
       </Box>
+      {dispatch.status === 'rejected' && (
+        <Box component="p" sx={{ m: 0, typography: 'subtitle1' }}>
+          Rejected. The stock went back to {dispatch.origin.name}.
+        </Box>
+      )}
       {dispatch.receive_note && (
         <Box component="p" sx={{ m: 0 }}>
-          Note: {dispatch.receive_note}
+          {dispatch.status === 'rejected' ? 'Reason' : 'Note'}: {dispatch.receive_note}
         </Box>
       )}
       {dispatch.has_open_discrepancy && (
@@ -314,7 +319,7 @@ function ReceiveForm({ dispatch }: { dispatch: Dispatch }) {
             }
           />
           <ConfirmPanel
-            title="Reject this whole delivery? Nothing is added to this branch's stock."
+            title={`Reject this whole delivery? Nothing is added to this branch's stock, and the stock returns to ${dispatch.origin.name} automatically.`}
             confirmLabel="Confirm rejection"
             pending={decide.isPending}
             onConfirm={send}

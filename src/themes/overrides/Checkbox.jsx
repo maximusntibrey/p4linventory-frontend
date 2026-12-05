@@ -61,9 +61,9 @@ export default function Checkbox(theme) {
     MuiCheckbox: {
       defaultProps: {
         className: 'size-small',
-        icon: <BorderOutlined className="icon" />,
-        checkedIcon: <CheckSquareFilled className="icon" />,
-        indeterminateIcon: <MinusSquareFilled className="icon" />
+        icon: <BorderOutlined className="icon" aria-hidden="true" />,
+        checkedIcon: <CheckSquareFilled className="icon" aria-hidden="true" />,
+        indeterminateIcon: <MinusSquareFilled className="icon" aria-hidden="true" />
       },
       styleOverrides: {
         root: {
