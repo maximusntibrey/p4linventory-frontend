@@ -1,3 +1,4 @@
+import { useBranchFilter } from '../workingBranch/BranchFilter';
 import { useState } from 'react';
 import Box from '@mui/material/Box';
 import { useQuery } from '@tanstack/react-query';
@@ -38,6 +39,16 @@ export function StockPage() {
   const [filters, setFilters] = useState({ q: '', location: '' });
   const [draft, setDraft] = useState(filters);
   const [page, setPage] = useState(1);
+  const { branch: viewed } = useBranchFilter();
+  // The Super Admin's header branch is the default location; a page filter picked afterwards wins until the header changes.
+  const [seenView, setSeenView] = useState(viewed);
+  if (seenView !== viewed) {
+    setSeenView(viewed);
+    setFilters((f) => ({ ...f, location: '' }));
+    setDraft((d) => ({ ...d, location: '' }));
+    setPage(1);
+  }
+  const locationId = filters.location ? Number(filters.location) : viewed;
   const locations = useQuery({
     enabled: canPickLocation,
     queryKey: ['stock', 'locations'],
@@ -45,13 +56,13 @@ export function StockPage() {
   });
   const list = useQuery({
     placeholderData: (prev) => prev,
-    queryKey: ['stock', 'list', filters, page],
+    queryKey: ['stock', 'list', filters, page, viewed],
     queryFn: () =>
       api('get', '/api/v1/stock/', {
         query: {
           page,
           q: filters.q || undefined,
-          location_id: filters.location ? Number(filters.location) : undefined,
+          location_id: locationId,
         },
       }),
   });

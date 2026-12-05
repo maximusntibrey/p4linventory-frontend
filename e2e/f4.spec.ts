@@ -11,14 +11,14 @@ const itemOne = {
   sku: 'SKU-000001',
   name: 'Item One',
   category_id: 1,
-  brand_id: 1,
-  brand_name: 'Brand A',
   unit_of_measure: 'piece',
   status: 'active',
-  key_specs: {},
   dynamic_attributes: { model_name: 'M-100', variant: 'beta', size_cm: 8 },
   image_url: null,
   show_on_website: true,
+  min_price: '1000.00',
+  max_price: '1250.00',
+  needs_minimum: false,
   selling_price: '1250.00',
   average_cost: '900.00',
   created_at: t,
@@ -40,6 +40,10 @@ const attr = (
   required,
   is_active: true,
   display_order: id,
+  unit: '',
+  help_text: '',
+  is_searchable: false,
+  show_in_list: false,
 });
 const page1 = <T>(results: T[]) => ({
   count: results.length,
@@ -50,7 +54,7 @@ const page1 = <T>(results: T[]) => ({
   results,
 });
 
-/** Items, categories, brands, field definitions and stock for the F4 screens. A created item shows up afterwards. */
+/** Items, categories, field definitions and stock for the F4 screens. A created item shows up afterwards. */
 async function stubItems(page: Page) {
   const items: S['ItemWithCost'][] = [itemOne];
   await page.route('**/api/v1/categories/', (r) =>
@@ -72,9 +76,6 @@ async function stubItems(page: Page) {
       ] satisfies S['Category'][],
     }),
   );
-  await page.route('**/api/v1/brands/', (r) =>
-    r.fulfill({ json: [{ id: 1, name: 'Brand A', is_active: true }] }),
-  );
   await page.route('**/api/v1/costed-items/**', (r) => {
     const id = Number(new URL(r.request().url()).pathname.split('/').filter(Boolean).at(-1));
     const one = items.find((i) => i.id === id);
@@ -84,18 +85,19 @@ async function stubItems(page: Page) {
     const req = r.request();
     if (req.method() === 'POST') {
       const b = req.postDataJSON() as Partial<S['ItemWrite']>;
+      // The server derives the name from the category and the attribute values; the form sends none.
       const made = {
         ...itemOne,
         id: 2,
         sku: 'SKU-000002',
-        name: b.name ?? '',
+        name: `Category One ${String((b.dynamic_attributes ?? {}).model_name ?? '')}`.trim(),
         status: 'draft',
         average_cost: null,
         selling_price: null,
-        key_specs: {},
+        min_price: b.min_price ?? null,
+        max_price: b.max_price ?? null,
         dynamic_attributes: b.dynamic_attributes ?? {},
         category_id: b.category_id ?? 1,
-        brand_id: b.brand_id ?? 1,
       } satisfies S['ItemWithCost'];
       items.push(made);
       return r.fulfill({ status: 201, json: { ...made, warnings: [] } });
@@ -134,6 +136,10 @@ async function stubItems(page: Page) {
       ] satisfies S['StockBalance'][]),
     }),
   );
+  // The item page also reads the movement history, other locations and branch prices (registered last, so they win).
+  await page.route('**/api/v1/stock/movements/**', (r) => r.fulfill({ json: page1([]) }));
+  await page.route('**/api/v1/items/*/branch-availability/**', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/v1/items/*/price-overrides/**', (r) => r.fulfill({ json: [] }));
 }
 
 async function setup(page: Page) {
@@ -175,39 +181,46 @@ test('add an item with the keyboard, save as Draft, then see the picture message
   await page.goto('/items/new');
   await expect(page.getByRole('heading', { level: 1, name: 'Add an item' })).toBeVisible();
   await expect(page.getByRole('option', { name: 'Category One' })).toBeAttached();
-  await expect(page.getByRole('option', { name: 'Brand A' })).toBeAttached();
+  // CR1: no name, brand, description or single price; the category, its attributes and the range only.
+  await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Brand', { exact: true })).toHaveCount(0);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 
-  // Required fields: Enter in the name field submits the form and the messages appear.
-  await page.getByLabel('Name').focus();
+  // Required fields: Enter in the price field submits the form and the message appears.
+  await page.getByLabel('Maximum price (GHS)').focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Enter the item name.')).toBeVisible();
   await expect(page.getByText('Choose a category.')).toBeVisible();
 
-  await page.getByLabel('Name').fill('Item Three');
   await page.getByLabel('Category').selectOption({ label: 'Category One' });
   await expect(page.getByLabel('Size (cm)')).toBeVisible();
   await expect(page.getByText('Needed to activate this item.')).toBeVisible();
-  await page.getByLabel('Brand').selectOption({ label: 'Brand A' });
   await page.getByLabel('Model').fill('T14 G3');
   await page.getByLabel('Part number (MPN)').fill('21AH');
   await page.getByLabel('Variant').selectOption({ label: 'gamma' });
-  await page.getByLabel('Selling price (GHS)').fill('-1');
-  await page.getByLabel('Selling price (GHS)').press('Enter');
-  await expect(page.getByText(/It cannot be negative/)).toBeVisible();
-  await page.getByLabel('Selling price (GHS)').fill('2500');
+  await page.getByLabel('Maximum price (GHS)').fill('-1');
+  await page.getByLabel('Maximum price (GHS)').press('Enter');
+  await expect(page.getByText('Enter a price above 0 such as 1250.00.').first()).toBeVisible();
+  await page.getByLabel('Maximum price (GHS)').fill('2500');
+  await page.getByLabel('Minimum price (GHS)').fill('2000');
   await page.getByLabel('Size (cm)').fill('abc');
   await page.getByLabel('Size (cm)').press('Enter');
   await expect(page.getByText('Enter a whole number.')).toBeVisible();
   await page.getByLabel('Size (cm)').fill('16');
-  for (const label of ['Name', 'Category', 'Brand', 'Model', 'Variant', 'Size (cm)']) {
+  for (const label of [
+    'Category',
+    'Maximum price (GHS)',
+    'Minimum price (GHS)',
+    'Model',
+    'Variant',
+    'Size (cm)',
+  ]) {
     await tall(page.getByLabel(label, { exact: true }));
   }
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   await page.getByLabel('Size (cm)').press('Enter');
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Item Three' })).toBeVisible();
-  await expect(page.getByText('Item Three was saved as a Draft.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Category One T14 G3' })).toBeVisible();
+  await expect(page.getByText('Category One T14 G3 was saved as a Draft.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Activate item' })).toBeVisible();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 

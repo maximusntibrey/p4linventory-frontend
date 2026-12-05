@@ -191,7 +191,7 @@ describe('receiving a delivery (F5.3)', () => {
     type('Reason for rejecting', 'Wrong goods');
     click('Confirm rejection');
     expect(await screen.findByText('Rejected')).toBeTruthy();
-    expect(screen.getByText('Note: Wrong goods')).toBeTruthy();
+    expect(screen.getByText('Reason: Wrong goods')).toBeTruthy();
   });
 
   it('Cancel on the confirm step goes back without sending anything', async () => {

@@ -1,15 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import {
-  createActiveItem,
-  expectNotBlank,
-  open,
-  pickFirst,
-  PNG,
-  signIn,
-  unique,
-  watch,
-} from './real-helpers';
+import { createActiveItem, expectNotBlank, open, PNG, signIn, unique, watch } from './real-helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -50,7 +41,7 @@ test('Super Admin: items list, search, filters; add, view, edit, picture, activa
   await expect(page.getByRole('link', { name: made.item })).toBeVisible();
 
   // search + filters
-  await page.getByLabel('Search by name, SKU or brand').fill(made.item);
+  await page.getByLabel('Search by name or SKU').fill(made.item);
   await page.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByRole('link', { name: made.item })).toBeVisible();
   await page.getByLabel('Status').selectOption({ index: 1 });
@@ -62,7 +53,6 @@ test('Super Admin: items list, search, filters; add, view, edit, picture, activa
   await open(page, '/items/new');
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByLabel('Category', { exact: true }).selectOption({ label: seeded!.category });
-  await pickFirst(page, 'Brand');
   await page.getByLabel('Selling price (GHS)').fill('1999.00');
   await fillCategoryDetails(page);
   await page.getByRole('button', { name: 'Save as draft' }).click();

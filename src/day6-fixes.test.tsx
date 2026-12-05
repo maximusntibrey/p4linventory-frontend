@@ -75,6 +75,15 @@ describe('FIX-42: import file input is cleared when the confirm is cancelled', (
   });
 });
 
+/** The customer step: phone first, then the name. Leaves you on the payment step. */
+const customerStep = async () => {
+  click('Next: customer');
+  await screen.findByRole('heading', { level: 2, name: 'Customer' });
+  type('Customer phone', '024 123 4567');
+  type('Customer name', 'Esi Test');
+  click('Next: payment');
+};
+
 describe('FIX-43: an unpriced line is said so, and a 400 on a line returns to the items step', () => {
   async function addHp() {
     await screen.findByRole('heading', { level: 1, name: 'Sell' });
@@ -84,11 +93,16 @@ describe('FIX-43: an unpriced line is said so, and a 400 on a line returns to th
     await screen.findByLabelText('Quantity: Item One');
   }
   it('the running total says how many lines have no price; the server 400 shows on the line', async () => {
-    mockStore.items[0] = { ...mockStore.items[0], selling_price: null };
+    mockStore.items[0] = {
+      ...mockStore.items[0],
+      selling_price: null,
+      max_price: null,
+      min_price: null,
+    };
     renderApp('/sell', { as: 'front_staff' });
     await addHp();
     expect(screen.getByText(/1 item has no price yet/)).toBeTruthy();
-    click('Next: payment');
+    await customerStep();
     await screen.findByRole('heading', { level: 2, name: 'Payment' });
     type('Payment method', 'cash');
     click('Next: confirm');
@@ -103,7 +117,13 @@ describe('FIX-43: an unpriced line is said so, and a 400 on a line returns to th
 
 describe('FIX-44: a line error follows its item, not its position', () => {
   it('409 on the second line, then removing the first: the error stays on the Item Two line', async () => {
-    mockStore.items[1] = { ...mockStore.items[1], status: 'active', selling_price: '500.00' };
+    mockStore.items[1] = {
+      ...mockStore.items[1],
+      status: 'active',
+      selling_price: '500.00',
+      max_price: '500.00',
+      min_price: '400.00',
+    };
     mockStore.stock.push({
       location_id: d.branchA.id,
       location_name: d.branchA.name,
@@ -129,7 +149,7 @@ describe('FIX-44: a line error follows its item, not its position', () => {
       await screen.findByLabelText(`Quantity: ${name}`);
     }
     type('Quantity: Item Two', '5');
-    click('Next: payment');
+    await customerStep();
     await screen.findByRole('heading', { level: 2, name: 'Payment' });
     type('Payment method', 'cash');
     click('Next: confirm');
@@ -151,7 +171,7 @@ describe('FIX-44: a line error follows its item, not its position', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add Item One' }));
     await screen.findByLabelText('Quantity: Item One');
     type('Quantity: Item One', '0');
-    click('Next: payment');
+    click('Next: customer');
     expect(await screen.findByText('Enter a whole number, 1 or more.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove Item One' }));
     expect(screen.queryByText('Enter a whole number, 1 or more.')).toBeNull();

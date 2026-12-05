@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 import { renderApp } from '../../test/renderApp';
 
@@ -19,10 +19,13 @@ describe('central warehouse user', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('the dispatch list has no New dispatch action', async () => {
+  it('the dispatch list offers the assignment to branches (action dispatches.create, F13.6) and no branch transfer', async () => {
     renderApp('/dispatch', { as: 'central_warehouse' });
     expect(await screen.findByRole('heading', { level: 1, name: 'Dispatch' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: /new dispatch/i })).toBeNull();
+    // the side navigation also lists the page, so look in the page itself
+    const main = within(await screen.findByRole('main'));
+    expect(await main.findByRole('link', { name: 'Assign to branches' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Transfer stock' })).toBeNull();
   });
 
   it('Warehouse Admin still records receipts', async () => {

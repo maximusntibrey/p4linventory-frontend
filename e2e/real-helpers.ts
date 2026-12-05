@@ -157,14 +157,20 @@ export async function logOut(page: Page) {
 }
 
 /**
- * The real backend starts empty (no seeded categories or items), so a spec builds what it needs.
- * As Super Admin: a category with one required number attribute, an item of it with a picture, activated.
- * Returns the item name (unique per run). Needs a Super Admin session already signed in.
+ * The real backend starts empty (no seeded categories or items), so a spec builds what it needs (CR1).
+ * As Super Admin: a category with one required, searchable whole-number attribute, then an item of it with
+ * the category, that attribute, a price and a picture, activated. Returns the item and category
+ * names (unique per run). Needs a Super Admin session already signed in.
+ *
+ * Price: the current item form (contract 0.9.0) has one "Selling price (GHS)" field. When the form moves to
+ * the CR6/CR8 range ("Minimum price" and "Maximum price", after the F14.2 sync) the helper fills the range
+ * instead, with the maximum as the list price.
  */
 export async function createActiveItem(page: Page): Promise<{ item: string; category: string }> {
   const tag = unique();
   const category = `E2E Category ${tag}`;
   const item = `E2E Item ${tag}`;
+  const attribute = 'Screen size';
   await open(page, '/categories');
   await page.getByRole('button', { name: 'Add a category' }).click();
   await page.getByLabel('Internal key').fill(`e2e-${tag.toLowerCase()}`);
@@ -172,10 +178,28 @@ export async function createActiveItem(page: Page): Promise<{ item: string; cate
   await page.getByRole('button', { name: 'Save category' }).click();
   await expect(page.getByText(category).first()).toBeVisible();
 
+  // The category's attributes: one required number the item must carry before it can be activated.
+  await page.getByRole('link', { name: `Attributes of ${category}` }).click();
+  await page.getByRole('button', { name: 'Add an attribute' }).first().click();
+  await page.getByLabel('Internal key').fill('screen_size');
+  await page.getByLabel('Data type').selectOption({ label: 'Whole number' });
+  await page.getByLabel('Attribute name').fill(attribute);
+  await page.getByLabel('Needed to activate an item').check();
+  await page.getByLabel('Searchable').check();
+  await page.getByRole('button', { name: 'Save attribute' }).click();
+  await expect(page.getByText(attribute).first()).toBeVisible();
+
   await open(page, '/items/new');
   await page.getByLabel('Name', { exact: true }).fill(item);
   await page.getByLabel('Category', { exact: true }).selectOption({ label: category });
-  await pickFirst(page, 'Brand');
+  await page.getByLabel(new RegExp(attribute)).fill('15');
+  const min = page.getByLabel(/Minimum price/i);
+  if (await min.count()) {
+    await min.fill('1000.00');
+    await page.getByLabel(/Maximum price/i).fill('1250.00');
+  } else {
+    await page.getByLabel('Selling price (GHS)').fill('1250.00');
+  }
   await page.getByRole('button', { name: 'Save as draft' }).click();
   await expect(page.getByRole('heading', { name: item, level: 1 })).toBeVisible();
   await page.getByLabel('Add a picture').setInputFiles(PNG);

@@ -5,12 +5,29 @@ import { categoriesKey, listCategories } from '../features/categories/categoryAp
 import { EmptyState, LinkButton } from './ui';
 
 /**
+ * Where the category list stands, for screens that must not fire their own request before they know:
+ * `first-run` once it has loaded and is empty, `ready` once it has loaded with categories (or when this
+ * user is not allowed the catalogue, or the request failed), `loading` until then. The query runs only for a user whose
+ * /me holds `items.view`, so a user without it fires no categories request that could come back 403.
+ */
+export function useFirstRunState(): 'loading' | 'first-run' | 'ready' {
+  const canView = useCurrentMe().permissions.includes('items.view');
+  const categories = useQuery({
+    enabled: canView,
+    queryKey: categoriesKey,
+    queryFn: listCategories,
+  });
+  if (!canView || categories.isError) return 'ready';
+  if (!categories.isSuccess) return 'loading';
+  return categories.data.length === 0 ? 'first-run' : 'ready';
+}
+
+/**
  * True once the category list has loaded and is empty: a system nobody has set up yet. Items cannot
  * exist without a category, so this is the one signal every first-run screen shares.
  */
 export function useFirstRun(): boolean {
-  const categories = useQuery({ queryKey: categoriesKey, queryFn: listCategories });
-  return categories.isSuccess && categories.data.length === 0;
+  return useFirstRunState() === 'first-run';
 }
 
 /**

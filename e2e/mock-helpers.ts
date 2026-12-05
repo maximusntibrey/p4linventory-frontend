@@ -11,9 +11,13 @@ export const LOGINS = {
 /** Mock mode keeps its session in the page, so sign in through the screen and move around without reloading. */
 export async function signIn(page: Page, loginId: string) {
   await page.goto('/');
-  await page.getByLabel('Login ID').fill(loginId);
-  await page.getByLabel('Password').fill('mock-password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  // Under load the first submit can land before the app is ready; fill and submit again until the frame shows.
+  await expect(async () => {
+    await page.getByLabel('Login ID').fill(loginId);
+    await page.getByLabel('Password').fill('mock-password');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('banner').first()).toBeVisible({ timeout: 4000 });
+  }).toPass({ timeout: 30_000 });
   // The signed-in frame (topbar) is there once /me has answered.
   await expect(page.getByRole('banner').first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);

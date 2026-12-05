@@ -19,8 +19,16 @@ async function addHp(quantity = '2') {
   type('Quantity: Item One', quantity);
   return q;
 }
-const toReview = async (method = 'cash') => {
+/** The customer step: phone first, then the name. Leaves you on the payment step. */
+const customerStep = async () => {
+  click('Next: customer');
+  await screen.findByRole('heading', { level: 2, name: 'Customer' });
+  type('Customer phone', '024 123 4567');
+  type('Customer name', 'Esi Test');
   click('Next: payment');
+};
+const toReview = async (method = 'cash') => {
+  await customerStep();
   await screen.findByRole('heading', { level: 2, name: 'Payment' });
   type('Payment method', method);
   click('Next: confirm');
@@ -28,13 +36,18 @@ const toReview = async (method = 'cash') => {
 };
 
 describe('sell screen', () => {
-  it('sells in three steps: items and running total, payment, confirm; shows the server total; axe clean at each step', async () => {
+  it('sells in four steps: items and running total, customer, payment, confirm; shows the server total; axe clean at each step', async () => {
     const { container } = renderApp('/sell', { as: 'front_staff' });
     await addHp('2');
-    expect(screen.getByText('3 available · GHS 1250.00 each')).toBeTruthy();
+    expect(screen.getByText('3 available · List price GHS 1250.00 each')).toBeTruthy();
     expect(screen.getByText('GHS 2500.00')).toBeTruthy(); // running total
-    expect(screen.getByText('Step 1 of 3: Items').getAttribute('aria-current')).toBe('step');
+    expect(screen.getByText('Step 1 of 4: Items').getAttribute('aria-current')).toBe('step');
     expect(await axe(container)).toHaveNoViolations();
+    click('Next: customer');
+    await screen.findByRole('heading', { level: 2, name: 'Customer' });
+    expect(await axe(container)).toHaveNoViolations();
+    type('Customer phone', '024 123 4567');
+    type('Customer name', 'Esi Test');
     click('Next: payment');
     await screen.findByRole('heading', { level: 2, name: 'Payment' });
     expect(await axe(container)).toHaveNoViolations();
@@ -53,7 +66,7 @@ describe('sell screen', () => {
     expect(await screen.findByText('No items yet.')).toBeTruthy();
   });
 
-  it('sends item ids and quantities and one idempotency key, never a price or a cost', async () => {
+  it('sends item ids, quantities and the customer with one idempotency key, no price while it is untouched, never a cost', async () => {
     const sent = capture('post', '/api/v1/sales/', () =>
       HttpResponse.json(mockStore.sales[0], { status: 201 }),
     );
@@ -66,6 +79,7 @@ describe('sell screen', () => {
     expect(sent.seen).toHaveLength(1);
     expect(sent.seen[0].body).toEqual({
       payment_method: 'card',
+      customer: { name: 'Esi Test', phone: '024 123 4567' },
       lines: [{ item_id: 1, quantity: 2 }],
     });
     expect(sent.seen[0].key).toBeTruthy();
@@ -112,16 +126,19 @@ describe('sell screen', () => {
   it('asks for items, whole-number quantities and a payment method before moving on', async () => {
     renderApp('/sell', { as: 'front_staff' });
     await sellH1();
-    click('Next: payment');
+    click('Next: customer');
     expect(await screen.findByText('Add at least one item.')).toBeTruthy();
     await addHp('0');
-    click('Next: payment');
+    click('Next: customer');
     expect(await screen.findByText('Enter a whole number, 1 or more.')).toBeTruthy();
     type('Quantity: Item One', '1');
-    click('Next: payment');
+    await customerStep();
     await screen.findByRole('heading', { level: 2, name: 'Payment' });
     click('Next: confirm');
     expect(await screen.findByText('Choose a payment method.')).toBeTruthy();
+    // Back from Payment goes to Customer (four steps), and Back again to the items
+    click('Back');
+    await screen.findByRole('heading', { level: 2, name: 'Customer' });
     click('Back');
     expect(await screen.findByLabelText('Quantity: Item One')).toBeTruthy();
   });

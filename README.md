@@ -4,7 +4,7 @@ React + TypeScript + Vite, mobile-first. Requirements live in `docs/` (start wit
 
 ## Status (verified 2026-11-30)
 
-Sprints 1 and 2 are built (MVP `v1.0.0`). Sprint 3 delivers the change requests CR1 to CR9 (generic categories and attributes, final permissions, transfer rejection, scoped audit log, customer info and e-receipts, reports, price ranges and branch overrides, warehouse module). Built so far for the change requests: Category Manager and dynamic item form (F11.1, F11.2); the dynamic item list is partial (F11.3). Everything else (warehouse page, price ranges, sell with customer info, receipts, reports) is planned in `tasks.md` at the workspace root, the only task file. Barcodes are out of scope. API contract 0.9.0 is current; planned 0.10.0 and 1.0.0.
+Sprints 1 and 2 are built (MVP `v1.0.0`). Sprint 3 delivers the change requests CR1 to CR9 (generic categories and attributes, final permissions, transfer rejection, scoped audit log, customer info and e-receipts, reports, price ranges and branch overrides, warehouse module). Built so far for the change requests: Category Manager and dynamic item form (F11.1, F11.2); the dynamic item list is partial (F11.3). Everything else (warehouse page, price ranges, sell with customer info, receipts, reports) is planned in `tasks.md` at the workspace root, the only task file. Barcodes are out of scope. API contract 0.11.0 is current (synced 2026-12-04); planned 1.0.0.
 
 ## Run it locally (Windows)
 

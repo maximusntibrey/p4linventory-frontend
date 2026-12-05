@@ -75,7 +75,7 @@ describe('receive stock screen (F5.1)', () => {
     click('Review receipt');
     expect(screen.getByText('Supplier:')).toBeTruthy();
     expect(screen.getByText(/5 × Item One \(SKU-000001\) at GHS 910\.50 each/)).toBeTruthy();
-    expect(screen.getByText(/A confirmed receipt cannot be edited/)).toBeTruthy();
+    expect(screen.getByText(/a confirmed receipt cannot be edited/)).toBeTruthy();
     expect(await axe(container)).toHaveNoViolations();
     click('Confirm receipt');
     expect(await screen.findByText(/Receipt GRN-000002 is confirmed/)).toBeTruthy();

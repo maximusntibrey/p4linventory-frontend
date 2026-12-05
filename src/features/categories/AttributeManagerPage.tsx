@@ -42,7 +42,7 @@ import {
   categoriesKey,
   createAttribute,
   dataTypeLabel,
-  dataTypes,
+  selectableDataTypes,
   hasOptions,
   listAttributes,
   movedIds,
@@ -177,7 +177,7 @@ function AttributeForm({
               error={server?.fieldError('data_type')}
               {...register('data_type')}
             >
-              {dataTypes.map((d) => (
+              {selectableDataTypes().map((d) => (
                 <option key={d.value} value={d.value}>
                   {d.label}
                 </option>

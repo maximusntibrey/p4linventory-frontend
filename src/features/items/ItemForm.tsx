@@ -3,10 +3,10 @@ import type { Control, UseFormRegister } from 'react-hook-form';
 import Box from '@mui/material/Box';
 import { useQuery } from '@tanstack/react-query';
 import { Save } from 'components/icons';
-import { api, ApiError } from '../../api';
+import { ApiError } from '../../api';
 import { useCurrentMe } from '../../auth/guards';
 import type { components } from '../../api';
-import { twoDecimals } from '../../lib/money';
+import { amountPattern, twoDecimals } from '../../lib/money';
 import {
   activeAttributes,
   attributeLabel,
@@ -20,11 +20,10 @@ import { Button, CheckField, SelectField, TextField } from '../../components/ui'
 type S = components['schemas'];
 type Raw = string | boolean | string[];
 type Values = {
-  name: string;
   category: string;
-  brand: string;
-  price: string;
-  description: string;
+  /** Base range, as typed. Both or neither. */
+  min: string;
+  max: string;
   /** Attribute values by internal_key, as the form holds them (text for numbers). */
   attr: Record<string, Raw>;
 };
@@ -63,6 +62,22 @@ const formatRule = (a: Attribute) => ({
     return true;
   },
 });
+
+/** The base range: money with at most 2 decimals, above 0, both ends together, minimum at most maximum. */
+const rangeRule = (
+  value: string,
+  end: 'min' | 'max',
+  get: (name: 'min' | 'max') => string,
+): true | string => {
+  const v = value.trim();
+  const other = get(end === 'min' ? 'max' : 'min').trim();
+  if (v === '')
+    return other === '' ? true : `Enter the ${end === 'min' ? 'minimum' : 'maximum'} too.`;
+  if (!amountPattern.test(v) || Number(v) <= 0) return 'Enter a price above 0 such as 1250.00.';
+  if (other !== '' && amountPattern.test(other) && end === 'min' && Number(v) > Number(other))
+    return 'The minimum cannot be above the maximum.';
+  return true;
+};
 
 /** One checkbox per option; the value is the list of ticked options. */
 function MultiSelect({
@@ -128,31 +143,27 @@ function MultiSelect({
 }
 
 /**
- * Category-driven item form. Choosing a category shows that category's active attributes (CR1), each
- * with the control its data type needs. Saving always makes or keeps a Draft; what an item needs to be
- * active is the server's decision, shown as errors on `dynamic_attributes.<key>`.
+ * Category-driven item form (CR1, owner 2026-12-01): the category, that category's active attributes, and the
+ * base price range (minimum and maximum). Nothing else: the name is derived by the server. Saving always makes
+ * or keeps a Draft; what an item needs to be active is the server's decision, shown as errors on
+ * `dynamic_attributes.<key>`.
  */
 export function ItemForm({ item, pending, error, activationError, onSubmit, submitLabel }: Props) {
-  // The price field exists only when /me lists prices.manage; without it selling_price is never sent.
+  // The range fields exist only when /me lists prices.manage; without it no price is ever sent.
   const canPrice = useCurrentMe().permissions.includes('prices.manage');
   const categories = useQuery({ queryKey: categoriesKey, queryFn: listCategories });
-  const brands = useQuery({
-    queryKey: ['items', 'brands'],
-    queryFn: () => api('get', '/api/v1/brands/'),
-  });
   const {
     register,
     handleSubmit,
     control,
     setValue,
+    getValues,
     formState: { errors },
   } = useForm<Values>({
     defaultValues: {
-      name: item?.name ?? '',
       category: String(item?.category_id ?? ''),
-      brand: String(item?.brand_id ?? ''),
-      price: item?.selling_price ?? '',
-      description: item?.description ?? '',
+      min: item?.min_price ?? '',
+      max: item?.max_price ?? '',
       attr: Object.fromEntries(
         Object.entries(item?.dynamic_attributes ?? {}).flatMap(([k, v]) => {
           const raw = toForm(v);
@@ -168,7 +179,7 @@ export function ItemForm({ item, pending, error, activationError, onSubmit, subm
       .find(Boolean);
   const category = categories.data?.find((c) => String(c.id) === categoryId);
   const attributes = activeAttributes(category);
-  const ready = categories.isSuccess && brands.isSuccess ? 'ready' : 'loading';
+  const ready = categories.isSuccess ? 'ready' : 'loading';
 
   const submit = handleSubmit((v) => {
     const same = item !== undefined && Number(v.category) === item.category_id;
@@ -190,13 +201,21 @@ export function ItemForm({ item, pending, error, activationError, onSubmit, subm
       }
     }
     const body: S['ItemWrite'] = {
-      name: v.name.trim(),
       category_id: Number(v.category),
-      brand_id: Number(v.brand),
-      description: v.description.trim(),
       dynamic_attributes: dynamic,
     };
-    if (canPrice && v.price.trim() !== '') body.selling_price = twoDecimals(v.price);
+    // Both ends together, and only when one of them changed: an unchanged range is not sent again.
+    const min = v.min.trim() === '' ? '' : twoDecimals(v.min);
+    const max = v.max.trim() === '' ? '' : twoDecimals(v.max);
+    if (
+      canPrice &&
+      min !== '' &&
+      max !== '' &&
+      (min !== item?.min_price || max !== item?.max_price)
+    ) {
+      body.min_price = min;
+      body.max_price = max;
+    }
     onSubmit(body);
   });
 
@@ -270,12 +289,6 @@ export function ItemForm({ item, pending, error, activationError, onSubmit, subm
       sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
       onSubmit={(e) => void submit(e)}
     >
-      <TextField
-        label="Name"
-        autoComplete="off"
-        error={errors.name?.message ?? fieldError('name')}
-        {...register('name', { required: 'Enter the item name.' })}
-      />
       <SelectField
         key={`category-${ready}`}
         label="Category"
@@ -295,49 +308,48 @@ export function ItemForm({ item, pending, error, activationError, onSubmit, subm
             </option>
           ))}
       </SelectField>
-      <SelectField
-        key={`brand-${ready}`}
-        label="Brand"
-        error={errors.brand?.message ?? fieldError('brand_id')}
-        {...register('brand', { required: 'Choose a brand.' })}
-      >
-        <option value="">Choose…</option>
-        {(brands.data ?? [])
-          // Only active brands are offered; an item keeps its own brand even if it was deactivated since.
-          .filter((b) => b.is_active || b.id === item?.brand_id)
-          .map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-              {b.is_active ? '' : ' (deactivated)'}
-            </option>
-          ))}
-      </SelectField>
       {canPrice && (
-        <TextField
-          label="Selling price (GHS)"
-          hint={
-            item?.selling_price
-              ? 'A price can be changed but not removed. Leaving this empty keeps the current price.'
-              : 'Optional. An item cannot be sold until it has a price.'
-          }
-          inputMode="decimal"
-          autoComplete="off"
-          error={errors.price?.message ?? fieldError('selling_price')}
-          {...register('price', {
-            validate: (v) =>
-              v.trim() === '' ||
-              /^\d+(\.\d{1,2})?$/.test(v.trim()) ||
-              'Enter a price such as 1250.00. It cannot be negative.',
-          })}
-        />
+        <Box
+          component="fieldset"
+          sx={{
+            m: 0,
+            minWidth: 0,
+            borderRadius: 1,
+            border: '1px solid',
+            borderColor: 'divider',
+            p: 1.5,
+          }}
+        >
+          <Box component="legend" sx={{ px: 0.5, typography: 'h4' }}>
+            Price range (GHS)
+          </Box>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <TextField
+              label="Maximum price (GHS)"
+              hint={
+                item?.max_price
+                  ? 'The list price. A range can be changed but not removed: leaving both empty keeps the current range.'
+                  : 'The list price. Optional now; an item cannot be sold until it has a range.'
+              }
+              inputMode="decimal"
+              autoComplete="off"
+              error={errors.max?.message ?? fieldError('max_price')}
+              {...register('max', { validate: (v) => rangeRule(v, 'max', getValues) })}
+            />
+            <TextField
+              label="Minimum price (GHS)"
+              hint="The lowest price a sale may use. Above 0 and at most the maximum."
+              inputMode="decimal"
+              autoComplete="off"
+              error={errors.min?.message ?? fieldError('min_price')}
+              {...register('min', {
+                validate: (v) =>
+                  item?.needs_minimum && v.trim() === '' ? true : rangeRule(v, 'min', getValues),
+              })}
+            />
+          </Box>
+        </Box>
       )}
-      <TextField
-        label="Description"
-        multiline
-        autoComplete="off"
-        error={errors.description?.message ?? fieldError('description')}
-        {...register('description')}
-      />
       {category && attributes.length > 0 && (
         <Box
           component="fieldset"
@@ -358,9 +370,9 @@ export function ItemForm({ item, pending, error, activationError, onSubmit, subm
           </Box>
         </Box>
       )}
-      {(categories.isError || brands.isError) && (
+      {categories.isError && (
         <Box component="p" role="alert" sx={{ m: 0, typography: 'subtitle1', color: 'error.main' }}>
-          The categories or brands could not be loaded. Reload the page to try again.
+          The categories could not be loaded. Reload the page to try again.
         </Box>
       )}
       <Button type="submit" icon={Save} disabled={pending || ready === 'loading'}>

@@ -90,6 +90,7 @@ export async function stubAuth(page: Page, opts: Opts = {}) {
           permissions: ['working_branch.select', 'items.view', 'stock.view'],
           menu: fsMenu,
           home_links: [],
+          catalog: { has_active_category: true, can_create_categories: false },
         }
       : {
           user: { ...user, must_change_password: mustChange },
@@ -119,6 +120,7 @@ export async function stubAuth(page: Page, opts: Opts = {}) {
             'dispatches.receive',
           ],
           menu,
+          catalog: { has_active_category: true, can_create_categories: true },
         };
   await page.route('**/api/v1/working-branch/', async (route) => {
     if (route.request().method() !== 'PUT') {

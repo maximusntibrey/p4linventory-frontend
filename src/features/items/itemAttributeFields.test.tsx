@@ -74,8 +74,6 @@ describe('item form: unit, help text and date (F13.5)', () => {
     await open();
     const post = capture('post', '/api/v1/items/', () => HttpResponse.json({}, { status: 400 }));
     server.use(post.handler);
-    type('Name', 'Item Four');
-    type('Brand', '1');
     type('Size (cm)', '5');
     fireEvent.change(screen.getByLabelText('Made on'), { target: { value: '2026-12-01' } });
     click('Save as Draft');

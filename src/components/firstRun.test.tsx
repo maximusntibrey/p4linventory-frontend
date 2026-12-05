@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { axe } from 'vitest-axe';
 import type { MockRole } from '../mocks/data';
+import { meByRole } from '../mocks/data';
 import { emptyMockStore, mockSession } from '../mocks/handlers';
+import { server } from '../mocks/server';
 import { renderApp } from '../test/renderApp';
 
 /**
@@ -69,5 +72,42 @@ describe('first-run empty states (F13.3)', () => {
     await screen.findByRole('heading', { level: 1, name: 'Add an item' });
     await screen.findByLabelText('Category');
     expect(screen.queryByRole('heading', { name: 'Start by creating a category' })).toBeNull();
+  });
+
+  it('FIX-2: a user without items.view fires no categories request (and sees no prompt)', async () => {
+    let calls = 0;
+    const base = meByRole.front_staff;
+    server.use(
+      http.get('/api/v1/auth/me/', () =>
+        HttpResponse.json({
+          ...base,
+          permissions: base.permissions.filter((p) => p !== 'items.view'),
+        }),
+      ),
+      http.get('/api/v1/categories/', () => {
+        calls++;
+        return HttpResponse.json([]);
+      }),
+    );
+    mockSession.loggedIn = false;
+    renderApp('/stock', { as: 'front_staff' });
+    await screen.findByRole('heading', { level: 1, name: 'Stock' });
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    expect(calls).toBe(0);
+    expect(screen.queryByRole('heading', { name: 'Nothing is set up yet' })).toBeNull();
+  });
+
+  it('a user with items.view still loads the categories once', async () => {
+    let calls = 0;
+    server.use(
+      http.get('/api/v1/categories/', () => {
+        calls++;
+        return HttpResponse.json([]);
+      }),
+    );
+    mockSession.loggedIn = false;
+    renderApp('/stock', { as: 'front_staff' });
+    await askAdmin();
+    expect(calls).toBe(1);
   });
 });

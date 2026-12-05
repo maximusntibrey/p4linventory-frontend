@@ -82,19 +82,17 @@ describe('FIX-29 the price is built from the typed text', () => {
     );
     renderApp('/items/new', { as: 'super_admin' });
     await screen.findByRole('option', { name: 'Category One' });
-    await screen.findByRole('option', { name: 'Brand B' });
-    type('Name', 'X');
     type('Category', '1');
     await screen.findByRole('option', { name: 'Type A' });
     type('Type', '1');
-    type('Brand', '1');
     type('Model', 'M');
     type('Part number (MPN)', 'P');
     type('Variant', 'alpha');
-    type('Selling price (GHS)', '12345678901234567.5');
+    type('Maximum price (GHS)', '12345678901234567.5');
+    type('Minimum price (GHS)', '1');
     click('Save as Draft');
     await waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]).toMatchObject({ selling_price: '12345678901234567.50' });
+    expect(seen[0]).toMatchObject({ max_price: '12345678901234567.50', min_price: '1.00' });
   });
 
   it('on edit, an item with a price says it cannot be removed, and clearing the box keeps it', async () => {
@@ -105,13 +103,15 @@ describe('FIX-29 the price is built from the typed text', () => {
       }),
     );
     renderApp('/items/1', { as: 'super_admin' });
-    const price = await screen.findByLabelText('Selling price (GHS)');
+    const max = await screen.findByLabelText('Maximum price (GHS)');
     await screen.findByLabelText('Size (cm)');
-    fireEvent.change(price, { target: { value: '' } });
+    fireEvent.change(max, { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Minimum price (GHS)'), { target: { value: '' } });
     expect(screen.getByText(/can be changed but not removed/)).toBeTruthy();
     click('Save changes');
     await waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]).not.toHaveProperty('selling_price');
+    expect(seen[0]).not.toHaveProperty('max_price');
+    expect(seen[0]).not.toHaveProperty('min_price');
   });
 });
 

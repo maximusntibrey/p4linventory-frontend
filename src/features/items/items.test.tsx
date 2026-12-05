@@ -25,11 +25,11 @@ const h1 = (name: string) => screen.findByRole('heading', { level: 1, name });
 const card = (name: string) => screen.getByRole('link', { name }).closest('tr')!;
 
 /** Fills the item form with a valid item: the fixed fields, then the attributes of the category. */
-async function fillBasics(over: { name?: string; model?: string } = {}) {
+/** The name the server derives for the item `fillBasics` makes: the category and its first three values. */
+const DERIVED = 'Category One 450 G10 85A74EA beta';
+async function fillBasics(over: { model?: string } = {}) {
   await screen.findByRole('option', { name: 'Category One' });
-  type('Name', over.name ?? 'Item Three');
   type('Category', '1');
-  type('Brand', '1');
   await screen.findByLabelText('Size (cm)');
   type('Model', over.model ?? '450 G10');
   type('Part number (MPN)', '85A74EA');
@@ -45,12 +45,12 @@ describe('item list', () => {
     const active = card('Item One');
     expect(within(active).getByText('Active')).toBeTruthy();
     expect(active.querySelector('svg')).not.toBeNull();
-    expect(within(active).getByText('SKU-000001 · Brand A')).toBeTruthy();
+    expect(within(active).getByText('SKU-000001')).toBeTruthy();
     expect(within(active).getByText('GHS 1250.00')).toBeTruthy();
     expect(within(active).getByText('GHS 900.00')).toBeTruthy();
     const draft = card('Item Two');
     expect(within(draft).getByText('Draft')).toBeTruthy();
-    expect(within(draft).getByText('No selling price yet')).toBeTruthy();
+    expect(within(draft).getByText('No price yet')).toBeTruthy();
     expect(within(draft).getByText('none yet (no receipt)')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Add an item' })).toBeTruthy();
     expect(await axe(container)).toHaveNoViolations();
@@ -82,7 +82,7 @@ describe('item list', () => {
     expect(screen.queryByText(/Average cost/)).toBeNull();
   });
 
-  it('search, category, brand and status are sent to the API and only matches stay', async () => {
+  it('search, category and status are sent to the API and only matches stay', async () => {
     const seen: string[] = [];
     server.use(
       http.get('/api/v1/costed-items/', ({ request }) => {
@@ -91,12 +91,12 @@ describe('item list', () => {
     );
     renderApp('/items', { as: 'super_admin' });
     await screen.findByRole('link', { name: 'Item One' });
-    type('Search by name, SKU or brand', 'item two');
+    type('Search by name or SKU', 'item two');
     click('Search');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Item One' })).toBeNull());
     expect(screen.getByRole('link', { name: 'Item Two' })).toBeTruthy();
 
-    type('Search by name, SKU or brand', '');
+    type('Search by name or SKU', '');
     type('Status', 'active');
     click('Search');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Item Two' })).toBeNull());
@@ -105,10 +105,9 @@ describe('item list', () => {
     type('Status', '');
     await screen.findByRole('option', { name: 'Category Three' });
     type('Category', '3');
-    type('Brand', '2');
     click('Search');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Item One' })).toBeNull());
-    expect(seen.some((s) => s.includes('category_id=3') && s.includes('brand_id=2'))).toBe(true);
+    expect(seen.some((s) => s.includes('category_id=3') && !s.includes('brand'))).toBe(true);
     expect(seen.some((s) => s.includes('status=active'))).toBe(true);
     expect(seen.some((s) => s.includes('q=item+two'))).toBe(true);
   });
@@ -158,15 +157,24 @@ describe('item list', () => {
     expect(asked.some((a) => a.includes('condition'))).toBe(false);
   });
 
-  it('lists deactivated brands in the filter, marked as such', async () => {
-    renderApp('/items', { as: 'super_admin' });
-    expect(await screen.findByRole('option', { name: 'Brand C (deactivated)' })).toBeTruthy();
+  it('has no brand filter, column or text anywhere on the list or detail', async () => {
+    const { container } = renderApp('/items', { as: 'super_admin' });
+    await screen.findByRole('link', { name: 'Item One' });
+    expect(screen.queryByLabelText('Brand')).toBeNull();
+    expect(container.textContent).not.toMatch(/brand/i);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('the item detail shows the SKU and status but no brand text', async () => {
+    const { container } = renderApp('/items/1', { as: 'super_admin' });
+    await screen.findByText('SKU-000001');
+    expect(container.textContent).not.toMatch(/brand/i);
   });
 
   it('shows the empty state', async () => {
     renderApp('/items', { as: 'super_admin' });
     await screen.findByRole('link', { name: 'Item One' });
-    type('Search by name, SKU or brand', 'no-such-thing');
+    type('Search by name or SKU', 'no-such-thing');
     click('Search');
     expect(await screen.findByText('No items match')).toBeTruthy();
   });
@@ -222,11 +230,9 @@ describe('item form: add', () => {
     server.use(post.handler);
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
-    await screen.findByRole('option', { name: 'Brand B' });
+    await screen.findByRole('option', { name: 'Category One' });
     click('Save as Draft');
-    for (const m of ['Enter the item name.', 'Choose a category.', 'Choose a brand.']) {
-      expect(await screen.findByText(m)).toBeTruthy();
-    }
+    expect(await screen.findByText('Choose a category.')).toBeTruthy();
     expect(post.seen).toHaveLength(0);
   });
 
@@ -270,12 +276,6 @@ describe('item form: add', () => {
     expect(screen.queryByLabelText('Grade')).toBeNull();
   });
 
-  it('offers only active brands', async () => {
-    renderApp('/items/new', { as: 'super_admin' });
-    await screen.findByRole('option', { name: 'Brand B' });
-    expect(screen.queryByRole('option', { name: /Brand C/ })).toBeNull();
-  });
-
   it('checks the format of numbers inline', async () => {
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
@@ -302,17 +302,14 @@ describe('item form: add', () => {
     fireEvent.click(screen.getByLabelText('Blue'));
     type('Grade', 'B');
     click('Save as Draft');
-    expect(await h1('Item Three')).toBeTruthy();
+    expect(await h1(DERIVED)).toBeTruthy();
     expect(where()).toBe('/items/3');
-    expect(screen.getByText('Item Three was saved as a Draft.')).toBeTruthy();
+    expect(screen.getByText(`${DERIVED} was saved as a Draft.`)).toBeTruthy();
     expect(screen.getAllByText('Draft').length).toBeGreaterThan(0);
     expect(post.seen).toHaveLength(1);
     expect(post.seen[0].key).toBeTruthy();
     expect(post.seen[0].body).toEqual({
-      name: 'Item Three',
       category_id: 1,
-      brand_id: 1,
-      description: '',
       dynamic_attributes: {
         model_name: '450 G10',
         mpn: '85A74EA',
@@ -331,9 +328,14 @@ describe('item form: add', () => {
   });
 
   it('a near-duplicate does not block: the item is saved and the warning is shown with a link', async () => {
+    // an item that already has the name the server will derive, and the same model
+    Object.assign(mockStore.items[0], {
+      name: DERIVED,
+      dynamic_attributes: { ...mockStore.items[0].dynamic_attributes, model_name: '450 G10' },
+    });
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
-    await fillBasics({ name: 'Item One', model: 'M-100' });
+    await fillBasics();
     click('Save as Draft');
     expect(
       await screen.findByText('This item may already exist. It was still saved.'),
@@ -420,18 +422,22 @@ describe('item page: edit, activate, discontinue', () => {
     await waitFor(() =>
       expect((screen.getByLabelText('Size (cm)') as HTMLInputElement).value).toBe('8'),
     );
-    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Item One');
-    expect((screen.getByLabelText('Brand') as HTMLSelectElement).value).toBe('1');
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect((screen.getByLabelText('Maximum price (GHS)') as HTMLInputElement).value).toBe(
+      '1250.00',
+    );
     expect(screen.getByText('Average cost: GHS 900.00')).toBeTruthy();
-    type('Name', 'Item One (refurb)');
+    type('Size (cm)', '9');
     click('Save changes');
     expect(await screen.findByText('Changes saved.')).toBeTruthy();
     expect(patch.seen[0].key).toBeTruthy();
     expect(patch.seen[0].body).toMatchObject({
-      name: 'Item One (refurb)',
-      dynamic_attributes: { size_cm: 8, model_name: 'M-100', variant: 'beta', grade: 'A' },
+      category_id: 1,
+      dynamic_attributes: { size_cm: 9, model_name: 'M-100', variant: 'beta', grade: 'A' },
     });
-    expect(await h1('Item One (refurb)')).toBeTruthy();
+    // an unchanged range is not sent again, and the name is derived by the server
+    expect(patch.seen[0].body).not.toHaveProperty('max_price');
+    expect(await h1('Category One Type A M-100 P-100')).toBeTruthy();
   });
 
   it('activates a Draft and shows the new status', async () => {
@@ -466,12 +472,11 @@ describe('item page: edit, activate, discontinue', () => {
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     await screen.findByRole('option', { name: 'Category One' });
-    type('Name', 'Bare item');
     type('Category', '1');
-    type('Brand', '1');
     await screen.findByLabelText('Size (cm)');
     click('Save as Draft');
-    await h1('Bare item');
+    // no attribute value yet: the derived name falls back to the SKU
+    await h1('SKU-000003');
     click('Activate item');
     expect(
       await screen.findByText('Model is needed to activate this item.', { selector: 'li' }),
@@ -540,7 +545,7 @@ describe('item page: edit, activate, discontinue', () => {
     expect(screen.queryByRole('button', { name: 'Discontinue item' })).toBeNull();
     expect(screen.queryByLabelText('Name')).toBeNull();
     expect(screen.queryByText(/Average cost/)).toBeNull();
-    expect(screen.getByText('GHS 1250.00')).toBeTruthy();
+    expect(screen.getAllByText(/List price GHS 1250.00/).length).toBeGreaterThan(0);
   });
 
   it('a missing item gives a retryable error, not a blank page', async () => {
@@ -658,7 +663,7 @@ describe('item picture', () => {
   });
 });
 
-describe('item form: selling price (prices.manage only)', () => {
+describe('item form: price range (prices.manage only)', () => {
   const without = () =>
     server.use(
       http.get('/api/v1/auth/me/', () =>
@@ -669,34 +674,39 @@ describe('item form: selling price (prices.manage only)', () => {
       ),
     );
 
-  it('is offered when /me lists prices.manage, rejects a negative or odd price inline, sends two decimals', async () => {
+  it('is offered when /me lists prices.manage, rejects an odd range inline, sends two decimals', async () => {
     const post = spy('post', '/api/v1/items/');
     server.use(post.handler);
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     await fillBasics();
-    type('Selling price (GHS)', '-5');
+    type('Maximum price (GHS)', '-5');
+    type('Minimum price (GHS)', '1');
     click('Save as Draft');
-    expect(await screen.findByText(/It cannot be negative/)).toBeTruthy();
-    expect(screen.getByLabelText('Selling price (GHS)').getAttribute('aria-invalid')).toBe('true');
+    expect(await screen.findByText('Enter a price above 0 such as 1250.00.')).toBeTruthy();
+    expect(screen.getByLabelText('Maximum price (GHS)').getAttribute('aria-invalid')).toBe('true');
     expect(post.seen).toHaveLength(0);
-    type('Selling price (GHS)', '1250');
+    type('Maximum price (GHS)', '1250');
+    type('Minimum price (GHS)', '1000');
     click('Save as Draft');
     await waitFor(() => expect(post.seen).toHaveLength(1));
-    expect(post.seen[0].body).toMatchObject({ selling_price: '1250.00' });
+    expect(post.seen[0].body).toMatchObject({ min_price: '1000.00', max_price: '1250.00' });
   });
 
-  it('is shown with the saved price on edit', async () => {
+  it('is shown with the saved range on edit', async () => {
     renderApp('/items/1', { as: 'super_admin' });
     await h1('Item One');
     await waitFor(() =>
-      expect((screen.getByLabelText('Selling price (GHS)') as HTMLInputElement).value).toBe(
+      expect((screen.getByLabelText('Maximum price (GHS)') as HTMLInputElement).value).toBe(
         '1250.00',
       ),
     );
+    expect((screen.getByLabelText('Minimum price (GHS)') as HTMLInputElement).value).toBe(
+      '1000.00',
+    );
   });
 
-  it('is hidden without prices.manage, and selling_price is never sent, on create or edit', async () => {
+  it('is hidden without prices.manage, and no price is ever sent, on create or edit', async () => {
     without();
     const post = spy('post', '/api/v1/items/');
     const patch = spy('patch', '/api/v1/items/:id/');
@@ -704,32 +714,27 @@ describe('item form: selling price (prices.manage only)', () => {
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     await fillBasics();
-    expect(screen.queryByLabelText('Selling price (GHS)')).toBeNull();
+    expect(screen.queryByLabelText('Maximum price (GHS)')).toBeNull();
     click('Save as Draft');
     await waitFor(() => expect(post.seen).toHaveLength(1));
-    expect(post.seen[0].body).not.toHaveProperty('selling_price');
-    await h1('Item Three');
-
-    renderApp('/items/1', { as: 'super_admin' });
-    await screen.findByLabelText('Size (cm)');
-    expect(screen.queryByLabelText('Selling price (GHS)')).toBeNull();
-    click('Save changes');
-    await waitFor(() => expect(patch.seen).toHaveLength(1));
-    expect(patch.seen[0].body).not.toHaveProperty('selling_price');
+    expect(post.seen[0].body).not.toHaveProperty('max_price');
+    expect(post.seen[0].body).not.toHaveProperty('min_price');
+    await h1(DERIVED);
   });
 
   it('shows what the API says about a refused price', async () => {
     server.use(
       http.post('/api/v1/items/', () =>
         apiError(403, 'permission_denied', 'You may not set prices.', [
-          { field: 'selling_price', message: 'Not allowed to set the price.' },
+          { field: 'max_price', message: 'Not allowed to set the price.' },
         ]),
       ),
     );
     renderApp('/items/new', { as: 'super_admin' });
     await h1('Add an item');
     await fillBasics();
-    type('Selling price (GHS)', '10');
+    type('Maximum price (GHS)', '10');
+    type('Minimum price (GHS)', '5');
     click('Save as Draft');
     expect(await screen.findByText('You may not set prices.')).toBeTruthy();
   });

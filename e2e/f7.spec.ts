@@ -91,6 +91,7 @@ async function setup(page: Page, permissions: S['Me']['permissions']) {
           { key: 'activity', label: 'Activity', path: '/activity' },
           { key: 'shortfalls', label: 'Shortfalls', path: '/shortfalls' },
         ],
+        catalog: { has_active_category: true, can_create_categories: true },
       } satisfies S['Me'],
     }),
   );

@@ -52,11 +52,8 @@ const itemOne = {
   sku: 'SKU-000001',
   name: 'Item One',
   category_id: 1,
-  brand_id: 1,
-  brand_name: 'Brand A',
   unit_of_measure: 'piece',
   status: 'active',
-  key_specs: {},
   dynamic_attributes: {
     model_name: 'M-100',
     mpn: 'P-100',
@@ -65,6 +62,8 @@ const itemOne = {
   },
   image_url: null,
   show_on_website: true,
+  max_price: '1250.00',
+  needs_minimum: false,
   selling_price: '1250.00',
   created_at: t,
   updated_at: t,
@@ -229,12 +228,30 @@ test('dispatch: status list, a new dispatch to a branch, one request on a double
   await expect(page.getByRole('heading', { level: 1, name: 'Dispatch' })).toBeVisible();
   await expect(page.getByText('TRF-000001')).toBeVisible();
   await expect(page.getByRole('row').getByText('In transit').first()).toBeVisible();
+  // On a phone the page's two or more actions collapse into one "Actions" drawer (PageHeader).
+  const actions = page.getByRole('button', { name: 'Actions' });
+  const openActions = async () => {
+    if (await actions.isVisible()) await actions.click();
+  };
+  await openActions();
   await tall(page.getByRole('link', { name: 'New dispatch' }));
-  await openFilters(page);
+  await page.keyboard.press('Escape');
+  if (await actions.isVisible())
+    await expect(page.getByRole('link', { name: 'New dispatch' })).toBeHidden();
+  // Retry the Filters button until the Status field shows: a click during the Actions drawer's closing animation is lost.
+  await expect(async () => {
+    if (!(await page.getByLabel('Status').isVisible())) await openFilters(page);
+    await expect(page.getByLabel('Status')).toBeVisible({ timeout: 1500 });
+  }).toPass();
   await tall(page.getByLabel('Status'));
   await page.keyboard.press('Escape');
   await flat(page);
 
+  // A click on Actions during the drawer's closing animation is lost, so retry until the link shows.
+  await expect(async () => {
+    if (!(await page.getByRole('link', { name: 'New dispatch' }).isVisible())) await openActions();
+    await expect(page.getByRole('link', { name: 'New dispatch' })).toBeVisible({ timeout: 1500 });
+  }).toPass();
   await page.getByRole('link', { name: 'New dispatch' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Dispatch to a branch' })).toBeVisible();
   await page.getByLabel('Destination branch').selectOption({ label: 'Accra Branch' });

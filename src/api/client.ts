@@ -54,7 +54,9 @@ export class ApiError extends Error {
 
   /** Message for one request field (dotted for nested, e.g. `lines.0.quantity`), if the server named it. */
   fieldError(field: string): string | undefined {
-    return this.errors.find((e) => e.field === field)?.message;
+    // The server may write a position as `lines[0]` or `lines.0`; both mean the same field.
+    const dotted = (f: string | null) => f?.replace(/\[(\d+)\]/g, '.$1');
+    return this.errors.find((e) => dotted(e.field) === dotted(field))?.message;
   }
 }
 
@@ -74,7 +76,8 @@ export const newIdempotencyKey = (): string => crypto.randomUUID();
 
 const unsafe = new Set<Method>(['post', 'put', 'patch', 'delete']);
 let csrfFallback: string | undefined;
-const isMockMode =
+/** True when calls are answered by the MSW mocks (tests and `VITE_API_MODE=mock` outside production). */
+export const isMockMode =
   import.meta.env.MODE === 'test' ||
   (import.meta.env.VITE_API_MODE === 'mock' && !import.meta.env.PROD);
 
@@ -185,9 +188,16 @@ export async function api<P extends keyof paths, M extends Method & keyof paths[
     encodeURIComponent(String(opts.path?.[k])),
   );
   const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries((opts.query ?? {}) as Record<string, unknown>)) {
-    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
-  }
+  const addQuery = (k: string, v: unknown) => {
+    if (v === undefined || v === null || v === '') return;
+    // Object values are bracket parameters: { attr: { ram: '8' } } becomes attr[ram]=8 (contract: attr[key]).
+    if (typeof v === 'object' && !Array.isArray(v))
+      for (const [kk, vv] of Object.entries(v)) addQuery(`${k}[${kk}]`, vv);
+    else if (Array.isArray(v)) for (const one of v) qs.append(k, String(one));
+    else qs.set(k, String(v));
+  };
+  for (const [k, v] of Object.entries((opts.query ?? {}) as Record<string, unknown>))
+    addQuery(k, v);
   if (qs.size) url += `?${qs}`;
 
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -272,4 +282,23 @@ export async function apiCsv(
   }
   if (!res.ok) throw await toApiError(res, 'GET');
   return { text: await res.text(), truncated: res.headers.get('X-Export-Truncated') === 'true' };
+}
+
+/** GET a receipt or credit note PDF (`/receipts/{number}/pdf/`). The server writes a `receipt_downloaded` audit event per call. */
+export async function apiReceiptPdf(number: string): Promise<Blob> {
+  const requestUrl = new URL(
+    `/api/v1/receipts/${encodeURIComponent(number)}/pdf/`,
+    (!isMockMode && apiUrl) || globalThis.location.origin,
+  );
+  let res: Response;
+  try {
+    res = await fetch(requestUrl, {
+      headers: { Accept: 'application/pdf' },
+      credentials: 'include',
+    });
+  } catch {
+    throw await networkFailure('GET', requestUrl);
+  }
+  if (!res.ok) throw await toApiError(res, 'GET');
+  return res.blob();
 }

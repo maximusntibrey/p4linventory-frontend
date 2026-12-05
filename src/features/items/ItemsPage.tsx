@@ -34,14 +34,14 @@ type Filters = {
   q: string;
   status: S['ItemStatus'] | '';
   category: string;
-  brand: string;
 };
-const none: Filters = { q: '', status: '', category: '', brand: '' };
+const none: Filters = { q: '', status: '', category: '' };
 
 export function ItemsPage() {
   const me = useCurrentMe();
   const canManage = me.permissions.includes('items.manage');
   const canImport = me.permissions.includes('items.import');
+  const canPrice = me.permissions.includes('prices.manage');
   // The cost list is asked for only when /me says this user may see cost; the base list never has it.
   const withCost = me.permissions.includes('items.view_cost');
   const firstRun = useFirstRun();
@@ -53,10 +53,6 @@ export function ItemsPage() {
   const shownAttributes = activeAttributes(
     categories.data?.find((c) => String(c.id) === filters.category),
   ).slice(0, 3);
-  const brands = useQuery({
-    queryKey: ['items', 'brands'],
-    queryFn: () => api('get', '/api/v1/brands/'),
-  });
   const list = useQuery({
     placeholderData: (prev) => prev,
     queryKey: ['items', 'list', withCost, filters, page],
@@ -66,7 +62,6 @@ export function ItemsPage() {
         q: filters.q || undefined,
         status: filters.status || undefined,
         category_id: filters.category ? Number(filters.category) : undefined,
-        brand_id: filters.brand ? Number(filters.brand) : undefined,
       };
       return withCost
         ? api('get', '/api/v1/costed-items/', { query })
@@ -97,16 +92,33 @@ export function ItemsPage() {
             {item.name}
           </Box>
           <Box component="span" sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
-            {item.sku} · {item.brand_name ?? 'No brand'}
+            {item.sku}
           </Box>
+          {canPrice && item.needs_minimum && (
+            <Box component="span" sx={{ display: 'inline-flex', pt: 0.5 }}>
+              <StatusWord status="low" label="Set minimum" />
+            </Box>
+          )}
         </Box>
       ),
     },
     {
       id: 'price',
-      header: 'Selling price',
+      header: 'List price',
       align: 'right',
-      cell: (item) => (item.selling_price ? ghs(item.selling_price) : 'No selling price yet'),
+      cell: (item) =>
+        item.max_price ? (
+          <Box component="span" sx={{ display: 'flex', flexDirection: 'column' }}>
+            <span>{ghs(item.max_price)}</span>
+            {item.min_price && (
+              <Box component="span" sx={{ typography: 'body2', color: 'text.secondary' }}>
+                Minimum {ghs(item.min_price)}
+              </Box>
+            )}
+          </Box>
+        ) : (
+          'No price yet'
+        ),
     },
     ...shownAttributes.map((a): Column<Item> => ({
       id: `attr-${a.internal_key}`,
@@ -170,7 +182,7 @@ export function ItemsPage() {
             }}
             search={
               <TextField
-                label="Search by name, SKU or brand"
+                label="Search by name or SKU"
                 value={draft.q}
                 onChange={(e) => setDraft({ ...draft, q: e.target.value })}
               />
@@ -190,19 +202,6 @@ export function ItemsPage() {
                     {c.name}
                   </option>
                 ))}
-            </SelectField>
-            <SelectField
-              label="Brand"
-              value={draft.brand}
-              onChange={(e) => setDraft({ ...draft, brand: e.target.value })}
-            >
-              <option value="">All</option>
-              {(brands.data ?? []).map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                  {b.is_active ? '' : ' (deactivated)'}
-                </option>
-              ))}
             </SelectField>
             <SelectField
               label="Status"

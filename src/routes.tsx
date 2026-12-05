@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import type { ReactElement } from 'react';
 import Box from '@mui/material/Box';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Login } from './pages/Login';
@@ -14,6 +15,18 @@ import { RouteBoundary } from './components/ErrorBoundary';
 const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })));
 const AuditLogsPage = lazy(() =>
   import('./features/audit/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })),
+);
+const CustomerDetail = lazy(() =>
+  import('./features/customers/CustomerDetail').then((m) => ({ default: m.CustomerDetail })),
+);
+const CustomersPage = lazy(() =>
+  import('./features/customers/CustomersPage').then((m) => ({ default: m.CustomersPage })),
+);
+const AssignNew = lazy(() =>
+  import('./features/dispatches/AssignNew').then((m) => ({ default: m.AssignNew })),
+);
+const TransferNew = lazy(() =>
+  import('./features/dispatches/TransferNew').then((m) => ({ default: m.TransferNew })),
 );
 const BranchesPage = lazy(() =>
   import('./features/branches/BranchesPage').then((m) => ({ default: m.BranchesPage })),
@@ -61,14 +74,14 @@ const WaitingPage = lazy(() =>
 const SalesPage = lazy(() =>
   import('./features/sales/SalesPage').then((m) => ({ default: m.SalesPage })),
 );
+const SaleDetailPage = lazy(() =>
+  import('./features/sales/SaleDetailPage').then((m) => ({ default: m.SaleDetailPage })),
+);
 const SellPage = lazy(() =>
   import('./features/sales/SellPage').then((m) => ({ default: m.SellPage })),
 );
 const ShortfallsPage = lazy(() =>
   import('./features/shortfalls/ShortfallsPage').then((m) => ({ default: m.ShortfallsPage })),
-);
-const StockPage = lazy(() =>
-  import('./features/stock/StockPage').then((m) => ({ default: m.StockPage })),
 );
 const UserDetail = lazy(() =>
   import('./features/users/UserDetail').then((m) => ({ default: m.UserDetail })),
@@ -79,10 +92,26 @@ const UserNew = lazy(() =>
 const UsersPage = lazy(() =>
   import('./features/users/UsersPage').then((m) => ({ default: m.UsersPage })),
 );
+const StockPage = lazy(() =>
+  import('./features/stock/StockPage').then((m) => ({ default: m.StockPage })),
+);
+const WarehousePage = lazy(() =>
+  import('./features/warehouse/WarehousePage').then((m) => ({ default: m.WarehousePage })),
+);
 
 /** Screens a later step builds. Each is opened by one permission from the me endpoint; the server still checks every request. */
-const guardedScreens: { path: string; title: string; permission: Me['permissions'][number] }[] = [
-  { path: 'warehouse', title: 'Warehouse', permission: 'stock.view' },
+const guardedScreens: {
+  path: string;
+  title: string;
+  permission: Me['permissions'][number];
+  element?: ReactElement;
+}[] = [
+  {
+    path: 'warehouse',
+    title: 'Warehouse',
+    permission: 'stock.view',
+    element: <WarehousePage />,
+  },
 ];
 
 export function AppRoutes() {
@@ -124,13 +153,13 @@ export function AppRoutes() {
               }
             />
             <Route path="account/password" element={<ChangePassword />} />
-            {guardedScreens.map(({ path, title, permission }) => (
+            {guardedScreens.map(({ path, title, permission, element }) => (
               <Route
                 key={path}
                 path={path}
                 element={
                   <RequirePermission permission={permission}>
-                    <ComingSoon title={title} />
+                    {element || <ComingSoon title={title} />}
                   </RequirePermission>
                 }
               />
@@ -161,6 +190,14 @@ export function AppRoutes() {
               element={
                 <RequirePermission permission="sales.record">
                   <SellPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="sales/:id"
+              element={
+                <RequirePermission permission="sales.record">
+                  <SaleDetailPage />
                 </RequirePermission>
               }
             />
@@ -202,6 +239,38 @@ export function AppRoutes() {
               element={
                 <RequirePermission permission="dispatches.create">
                   <DispatchNew />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="assignments/new"
+              element={
+                <RequirePermission permission="dispatches.create">
+                  <AssignNew />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="transfers/new"
+              element={
+                <RequirePermission permission="transfers.branch_to_branch">
+                  <TransferNew />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="customers"
+              element={
+                <RequirePermission permission="customers.view">
+                  <CustomersPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="customers/:id"
+              element={
+                <RequirePermission permission="customers.view">
+                  <CustomerDetail />
                 </RequirePermission>
               }
             />

@@ -34,7 +34,15 @@ describe('role menu (F13.2)', () => {
       // ...and the only other links are the shell's own Home and Audit Logs links and the home tiles /me sends.
       const extras = shown.filter((t) => !labels(mine.menu).includes(t));
       for (const t of extras)
-        expect(['Home', 'Audit Logs', ...labels(mine.home_links)]).toContain(t);
+        expect([
+          'Home',
+          'Audit Logs',
+          // links the app adds for an action /me lists (no menu slot)
+          'Customers',
+          'Assign to branches',
+          'Transfer stock',
+          ...labels(mine.home_links),
+        ]).toContain(t);
       expect(await axe(view.container)).toHaveNoViolations();
     },
   );

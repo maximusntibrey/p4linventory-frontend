@@ -54,9 +54,7 @@ describe('mock server behaviour', () => {
     });
   const K = { 'X-CSRFToken': 't', 'Idempotency-Key': 'k-1' };
   const validItem = {
-    name: 'N',
     category_id: 1,
-    brand_id: 1,
     dynamic_attributes: { model_name: 'M', variant: 'alpha' },
   };
 
@@ -134,14 +132,17 @@ describe('mock server behaviour', () => {
   it('does not copy unknown request fields into responses', async () => {
     mockSession.loggedIn = true;
     const res = await send('PATCH', '/api/v1/items/1/', K, {
-      name: 'Renamed',
       average_cost: '1.00',
       is_superuser: true,
       id: 99,
     });
     const row = await res.json();
-    expect(row).toMatchObject({ id: 1, name: 'Renamed', average_cost: '900.00' });
+    expect(row).toMatchObject({ id: 1, sku: 'SKU-000001', average_cost: '900.00' });
     expect(row).not.toHaveProperty('is_superuser');
+    // the retired fields are refused by name (contract 0.10.0 ItemWrite)
+    const gone = await send('PATCH', '/api/v1/items/1/', K, { name: 'Renamed' });
+    expect(gone.status).toBe(400);
+    expect((await gone.json()).errors[0].field).toBe('name');
   });
 
   // Every state-changing operation of the contract except login, logout and password change.
@@ -166,8 +167,6 @@ describe('mock server behaviour', () => {
     ],
     ['PATCH', '/api/v1/categories/1/attributes/1/', { name: 'Kind' }],
     ['POST', '/api/v1/categories/3/attributes/reorder/', { ids: [14, 15, 16, 17, 18] }],
-    ['POST', '/api/v1/brands/', { name: 'Z' }],
-    ['PATCH', '/api/v1/brands/1/', {}],
     ['POST', '/api/v1/items/', validItem],
     ['PATCH', '/api/v1/items/1/', {}],
     ['POST', '/api/v1/items/2/status/', { status: 'active' }],
@@ -179,6 +178,24 @@ describe('mock server behaviour', () => {
     ],
     ['POST', '/api/v1/dispatches/', { destination_id: 2, lines: [{ item_id: 1, quantity: 1 }] }],
     ['POST', '/api/v1/dispatches/1/receive/', { decision: 'reject', reason: 'Wrong goods' }],
+    [
+      'POST',
+      '/api/v1/assignments/',
+      { branches: [{ destination_id: 2, lines: [{ item_id: 1, quantity: 1 }] }] },
+    ],
+    [
+      'POST',
+      '/api/v1/transfers/',
+      { origin_id: 2, destination_id: 3, lines: [{ item_id: 1, quantity: 1 }] },
+    ],
+    ['PUT', '/api/v1/items/1/price-overrides/', { branch_ids: [2], reason: 'Local' }],
+    ['PATCH', '/api/v1/customers/1/', { name: 'Akua S.' }],
+    [
+      'POST',
+      '/api/v1/stock-adjustments/',
+      { reason_type: 'found', reason: 'Counted', lines: [{ item_id: 1, quantity: 1 }] },
+    ],
+    ['POST', '/api/v1/notifications/read-all/'],
   ];
   it.each(keyed)(
     '%s %s needs an Idempotency-Key (400 without, not 400 with)',
@@ -311,24 +328,28 @@ describe('mock server behaviour', () => {
   describe('items and stock (F4)', () => {
     it('create answers 400 per missing field, 201 Draft with a new SKU, and warns on a near-duplicate', async () => {
       mockSession.loggedIn = true;
-      const bad = await send('POST', '/api/v1/items/', K, { name: 'X' });
+      const bad = await send('POST', '/api/v1/items/', K, {});
       expect(bad.status).toBe(400);
       expect((await bad.json()).errors.map((e: { field: string }) => e.field)).toEqual([
         'category_id',
-        'brand_id',
       ]);
+      for (const field of ['name', 'description', 'selling_price', 'key_specs']) {
+        const gone = await send('POST', '/api/v1/items/', K, { category_id: 1, [field]: 'x' });
+        expect(gone.status).toBe(400);
+        expect((await gone.json()).errors[0].field).toBe(field);
+      }
       const made = await send('POST', '/api/v1/items/', K, validItem);
       const row = await made.json();
       expect(made.status).toBe(201);
-      expect(row).toMatchObject({ id: 3, sku: 'SKU-000003', status: 'draft', warnings: [] });
-      const twin = await (
-        await send('POST', '/api/v1/items/', K, {
-          ...validItem,
-          name: 'item one',
-          dynamic_attributes: { model_name: 'M-100' },
-        })
-      ).json();
-      expect(twin.warnings[0]).toMatchObject({ code: 'duplicate_name_model', item_id: 1 });
+      expect(row).toMatchObject({
+        id: 3,
+        sku: 'SKU-000003',
+        status: 'draft',
+        name: 'Category One M alpha',
+        warnings: [],
+      });
+      const twin = await (await send('POST', '/api/v1/items/', K, validItem)).json();
+      expect(twin.warnings[0]).toMatchObject({ code: 'duplicate_name_model', item_id: 3 });
       const list = await (await send('GET', '/api/v1/items/')).json();
       expect(list.count).toBe(4);
     });
@@ -354,7 +375,7 @@ describe('mock server behaviour', () => {
       expect(off.status).toBe('discontinued');
     });
 
-    it('list filters on q, status, category and brand and pages with the envelope', async () => {
+    it('list filters on q, status and category and pages with the envelope', async () => {
       mockSession.loggedIn = true;
       const ids = async (qs: string) =>
         (await (await send('GET', `/api/v1/items/${qs}`)).json()).results.map(
@@ -363,18 +384,11 @@ describe('mock server behaviour', () => {
       expect(await ids('?q=item two')).toEqual([2]);
       expect(await ids('?status=active')).toEqual([1]);
       expect(await ids('?category_id=3')).toEqual([2]);
-      expect(await ids('?brand_id=1')).toEqual([1]);
+      // A brand is an ordinary attribute now: it is found through q, not a brand_id filter.
+      expect(await ids('?brand_id=1')).toEqual([1, 2]);
       const p2 = await (await send('GET', '/api/v1/items/?page_size=1&page=2')).json();
       expect(p2).toMatchObject({ count: 2, page: 2, next: null, previous: '?page=1' });
       expect(p2.results.map((r: { id: number }) => r.id)).toEqual([2]);
-    });
-
-    it('the legacy field definitions answer an empty list (the attributes replace them)', async () => {
-      mockSession.loggedIn = true;
-      expect(
-        await (await send('GET', '/api/v1/item-field-definitions/?category_id=1')).json(),
-      ).toEqual([]);
-      expect((await send('GET', '/api/v1/item-field-definitions/')).status).toBe(400);
     });
 
     it('stock: Branch Admin and Front Staff see only their branch; another location is 403', async () => {
@@ -393,60 +407,15 @@ describe('mock server behaviour', () => {
     });
   });
 
-  describe('brands', () => {
-    it('lists active and deactivated brands', async () => {
+  describe('brand removal (contract 0.11.0)', () => {
+    it('refuses brand_id as a retired field and has no brand routes', async () => {
       mockSession.loggedIn = true;
-      const brands = await (await send('GET', '/api/v1/brands/')).json();
-      expect(brands.map((b: { is_active: boolean }) => b.is_active)).toEqual([true, true, false]);
-    });
-
-    it('creates an active brand, and rejects blank or duplicate names with 400', async () => {
-      mockSession.loggedIn = true;
-      const ok = await send('POST', '/api/v1/brands/', K, { name: 'Brand D' });
-      expect(ok.status).toBe(201);
-      expect(await ok.json()).toMatchObject({ name: 'Brand D', is_active: true });
-      for (const name of ['', 'brand a']) {
-        const bad = await send('POST', '/api/v1/brands/', K, { name });
-        expect(bad.status).toBe(400);
-        expect((await bad.json()).errors[0].field).toBe('name');
-      }
-    });
-
-    it('renames, deactivates and reactivates; 404 for an unknown brand', async () => {
-      mockSession.loggedIn = true;
-      const off = await (await send('PATCH', '/api/v1/brands/1/', K, { is_active: false })).json();
-      expect(off).toEqual({ id: 1, name: 'Brand A', is_active: false });
-      const on = await (await send('PATCH', '/api/v1/brands/3/', K, { is_active: true })).json();
-      expect(on).toEqual({ id: 3, name: 'Brand C', is_active: true });
-      const renamed = await (
-        await send('PATCH', '/api/v1/brands/1/', K, { name: 'Brand A Inc' })
-      ).json();
-      expect(renamed.name).toBe('Brand A Inc');
-      expect((await send('PATCH', '/api/v1/brands/1/', K, { name: 'Brand B' })).status).toBe(400);
-      expect((await send('PATCH', '/api/v1/brands/99/', K, {})).status).toBe(404);
-    });
-
-    it.each(['branch_admin', 'front_staff'] as const)(
-      '%s cannot write brands (403)',
-      async (role) => {
-        mockSession.loggedIn = true;
-        mockSession.role = role;
-        expect((await send('POST', '/api/v1/brands/', K, { name: 'Q' })).status).toBe(403);
-        expect((await send('PATCH', '/api/v1/brands/1/', K, {})).status).toBe(403);
-      },
-    );
-
-    it('a deactivated brand cannot be chosen for a new item or an edit (400), an active one can', async () => {
-      mockSession.loggedIn = true;
-      for (const [m, path] of [
-        ['POST', '/api/v1/items/'],
-        ['PATCH', '/api/v1/items/1/'],
-      ]) {
-        const bad = await send(m, path, K, { ...validItem, brand_id: 3 });
-        expect(bad.status).toBe(400);
-        expect((await bad.json()).errors[0].field).toBe('brand_id');
-        expect((await send(m, path, K, { ...validItem, brand_id: 2 })).status).toBeLessThan(400);
-      }
+      const bad = await send('POST', '/api/v1/items/', K, { ...validItem, brand_id: 1 });
+      expect(bad.status).toBe(400);
+      expect((await bad.json()).errors[0].field).toBe('brand_id');
+      expect(JSON.stringify(await (await send('GET', '/api/v1/items/')).json())).not.toMatch(
+        /brand/,
+      );
     });
   });
 
@@ -504,9 +473,9 @@ describe('categories and attributes (contract 0.9.0)', () => {
   const errorFields = async (res: Response) =>
     ((await res.json()).errors as { field: string | null }[]).map((e) => e.field);
 
-  it('GET /categories/ and /item-categories/ give the Category shape with attributes', async () => {
+  it('GET /categories/ gives the Category shape with attributes', async () => {
     login('branch_admin');
-    for (const path of ['/api/v1/categories/', '/api/v1/item-categories/']) {
+    for (const path of ['/api/v1/categories/']) {
       const list = await (await call('GET', path)).json();
       expect(list.map((c: { internal_key: string }) => c.internal_key)).toEqual([
         'category-one',
@@ -733,7 +702,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
   });
 
   describe('items follow the category attributes', () => {
-    const item = (over: object) => ({ name: 'N', category_id: 1, brand_id: 1, ...over });
+    const item = (over: object) => ({ category_id: 1, ...over });
     it('create: unknown, deactivated or mistyped attribute values are 400 on dynamic_attributes.<key>; inactive category is 400', async () => {
       login();
       const bad = await call(
@@ -807,7 +776,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
         })
       ).json();
       expect(replaced.dynamic_attributes).toEqual({ grade: 'A', model_name: 'New', size_cm: 16 });
-      const row = await (await call('PATCH', '/api/v1/items/1/', { name: 'Same' })).json();
+      const row = await (await call('PATCH', '/api/v1/items/1/', {})).json();
       expect(row.dynamic_attributes).toEqual({ grade: 'A', model_name: 'New', size_cm: 16 });
       const moved = await (await call('PATCH', '/api/v1/items/1/', { category_id: 2 })).json();
       expect(moved.dynamic_attributes).toEqual({});
@@ -830,25 +799,24 @@ describe('categories and attributes (contract 0.9.0)', () => {
       expect(ok.status).toBe(200);
     });
 
-    it('list search is name, SKU or brand; there is no condition filter', async () => {
+    it('list search is name, SKU or an attribute value; there is no condition filter', async () => {
       login();
       const ids = async (qs: string) =>
         (await (await call('GET', `/api/v1/items/${qs}`)).json()).results.map(
           (r: { id: number }) => r.id,
         );
-      expect(await ids('?q=brand b')).toEqual([2]);
+      expect(await ids('?q=m-200')).toEqual([2]);
       expect(await ids('?q=item one')).toEqual([1]);
       expect(await ids('?condition=new')).toEqual([1, 2]);
     });
   });
 });
 
-describe('FIX-30 selling_price needs prices.manage (403 permission_denied)', () => {
+describe('the base range needs prices.manage (403 permission_denied)', () => {
   const body = {
-    name: 'N',
     category_id: 1,
-    brand_id: 1,
-    selling_price: '10.00',
+    min_price: '10.00',
+    max_price: '20.00',
   };
   let calls = 0;
   const call = (m: string, path: string, b: object) =>
@@ -864,7 +832,7 @@ describe('FIX-30 selling_price needs prices.manage (403 permission_denied)', () 
   it('POST and PATCH with a price are 403 without the permission, fine with it or without a price', async () => {
     mockSession.loggedIn = true;
     mockSession.role = 'branch_admin';
-    const noPrice = { ...body, selling_price: undefined };
+    const noPrice = { category_id: 1 };
     for (const [m, p] of [
       ['POST', '/api/v1/items/'],
       ['PATCH', '/api/v1/items/1/'],

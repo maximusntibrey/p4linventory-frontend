@@ -206,15 +206,24 @@ export const me: S['Me'] = {
     'dispatches.waiting',
     'dispatches.receive',
     'sales.record',
+    'receipts.download',
     'sales.cancel',
     'items.import',
     'activity.view',
     'shortfalls.resolve',
     'find.use',
     'dashboard.view',
+    'prices.view_all_ranges',
+    'warehouse.view',
+    'reports.stock',
+    'warehouse.adjust',
+    'transfers.branch_to_branch',
+    'customers.view',
+    'customers.edit',
   ],
   menu: menus.super_admin,
   home_links: homeLinks.super_admin,
+  catalog: { has_active_category: true, can_create_categories: true },
 };
 
 /** Mock sessions by role. Menus follow the FE requirements table; Branch Admin and Front Staff get no cost permission. */
@@ -232,6 +241,7 @@ export const meByRole: Record<MockRole, S['Me']> = {
     user: users[3],
     active_role: 'warehouse_admin',
     working_branch: warehouse,
+    catalog: { has_active_category: true, can_create_categories: true },
     permissions: [
       'branches.view',
       'items.view',
@@ -249,6 +259,12 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'shortfalls.resolve',
       'find.use',
       'dashboard.view',
+      'prices.view_all_ranges',
+      'warehouse.view',
+      'reports.stock',
+      'warehouse.adjust',
+      'customers.view',
+      'customers.edit',
     ],
   },
   central_warehouse: {
@@ -261,6 +277,7 @@ export const meByRole: Record<MockRole, S['Me']> = {
     user: users[5],
     active_role: 'central_warehouse',
     working_branch: null,
+    catalog: { has_active_category: true, can_create_categories: false },
     permissions: [
       'branches.view',
       'items.view',
@@ -269,6 +286,10 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'dispatches.view',
       'find.use',
       'goods_receipts.view',
+      'dispatches.create',
+      'warehouse.view',
+      'warehouse.adjust',
+      'reports.stock',
     ],
   },
   branch_admin: {
@@ -281,19 +302,25 @@ export const meByRole: Record<MockRole, S['Me']> = {
     user: users[1],
     active_role: 'branch_admin',
     working_branch: branchA,
+    catalog: { has_active_category: true, can_create_categories: false },
     permissions: [
       'branches.view',
       'items.view',
       'stock.view',
+      'warehouse.view',
+      'reports.stock',
       'dispatches.view',
       'dispatches.waiting',
       'dispatches.receive',
       'sales.record',
+      'receipts.download',
       'sales.cancel',
       'activity.view',
       'shortfalls.resolve',
       'find.use',
       'dashboard.view',
+      'transfers.branch_to_branch',
+      'customers.view',
     ],
   },
   front_staff: {
@@ -306,6 +333,7 @@ export const meByRole: Record<MockRole, S['Me']> = {
     user: users[2],
     active_role: 'front_staff',
     working_branch: branchA,
+    catalog: { has_active_category: true, can_create_categories: false },
     permissions: [
       'working_branch.select',
       'items.view',
@@ -313,7 +341,9 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'dispatches.waiting',
       'dispatches.receive',
       'sales.record',
+      'receipts.download',
       'find.use',
+      'customers.view',
     ],
   },
 };
@@ -384,13 +414,17 @@ const attr = (
   required: extra.required ?? false,
   is_active: true,
   display_order: attrId,
+  unit: '',
+  help_text: '',
+  is_searchable: false,
+  show_in_list: false,
 });
 const variantAttr = () =>
   attr('variant', 'Variant', 'select', {
     options: ['alpha', 'beta', 'gamma'],
     required: true,
   });
-/** Generic categories with their attributes (contract 0.9.0). The old fixed fields are now attributes. */
+/** Generic categories with their attributes (contract). The old fixed fields are now attributes. */
 export const categories: S['Category'][] = [
   {
     id: 1,
@@ -438,22 +472,14 @@ export const categories: S['Category'][] = [
     ],
   },
 ];
-export const brands: S['Brand'][] = [
-  { id: 1, name: 'Brand A', is_active: true },
-  { id: 2, name: 'Brand B', is_active: true },
-  { id: 3, name: 'Brand C', is_active: false },
-];
 export const items: S['Item'][] = [
   {
     id: 1,
     sku: 'SKU-000001',
     name: 'Item One',
     category_id: 1,
-    brand_id: 1,
-    brand_name: 'Brand A',
     unit_of_measure: 'piece',
     status: 'active',
-    key_specs: {},
     dynamic_attributes: {
       subtype: 'Type A',
       model_name: 'M-100',
@@ -464,6 +490,9 @@ export const items: S['Item'][] = [
     },
     image_url: null,
     show_on_website: true,
+    min_price: '1000.00',
+    max_price: '1250.00',
+    needs_minimum: false,
     selling_price: '1250.00',
     created_at: t,
     updated_at: t,
@@ -473,11 +502,8 @@ export const items: S['Item'][] = [
     sku: 'SKU-000002',
     name: 'Item Two',
     category_id: 3,
-    brand_id: 2,
-    brand_name: 'Brand B',
     unit_of_measure: 'piece',
     status: 'draft',
-    key_specs: {},
     dynamic_attributes: {
       model_name: 'M-200',
       mpn: 'P-200',
@@ -486,6 +512,9 @@ export const items: S['Item'][] = [
     },
     image_url: null,
     show_on_website: false,
+    min_price: null,
+    max_price: null,
+    needs_minimum: false,
     selling_price: null,
     created_at: t,
     updated_at: t,
@@ -565,8 +594,20 @@ export const costedStock: S['StockBalanceWithCost'][] = stock.map((row) => ({
 }));
 
 export const availability: S['BranchAvailability'][] = [
-  { branch_id: branchA.id, branch_name: branchA.name, kind: 'branch', quantity: 3 },
-  { branch_id: branchB.id, branch_name: branchB.name, kind: 'branch', quantity: 0 },
+  {
+    branch_id: branchA.id,
+    branch_name: branchA.name,
+    kind: 'branch',
+    quantity: 3,
+    max_price: '1250.00',
+  },
+  {
+    branch_id: branchB.id,
+    branch_name: branchB.name,
+    kind: 'branch',
+    quantity: 0,
+    max_price: '1250.00',
+  },
 ];
 
 export const goodsReceipt: S['GoodsReceipt'] = {
@@ -663,15 +704,63 @@ const dispatchShort: S['Dispatch'] = {
 
 export const dispatches: S['Dispatch'][] = [dispatch, dispatchKumasi, dispatchShort];
 
+/** Customers. Customer 3 has no sale yet, so only SA and WA see it. */
+export const customers: S['Customer'][] = [
+  {
+    id: 1,
+    reference: 'CUS-000001',
+    name: 'Akua Serwaa',
+    phone: '+233241234567',
+    email: 'akua@example.com',
+    consent_text: '',
+    consent_at: null,
+    created_at: t,
+    updated_at: t,
+  },
+  {
+    id: 2,
+    reference: 'CUS-000002',
+    name: 'Kojo Annan',
+    phone: '+233201112223',
+    email: '',
+    consent_text: '',
+    consent_at: null,
+    created_at: t,
+    updated_at: t,
+  },
+  {
+    id: 3,
+    reference: 'CUS-000003',
+    name: 'Ama Boateng',
+    phone: '+233551230000',
+    email: '',
+    consent_text: '',
+    consent_at: null,
+    created_at: t,
+    updated_at: t,
+  },
+];
+const customerOf = (c: S['Customer']) => ({
+  id: c.id,
+  reference: c.reference,
+  name: c.name,
+  phone: c.phone,
+  email: c.email,
+});
+
 /** Sales at Accra: one completed, one cancelled. No cost anywhere (the contract's Sale never carries it). */
+export { customerOf };
 export const sales: S['Sale'][] = [
   {
     id: 1,
     reference: 'SAL-000001',
+    receipt_number: 'RCP-000001',
+    credit_note_number: null,
     location: branchA,
     staff: 'USR-0001',
     status: 'completed',
     payment_method: 'cash',
+    customer: customerOf(customers[0]),
     total: '1250.00',
     sold_at: t,
     lines: [
@@ -682,6 +771,8 @@ export const sales: S['Sale'][] = [
         item_name: 'Item One',
         quantity: 1,
         unit_price: '1250.00',
+        max_price: '1250.00',
+        discount: '0.00',
         line_total: '1250.00',
       },
     ],
@@ -690,10 +781,13 @@ export const sales: S['Sale'][] = [
   {
     id: 2,
     reference: 'SAL-000002',
+    receipt_number: 'RCP-000002',
+    credit_note_number: 'CRN-000001',
     location: branchA,
     staff: 'USR-0001',
     status: 'cancelled',
     payment_method: 'card',
+    customer: customerOf(customers[1]),
     total: '2500.00',
     sold_at: t,
     lines: [
@@ -704,6 +798,8 @@ export const sales: S['Sale'][] = [
         item_name: 'Item One',
         quantity: 2,
         unit_price: '1250.00',
+        max_price: '1250.00',
+        discount: '0.00',
         line_total: '2500.00',
       },
     ],

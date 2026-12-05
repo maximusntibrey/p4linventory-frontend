@@ -17,7 +17,7 @@ This document describes the Inventory & Warehouse System for Payless4Laptops. It
 - **Built and verified:** Sprints 1 and 2 (MVP `v1.0.0`, `v1.0.1` on Railway production), with 3 partial rows in Sprint 1 and 4 in Sprint 2 (all DevOps or data-load items). Day 11 (first day of Sprint 3): F11.1 (Category Manager and Attribute Manager) and F11.2 (dynamic item form) are done; F11.3 (dynamic item list) is partial (columns from the first three attributes, no per-attribute filters).
 - **Pushed, not merged:** the Day 11 work is on `origin/sprint/3-cr-implementation`. Production still runs `v1.0.0` / `v1.0.1`. No `v1.1.0` tag exists.
 - **Reopened by change requests:** the built frontend still uses the pre-change model in places: fixed Brand field, a single selling price, "cancel" instead of void, shortfalls for rejected stock, `central_warehouse` role, no customer data, no receipts, no reports, a `/warehouse` stub. These are re-planned in Sprint 3 (see the status table in [2-Frontend-Requirements.md](2-Frontend-Requirements.md)).
-- **Contract:** `contract/openapi.yaml` is version 0.9.0 and identical to the backend copy. Planned: 0.10.0 (Sprint 3 Day 14, F14.2) and 1.0.0 (release).
+- **Contract:** `contract/openapi.yaml` is version 0.11.0 (synced 2026-12-04) and identical to the backend copy. Planned: 1.0.0 (release).
 
 ## 1. Decisions made
 
@@ -66,7 +66,7 @@ How the rules are enforced is in the Backend tab. How the screens look is in the
 ## 3. The contract between Frontend and Backend
 
 - One API contract (an OpenAPI document) is the only link between the two sides. The Backend publishes it first (`eqp4l-backend/docs/api/openapi.yaml`). The Frontend keeps its own copy at `contract/openapi.yaml`, updated only by a deliberate "sync contract" step that also regenerates the typed client and the MSW mocks (F14.2 for 0.10.0).
-- Current version is 0.9.0 (identical in both repos). Planned: 0.10.0 (Sprint 3) and 1.0.0 (release). The public website API returns the maximum price only, never the minimum.
+- Current version is 0.11.0 (identical in both repos). Planned: 1.0.0 (release). The public website API returns the maximum price only, never the minimum.
 - The Frontend never hard-codes business rules. Item forms and lists are built from the category and attribute definitions the Backend returns. Menus and buttons are built from what the user is permitted to do (`/auth/me/` permissions and menu). Messages come from the Backend's error responses.
 - The Backend never depends on how screens look. Responses carry data and plain-language errors that name the field at fault.
 - Shared conventions: one error format, paginated lists, session-based login, versioned URLs, idempotency keys on writes.

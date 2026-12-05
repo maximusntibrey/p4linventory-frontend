@@ -33,6 +33,9 @@ const byKey: Record<string, ComponentType> = {
   dispatch: CarOutlined,
   activity: AuditOutlined,
   shortfalls: WarningOutlined,
+  customers: TeamOutlined,
+  assign: CarOutlined,
+  transfer: CarOutlined,
 };
 
 export type MenuItem = {
@@ -51,7 +54,9 @@ export type MenuGroup = { id: string; title: string; type: 'group'; children: Me
  */
 const menuItem: { items: MenuGroup[] } = { items: [] };
 
-export function buildMenu(me: Pick<Me, 'menu' | 'home_links'>): MenuGroup[] {
+export function buildMenu(
+  me: Pick<Me, 'menu' | 'home_links'> & Partial<Pick<Me, 'permissions'>>,
+): MenuGroup[] {
   const groups: MenuGroup[] = navGroups(me).map((g) => ({
     id: `group-${g.label.toLowerCase()}`,
     title: g.label,

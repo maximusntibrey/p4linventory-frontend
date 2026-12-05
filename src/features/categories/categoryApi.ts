@@ -1,15 +1,13 @@
 import { api } from '../../api';
 import type { components } from '../../api';
-import type { AttributeDataTypeX, AttributeWriteX, AttributeX } from '../../api/attributeExt';
 
 type S = components['schemas'];
 export type Category = S['Category'];
-/** The contract's Attribute plus the CR1 fields it does not carry yet (see api/attributeExt.ts). */
-export type Attribute = AttributeX;
-export type AttributeDataType = AttributeDataTypeX;
-export type AttributeWrite = AttributeWriteX;
+export type Attribute = S['Attribute'];
+export type AttributeDataType = S['AttributeDataType'];
+export type AttributeWrite = S['AttributeWrite'];
 
-/** Contract 0.9.0 patterns, checked inline so the user sees the rule before the server does. */
+/** Contract patterns, checked inline so the user sees the rule before the server does. */
 export const categoryKeyPattern = /^[a-z][a-z0-9-]{0,49}$/;
 export const attributeKeyPattern = /^[a-z][a-z0-9_]{0,49}$/;
 
@@ -26,6 +24,8 @@ export const dataTypes: { value: AttributeDataType; label: string }[] = [
   { value: 'multiselect', label: 'Choose several' },
   { value: 'date', label: 'Date' },
 ];
+/** The data types a new attribute may use: every type in the contract. */
+export const selectableDataTypes = () => dataTypes;
 export const dataTypeLabel = (t: AttributeDataType) =>
   dataTypes.find((d) => d.value === t)?.label ?? t;
 export const hasOptions = (t: AttributeDataType) => t === 'select' || t === 'multiselect';
@@ -40,13 +40,12 @@ export const updateCategory = (id: number, body: S['CategoryWrite'], idempotency
 export const reorderCategories = (ids: number[], idempotencyKey: string) =>
   api('post', '/api/v1/categories/reorder/', { body: { ids }, idempotencyKey });
 
-// The typed client knows the 0.9.0 shapes only: the CR1 fields travel through a cast until the F14.2 sync.
 export const listAttributes = (id: number) =>
-  api('get', '/api/v1/categories/{id}/attributes/', { path: { id } }) as Promise<Attribute[]>;
+  api('get', '/api/v1/categories/{id}/attributes/', { path: { id } });
 export const createAttribute = (id: number, body: AttributeWrite, idempotencyKey: string) =>
   api('post', '/api/v1/categories/{id}/attributes/', {
     path: { id },
-    body: body as S['AttributeWrite'],
+    body,
     idempotencyKey,
   });
 export const updateAttribute = (
@@ -57,7 +56,7 @@ export const updateAttribute = (
 ) =>
   api('patch', '/api/v1/categories/{id}/attributes/{attribute_id}/', {
     path: { id, attribute_id: attributeId },
-    body: body as S['AttributeWrite'],
+    body,
     idempotencyKey,
   });
 export const reorderAttributes = (id: number, ids: number[], idempotencyKey: string) =>
@@ -69,7 +68,7 @@ export const reorderAttributes = (id: number, ids: number[], idempotencyKey: str
 
 /** Active attributes in display order: what an item of the category can carry. */
 export const activeAttributes = (c: Category | undefined): Attribute[] =>
-  ((c?.attributes ?? []) as Attribute[])
+  (c?.attributes ?? [])
     .filter((a) => a.is_active)
     .sort((a, b) => a.display_order - b.display_order);
 

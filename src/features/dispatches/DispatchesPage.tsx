@@ -25,7 +25,9 @@ type Status = components['schemas']['DispatchStatus'];
 
 /** Every dispatch with its status. Filter by status and branch; "In transit" plus a branch is what is waiting there. */
 export function DispatchesPage() {
-  const canCreate = useCurrentMe().permissions.includes('dispatches.create');
+  const permissions = useCurrentMe().permissions;
+  const canCreate = permissions.includes('dispatches.create');
+  const canTransfer = permissions.includes('transfers.branch_to_branch');
   const [status, setStatus] = useState('');
   const [branch, setBranch] = useState('');
   const [page, setPage] = useState(1);
@@ -104,11 +106,23 @@ export function DispatchesPage() {
       <PageHeader
         title="Dispatch"
         actions={
-          canCreate && (
-            <LinkButton to="/dispatches/new" icon={Plus}>
-              New dispatch
-            </LinkButton>
-          )
+          <>
+            {canCreate && (
+              <LinkButton to="/assignments/new" icon={Plus}>
+                Assign to branches
+              </LinkButton>
+            )}
+            {canTransfer && (
+              <LinkButton to="/transfers/new" icon={Truck} variant="secondary">
+                Transfer stock
+              </LinkButton>
+            )}
+            {canCreate && (
+              <LinkButton to="/dispatches/new" icon={Plus} variant="secondary">
+                New dispatch
+              </LinkButton>
+            )}
+          </>
         }
       />
       {/* Status and branch are filters: they sit in the Toolbar (the Filters drawer on phones). */}
