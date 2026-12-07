@@ -6,7 +6,7 @@ import MuiDrawer from '@mui/material/Drawer';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
-/** A bottom sheet for phones (filters, actions, rows per page). MUI handles the focus trap, Escape and focus return. */
+/** A sheet for filters, actions and rows per page: full screen on a phone (title and Close stay in view), a bottom sheet from tablet width. MUI handles the focus trap, Escape and focus return. */
 export function Drawer({
   open,
   onClose,
@@ -30,9 +30,10 @@ export function Drawer({
           'aria-labelledby': id,
           role: 'dialog',
           sx: {
-            borderTopLeftRadius: 12,
-            borderTopRightRadius: 12,
-            maxHeight: '85vh',
+            borderTopLeftRadius: { xs: 0, sm: 12 },
+            borderTopRightRadius: { xs: 0, sm: 12 },
+            height: { xs: '100dvh', sm: 'auto' },
+            maxHeight: { xs: '100dvh', sm: '85vh' },
             bgcolor: 'background.paper',
             color: 'text.primary',
           },
@@ -41,7 +42,18 @@ export function Drawer({
     >
       <Stack sx={{ p: 2, gap: 2 }}>
         <Box
-          sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 2,
+            position: 'sticky',
+            top: 0,
+            zIndex: 1,
+            bgcolor: 'background.paper',
+            py: 1,
+            my: -1,
+          }}
         >
           <Typography id={id} variant="h4" component="h2">
             {title}

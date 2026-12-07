@@ -100,7 +100,8 @@ test('find: my stock, other branches by name and quantity, no sideways scroll, 4
   await expect(page.getByText('Kumasi Branch')).toBeVisible();
   await expect(page.getByText('5 available')).toBeVisible();
   await expect(page.getByText('Takoradi Branch With A Rather Long Name')).toBeVisible();
-  await expect(page.getByText(/GHS|cost/i)).toHaveCount(0);
+  // CR6 (F15.2): other branches show their list (maximum) price, never a cost or a minimum.
+  await expect(page.getByText(/cost|minimum/i)).toHaveCount(0);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
@@ -109,6 +110,7 @@ const hpSale = {
   reference: 'SAL-000007',
   location: stockBranch,
   staff: 'USR-0003',
+  staff_name: 'Esi Owusu',
   status: 'completed',
   payment_method: 'cash',
   customer: { id: 1, reference: 'CUS-000001', name: 'Esi Test', phone: '+233241234567', email: '' },
@@ -180,7 +182,11 @@ test('sell: four steps (items, customer, payment, confirm), a running total, the
   expect(posted).toEqual([
     {
       payment_method: 'cash',
-      customer: { name: 'Esi Test', phone: '024 123 4567' },
+      customer: {
+        name: 'Esi Test',
+        phone: '024 123 4567',
+        consent_text: expect.stringContaining('Payless4Laptops keeps'),
+      },
       lines: [{ item_id: 1, quantity: 2 }],
     },
   ]);

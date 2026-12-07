@@ -22,11 +22,11 @@ Modes (set `VITE_API_MODE` in `.env`):
 
 ## Commands
 
-| Command                                  | What it does                                                                                                |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `npm run check`                          | The one check: eslint (+a11y), prettier, tsc, vitest, contract drift, npm audit (high+), build + dist check |
-| `npm run e2e`                            | Playwright smoke tests against `vite preview` (needs `npx playwright install chromium` once)                |
-| `npm run contract:sync -- <path-or-url>` | Copy the published OpenAPI file into `contract/` and regenerate the client                                  |
-| `npm run contract:gen`                   | Regenerate `src/api/schema.d.ts` from `contract/openapi.yaml`                                               |
+| Command                                  | What it does                                                                                                                                                                                                                                                    |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                          | The one check: eslint (+a11y), prettier, tsc, vitest, contract drift, npm audit (high+), build + dist check                                                                                                                                                     |
+| `npm run e2e`                            | Playwright smoke tests against `vite preview` (needs `npx playwright install chromium` once); includes `e2e/mock-responsive.spec.ts` (every route at 360, 390, 768, 820 and 1024 px in mock mode: no sideways scroll, 44 px targets, navigation reachable, axe) |
+| `npm run contract:sync -- <path-or-url>` | Copy the published OpenAPI file into `contract/` and regenerate the client                                                                                                                                                                                      |
+| `npm run contract:gen`                   | Regenerate `src/api/schema.d.ts` from `contract/openapi.yaml`                                                                                                                                                                                                   |
 
 The typed API client is generated from the contract only; never hand-write API types.

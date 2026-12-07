@@ -14,9 +14,17 @@ import type { Candidate } from '../../components/ItemPicker';
 import { BranchPicker } from '../workingBranch/BranchPicker';
 import { ReceiptDownload } from './ReceiptDownload';
 import { ghs } from '../items/labels';
-import { fromCents, paymentCodes, paymentLabel, toCents } from './labels';
+import { CONSENT_TEXT, fromCents, paymentCodes, paymentLabel, toCents } from './labels';
 import Typography from '@mui/material/Typography';
-import { Button, Card, PageHeader, SelectField, TextField, LinkButton } from '../../components/ui';
+import {
+  Button,
+  Card,
+  PageHeader,
+  SelectField,
+  StickyActions,
+  TextField,
+  LinkButton,
+} from '../../components/ui';
 import { amountPattern, twoDecimals } from '../../lib/money';
 
 type S = components['schemas'];
@@ -108,6 +116,8 @@ export function SellPage() {
       name: name.trim(),
       phone: phone.trim(),
       ...(email.trim() !== '' && { email: email.trim() }),
+      // The wording is stored with a new customer only; a customer already on record keeps theirs.
+      ...(found === undefined || found === null ? { consent_text: CONSENT_TEXT } : {}),
     },
     lines: lines.map((l) => ({
       item_id: l.item_id,
@@ -507,31 +517,36 @@ export function SellPage() {
                 </Box>
               ))}
             </Box>
-            <Typography variant="body1" component="p" sx={{ m: 0 }}>
-              Running total: <strong>{ghs(fromCents(total))}</strong>
-            </Typography>
             {unpricedNote}
           </Card>
-          <Button
-            icon={ArrowRight}
-            sx={{ width: { xs: '100%', sm: 'auto' }, alignSelf: { sm: 'flex-start' } }}
-            onClick={() => {
-              const quantities = quantityProblems();
-              const list =
-                lines.length === 0
-                  ? 'Add at least one item.'
-                  : lines.some((l) => priceProblem(l))
-                    ? 'Fix the prices marked below.'
-                    : undefined;
-              setProblem({ quantities, list });
-              if (!list && Object.values(quantities).every((q) => !q)) {
-                sell.reset();
-                setStep('customer');
-              }
-            }}
+          <StickyActions
+            summary={
+              <Typography variant="body1" component="p" sx={{ m: 0, flex: '1 1 100%' }}>
+                Running total: <strong>{ghs(fromCents(total))}</strong>
+              </Typography>
+            }
           >
-            Next: customer
-          </Button>
+            <Button
+              icon={ArrowRight}
+              sx={{ width: { xs: '100%', sm: 'auto' }, alignSelf: { sm: 'flex-start' } }}
+              onClick={() => {
+                const quantities = quantityProblems();
+                const list =
+                  lines.length === 0
+                    ? 'Add at least one item.'
+                    : lines.some((l) => priceProblem(l))
+                      ? 'Fix the prices marked below.'
+                      : undefined;
+                setProblem({ quantities, list });
+                if (!list && Object.values(quantities).every((q) => !q)) {
+                  sell.reset();
+                  setStep('customer');
+                }
+              }}
+            >
+              Next: customer
+            </Button>
+          </StickyActions>
         </>
       )}
 
@@ -584,6 +599,9 @@ export function SellPage() {
             onChange={(e) => setName(e.target.value)}
             error={problem?.name ?? server?.fieldError('customer.name')}
           />
+          <Typography variant="body2" component="p" sx={{ m: 0 }}>
+            <strong>Customer consent.</strong> {CONSENT_TEXT}
+          </Typography>
           <TextField
             label="Customer email (optional)"
             type="email"
@@ -592,7 +610,7 @@ export function SellPage() {
             onChange={(e) => setEmail(e.target.value)}
             error={problem?.email ?? server?.fieldError('customer.email')}
           />
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          <StickyActions>
             <Button variant="secondary" icon={ArrowLeft} onClick={() => setStep('items')}>
               Back
             </Button>
@@ -619,7 +637,7 @@ export function SellPage() {
             >
               Next: payment
             </Button>
-          </Box>
+          </StickyActions>
         </Card>
       )}
 
@@ -639,7 +657,7 @@ export function SellPage() {
               </option>
             ))}
           </SelectField>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          <StickyActions>
             <Button variant="secondary" icon={ArrowLeft} onClick={() => setStep('customer')}>
               Back
             </Button>
@@ -655,7 +673,7 @@ export function SellPage() {
             >
               Next: confirm
             </Button>
-          </Box>
+          </StickyActions>
         </Card>
       )}
 

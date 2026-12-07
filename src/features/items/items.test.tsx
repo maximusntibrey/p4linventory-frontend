@@ -36,6 +36,14 @@ async function fillBasics(over: { model?: string } = {}) {
   type('Variant', 'beta');
 }
 
+/** Sets the show-in-list flag on the named attributes of each category (the mock attributes start unflagged). */
+function flagShown(byCategory: Record<number, string[]>) {
+  for (const [id, keys] of Object.entries(byCategory)) {
+    const cat = mockStore.categories.find((c) => c.id === Number(id))!;
+    for (const a of cat.attributes) a.show_in_list = keys.includes(a.internal_key);
+  }
+}
+
 describe('item list', () => {
   it('shows each item as a table row with status as text + icon and cost when the API sends it; axe clean', async () => {
     const { container } = renderApp('/items', { as: 'super_admin' });
@@ -112,7 +120,8 @@ describe('item list', () => {
     expect(seen.some((s) => s.includes('q=item+two'))).toBe(true);
   });
 
-  it('adds the first attribute columns of the chosen category (from the contract attributes), and none before one is chosen', async () => {
+  it('adds the show-in-list attribute columns of the chosen category (from the contract attributes), and none before one is chosen', async () => {
+    flagShown({ 1: ['subtype', 'model_name', 'mpn'], 3: ['length_cm', 'subtype'] });
     renderApp('/items', { as: 'super_admin' });
     await screen.findByRole('link', { name: 'Item One' });
     expect(screen.queryByRole('columnheader', { name: 'Model' })).toBeNull();
@@ -137,6 +146,7 @@ describe('item list', () => {
   });
 
   it('does not depend on the legacy field definitions or a condition filter', async () => {
+    flagShown({ 1: ['model_name'] });
     const asked: string[] = [];
     server.use(
       http.get('/api/v1/item-field-definitions/', () => {

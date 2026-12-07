@@ -27,3 +27,10 @@ export const toCents = (m: string) => {
 };
 export const fromCents = (c: number) =>
   `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+
+/**
+ * The wording shown where a customer's details are collected, and stored with a NEW customer (`consent_text`, the server stamps the time).
+ * PLACEHOLDER: the final text and the retention period (D17, Ghana Data Protection Act 2012) are the owner's decision (tasks.md Open questions).
+ */
+export const CONSENT_TEXT =
+  'The customer agrees that Payless4Laptops keeps their name, phone number and email to issue receipts and to contact them about this purchase.';

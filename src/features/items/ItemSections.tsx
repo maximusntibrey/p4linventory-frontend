@@ -12,7 +12,7 @@ import { Button, Card, CheckField, DataTable, TextField } from '../../components
 import type { Column } from '../../components/ui';
 import { amountPattern, twoDecimals } from '../../lib/money';
 import { formatAccra } from '../../lib/time';
-import { ghs } from './labels';
+import { ghs, listPriceText } from './labels';
 
 type S = components['schemas'];
 
@@ -23,7 +23,7 @@ const heading = (text: string) => (
 );
 
 /** Movement types as words (contract 0.10.0 MovementType). */
-const movementWords: Record<S['MovementType'], string> = {
+export const movementWords: Record<S['MovementType'], string> = {
   supplier_receipt: 'Supplier receipt',
   opening_balance: 'Opening balance',
   dispatch: 'Dispatch',
@@ -92,7 +92,7 @@ export function StockSection({ item }: { item: S['Item'] }) {
                 <Box component="ul" sx={{ m: 0, pl: 2 }}>
                   {rows.map((r) => (
                     <li key={r.branch_id}>
-                      {r.branch_name}: {r.quantity} available
+                      {r.branch_name}: {r.quantity} available. {listPriceText(r.max_price)}
                     </li>
                   ))}
                 </Box>

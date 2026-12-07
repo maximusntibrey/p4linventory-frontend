@@ -14,6 +14,10 @@ export const itemStatuses = Object.keys(itemStatusBadge) as S['ItemStatus'][];
 /** Money arrives as a decimal string with two places; this only adds the currency word. */
 export const ghs = (m: string) => `GHS ${m}`;
 
+/** The one wording for the price a customer pays at most (CR6): the list price, never a range or a minimum. */
+export const listPriceText = (max: string | null | undefined) =>
+  max ? `List price ${ghs(max)}` : 'No price yet';
+
 /** The average cost if the API sent one (SA and WA only); undefined when the field is not there at all. */
 export const averageCost = (item: S['Item']): string | null | undefined =>
   'average_cost' in item ? (item as S['ItemWithCost']).average_cost : undefined;

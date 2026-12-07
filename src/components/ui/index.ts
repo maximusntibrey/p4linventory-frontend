@@ -10,6 +10,7 @@ export * from './SegmentedControl';
 export * from './SelectField';
 export * from './Skeleton';
 export * from './StatusBadge';
+export * from './StickyActions';
 export * from './StatusWord';
 export * from './Toolbar';
 export * from './useCompact';

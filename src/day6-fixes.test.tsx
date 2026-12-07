@@ -202,15 +202,15 @@ describe('FIX-46: a committed import changes what the mock shows', () => {
     commitCsv(csv, d.warehouse.id);
     const get = async (path: string) =>
       (await fetch(new URL(path, globalThis.location.origin))).json();
-    const stock = await get('/api/v1/stock/?q=Item Three');
+    const stock = await get('/api/v1/stock/?q=SKU-000003');
     expect(stock.results).toHaveLength(1);
     expect(stock.results[0]).toMatchObject({ location_id: 1, on_hand: 3, available: 3 });
     const itemOne = await get('/api/v1/stock/?q=SKU-000001');
     expect(itemOne.results.find((r: { location_id: number }) => r.location_id === 1).on_hand).toBe(
       before + 5,
     );
-    const items = await get('/api/v1/items/?q=Item Three');
-    expect(items.results[0]).toMatchObject({ name: 'Item Three', status: 'draft' });
+    const items = await get('/api/v1/items/?q=SKU-000003');
+    expect(items.results[0]).toMatchObject({ sku: 'SKU-000003', status: 'draft' });
     expect(items.results[0].selling_price).toBeNull();
   });
 });

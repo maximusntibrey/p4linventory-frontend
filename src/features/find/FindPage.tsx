@@ -8,6 +8,7 @@ import type { components } from '../../api';
 import { QueryGate } from '../../components/QueryGate';
 import { describeError } from '../../components/ErrorSummary';
 import { Forbidden } from '../../pages/Forbidden';
+import { listPriceText } from '../items/labels';
 import {
   Button,
   DataTable,
@@ -54,6 +55,9 @@ function OtherBranches({ itemId }: { itemId: number }) {
                 <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                   {b.branch_name}
                   {b.kind === 'warehouse' && ' (warehouse)'}
+                  <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>
+                    {listPriceText(b.max_price)}
+                  </Box>
                 </Box>
                 <Box component="span" sx={{ fontWeight: 600 }}>
                   {b.quantity} available
@@ -72,7 +76,7 @@ function OtherBranches({ itemId }: { itemId: number }) {
   );
 }
 
-/** Find an item: stock the API shows for me, and on request the other branches' available quantity. No price, no cost. */
+/** Find an item: stock the API shows for me, and on request the other branches' available quantity. The list (maximum) price of each other branch only; never a minimum or a cost. */
 export function FindPage() {
   const [draft, setDraft] = useState('');
   const [q, setQ] = useState('');

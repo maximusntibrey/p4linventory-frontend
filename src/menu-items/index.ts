@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import ApartmentOutlined from '@ant-design/icons/ApartmentOutlined';
 import AppstoreOutlined from '@ant-design/icons/AppstoreOutlined';
+import BarChartOutlined from '@ant-design/icons/BarChartOutlined';
 import AuditOutlined from '@ant-design/icons/AuditOutlined';
 import CarOutlined from '@ant-design/icons/CarOutlined';
 import DashboardOutlined from '@ant-design/icons/DashboardOutlined';
@@ -35,7 +36,11 @@ const byKey: Record<string, ComponentType> = {
   shortfalls: WarningOutlined,
   customers: TeamOutlined,
   assign: CarOutlined,
+  assignments: CarOutlined,
+  adjust: DatabaseOutlined,
   transfer: CarOutlined,
+  reports: BarChartOutlined,
+  price_requests: TagsOutlined,
 };
 
 export type MenuItem = {
