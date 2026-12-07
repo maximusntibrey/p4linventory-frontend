@@ -148,6 +148,17 @@ describe('FIX-31 a sign-in that does not hold', () => {
         }
         return apiError(500, 'server_error', 'Boom.');
       }),
+      // The login handler above does not start the mock session, so the header bell is answered here.
+      http.get('/api/v1/notifications/', () =>
+        HttpResponse.json({
+          count: 0,
+          page: 1,
+          page_size: 1,
+          next: null,
+          previous: null,
+          results: [],
+        }),
+      ),
     );
     await signIn();
     expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeTruthy();

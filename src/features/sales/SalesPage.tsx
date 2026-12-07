@@ -55,7 +55,12 @@ export function SalesPage() {
   const [cancelling, setCancelling] = useState<number | null>(null);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
-  const [notice, setNotice] = useState<{ text: string; at: number } | null>(null);
+  const [notice, setNotice] = useState<{
+    text: string;
+    at: number;
+    saleId: number;
+    creditNote: string | null;
+  } | null>(null);
   const list = useQuery({
     placeholderData: (prev) => prev,
     queryKey: ['sales', 'list', filters, page, branch],
@@ -79,7 +84,12 @@ export function SalesPage() {
     onSuccess: async (sale) => {
       keys.done();
       // The opener disappears with the Completed status, so the result takes focus instead of the page top.
-      setNotice({ text: `Sale ${sale.reference} is cancelled.`, at: Date.now() });
+      setNotice({
+        text: `Sale ${sale.reference} is cancelled.`,
+        at: Date.now(),
+        saleId: sale.id,
+        creditNote: sale.credit_note_number,
+      });
       setCancelling(null);
       setReason('');
       await qc.invalidateQueries({ queryKey: ['sales'] });
@@ -237,6 +247,14 @@ export function SalesPage() {
         </Box>
       </Toolbar>
       {notice && <SuccessNotice key={notice.at}>{notice.text}</SuccessNotice>}
+      {notice?.creditNote && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+          <span>Credit note {notice.creditNote} was issued.</span>
+          <LinkButton to={`/sales/${notice.saleId}`} variant="secondary">
+            View credit note {notice.creditNote}
+          </LinkButton>
+        </Box>
+      )}
       {!cancelling && <ApiProblem error={cancel.error} at={cancel.submittedAt} />}
       {cancelled && (
         <>

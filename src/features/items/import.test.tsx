@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { axe } from 'vitest-axe';
 import type { components } from '../../api';
+import { mockStore } from '../../mocks/handlers';
 import { server } from '../../mocks/server';
 import { apiError, click, type } from '../../test/helpers';
 import { renderApp } from '../../test/renderApp';
@@ -179,5 +180,31 @@ describe('CSV import screen', () => {
   it('a user who cannot manage items gets the 403 page', async () => {
     renderApp('/items/import', { as: 'branch_admin' });
     expect(await screen.findByRole('heading', { level: 1, name: '403: Not allowed' })).toBeTruthy();
+  });
+});
+
+describe('import columns are generic (F15.13)', () => {
+  it('lists the fixed columns and no condition, name, brand or selling price column', async () => {
+    renderApp('/items/import', { as: 'warehouse_admin' });
+    await h1();
+    const cols = screen.getByRole('list', { name: 'Columns' });
+    expect(cols.textContent).toMatch(/opening_quantity/);
+    expect(cols.textContent).toMatch(/unit_cost/);
+    const codes = [...cols.querySelectorAll('code')].map((c) => c.textContent);
+    for (const legacy of ['condition', 'brand', 'name', 'selling_price'])
+      expect(codes).not.toContain(legacy);
+  });
+
+  it('shows the attribute columns of any category from the API and offers its CSV header', async () => {
+    URL.createObjectURL = () => 'blob:x';
+    URL.revokeObjectURL = () => undefined;
+    renderApp('/items/import', { as: 'super_admin' });
+    await h1();
+    const select = await screen.findByLabelText('Show the attribute columns of');
+    await screen.findByRole('option', { name: 'Category One' });
+    fireEvent.change(select, { target: { value: String(mockStore.categories[0].id) } });
+    const list = await screen.findByRole('list', { name: 'Attribute columns of Category One' });
+    expect(list.querySelectorAll('code').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV header for Category One' }));
   });
 });

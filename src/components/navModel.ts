@@ -33,9 +33,23 @@ const actionEntries: { permission: Me['permissions'][number]; entry: Entry }[] =
     entry: { key: 'assign', label: 'Assign to branches', path: '/assignments/new' },
   },
   {
+    permission: 'dispatches.view',
+    entry: { key: 'assignments', label: 'Assignments', path: '/assignments' },
+  },
+  {
+    permission: 'warehouse.adjust',
+    entry: { key: 'adjust', label: 'Adjust stock', path: '/adjustments' },
+  },
+  {
     permission: 'transfers.branch_to_branch',
     entry: { key: 'transfer', label: 'Transfer stock', path: '/transfers/new' },
   },
+  {
+    permission: 'price_requests.view',
+    entry: { key: 'price_requests', label: 'Price requests', path: '/price-requests' },
+  },
+  { permission: 'reports.sales', entry: { key: 'reports', label: 'Reports', path: '/reports' } },
+  { permission: 'reports.stock', entry: { key: 'reports', label: 'Reports', path: '/reports' } },
 ];
 
 export function navGroups(
@@ -51,7 +65,8 @@ export function navGroups(
   const seen = new Set([...menuPaths, ...linked.map((e) => e.path)]);
   const actions = actionEntries
     .filter((a) => me.permissions?.includes(a.permission) && !seen.has(a.entry.path))
-    .map((a) => a.entry);
+    .map((a) => a.entry)
+    .filter((e, i, all) => all.findIndex((x) => x.path === e.path) === i); // one entry for two permissions
   const more = [...linked, ...actions].map(raw);
   return [
     { label: 'Menu', items: menu },

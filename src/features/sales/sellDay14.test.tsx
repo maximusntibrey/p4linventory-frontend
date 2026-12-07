@@ -6,6 +6,7 @@ import { mockSession, mockStore } from '../../mocks/handlers';
 import { server } from '../../mocks/server';
 import { apiError, capture, click, type } from '../../test/helpers';
 import { renderApp } from '../../test/renderApp';
+import { CONSENT_TEXT } from './labels';
 import { http, HttpResponse } from 'msw';
 
 const sellH1 = () => screen.findByRole('heading', { level: 1, name: 'Sell' });
@@ -117,7 +118,12 @@ describe('sell screen, Day 14: price per line (F14.10)', () => {
     await screen.findByText(/is recorded/);
     expect(sent.seen[0].body).toEqual({
       payment_method: 'cash',
-      customer: { name: 'Esi Test', phone: '024 123 4567', email: 'esi@example.com' },
+      customer: {
+        name: 'Esi Test',
+        phone: '024 123 4567',
+        email: 'esi@example.com',
+        consent_text: CONSENT_TEXT,
+      },
       lines: [{ item_id: 1, quantity: 2, unit_price: '1100.50' }],
     });
   });
@@ -140,7 +146,7 @@ describe('sell screen, Day 14: price per line (F14.10)', () => {
     await screen.findByText(/is recorded/);
     expect(sent.seen[0].body).toEqual({
       payment_method: 'card',
-      customer: { name: 'Esi Test', phone: '024 123 4567' },
+      customer: { name: 'Esi Test', phone: '024 123 4567', consent_text: CONSENT_TEXT },
       lines: [{ item_id: 1, quantity: 1 }],
     });
   });
@@ -257,5 +263,30 @@ describe('sell screen, Day 14: item without a minimum (F14.15)', () => {
         .length,
     ).toBeGreaterThan(0);
     expect(mockStore.sales).toHaveLength(2);
+  });
+
+  it('shows the consent wording where the details are collected and sends it only for a new customer (F15.12)', async () => {
+    const sent = capture('post', '/api/v1/sales/', () =>
+      HttpResponse.json(mockStore.sales[0], { status: 201 }),
+    );
+    server.use(sent.handler);
+    renderApp('/sell', { as: 'front_staff' });
+    await addItem();
+    click('Next: customer');
+    await screen.findByRole('heading', { level: 2, name: 'Customer' });
+    expect(screen.getByText(CONSENT_TEXT, { exact: false })).toBeTruthy();
+    type('Customer phone', '+233 24 123 4567');
+    click('Find customer');
+    await screen.findByText(/Existing customer CUS-000001/);
+    click('Next: payment');
+    await screen.findByRole('heading', { level: 2, name: 'Payment' });
+    type('Payment method', 'cash');
+    click('Next: confirm');
+    await screen.findByRole('heading', { level: 2, name: 'Confirm sale' });
+    click('Confirm sale');
+    await screen.findByText(/is recorded/);
+    expect(
+      (sent.seen[0].body as { customer: Record<string, unknown> }).customer,
+    ).not.toHaveProperty('consent_text');
   });
 });

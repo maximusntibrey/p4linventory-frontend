@@ -12,7 +12,9 @@ import type { components } from '../../api';
 import { formatAccra } from '../../lib/time';
 import { ghs } from '../items/labels';
 import { paymentLabel, saleStatusLabels } from './labels';
-import { ReceiptDownload } from './ReceiptDownload';
+import { VoidSale } from './VoidSale';
+import { EReceipt } from './EReceipt';
+import { readReceipt, servedBy } from './receiptSnapshot';
 
 type Sale = components['schemas']['Sale'];
 type Line = Sale['lines'][number];
@@ -31,10 +33,18 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 /** One sale in full: who, where, when, the customer, every line, the total, the cancellation and the receipts with their PDF. */
 export function SaleDetailPage() {
   const { id } = useParams();
-  const canDownload = useCurrentMe().permissions.includes('receipts.download');
+  const me = useCurrentMe();
+  const canDownload = me.permissions.includes('receipts.download');
+  const canCancel = me.permissions.includes('sales.cancel');
   const sale = useQuery({
     queryKey: ['sales', 'detail', id],
     queryFn: () => api('get', '/api/v1/sales/{id}/', { path: { id: Number(id) } }),
+  });
+  const hasReceipt = Boolean(sale.data?.receipt_number || sale.data?.credit_note_number);
+  const receipts = useQuery({
+    enabled: hasReceipt,
+    queryKey: ['sales', 'receipts', id],
+    queryFn: () => api('get', '/api/v1/sales/{id}/receipts/', { path: { id: Number(id) } }),
   });
   const columns: Column<Line>[] = [
     { id: 'item', header: 'Item', cell: (l) => l.item_name },
@@ -74,28 +84,39 @@ export function SaleDetailPage() {
               </Field>
               <Field label="Branch">{s.location.name}</Field>
               <Field label="Sold">{formatAccra(s.sold_at)}</Field>
-              <Field label="Sold by">{s.staff}</Field>
+              <Field label="Sold by">
+                {servedBy(
+                  s.staff,
+                  receipts.data?.map(readReceipt).find((r) => r.staffName)?.staffName,
+                )}
+              </Field>
               <Field label="Payment">{paymentLabel(s.payment_method)}</Field>
               <Field label="Total">{ghs(s.total)}</Field>
               <Field label="Customer">
                 {s.customer
-                  ? `${s.customer.name} · ${s.customer.phone}${s.customer.email ? ` · ${s.customer.email}` : ''}`
+                  ? // Contact details the API leaves out (or masks) are simply not shown.
+                    [s.customer.name, s.customer.phone, s.customer.email]
+                      .filter(Boolean)
+                      .join(' · ')
                   : 'Not recorded'}
               </Field>
             </Box>
+            {canCancel && <VoidSale sale={s} />}
             {s.cancellation && (
               <Box component="p" role="note" sx={{ m: 0 }}>
                 Cancelled by {s.cancellation.cancelled_by} on{' '}
                 {formatAccra(s.cancellation.cancelled_at)}. Reason: {s.cancellation.reason}
               </Box>
             )}
-            <DataTable
-              caption="Items sold"
-              columns={columns}
-              rows={s.lines}
-              rowKey={(l) => String(l.id)}
-              state="ready"
-            />
+            {!hasReceipt && (
+              <DataTable
+                caption="Items sold"
+                columns={columns}
+                rows={s.lines}
+                rowKey={(l) => String(l.id)}
+                state="ready"
+              />
+            )}
             <Box
               component="section"
               aria-label="Receipts"
@@ -109,26 +130,21 @@ export function SaleDetailPage() {
                   No receipt was issued for this sale (it was recorded before receipts existed).
                 </Box>
               ) : (
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                  {s.receipt_number &&
-                    (canDownload ? (
-                      <ReceiptDownload
-                        number={s.receipt_number}
-                        label={`Download receipt ${s.receipt_number} (PDF)`}
-                      />
-                    ) : (
-                      <span>Receipt {s.receipt_number}</span>
-                    ))}
-                  {s.credit_note_number &&
-                    (canDownload ? (
-                      <ReceiptDownload
-                        number={s.credit_note_number}
-                        label={`Download credit note ${s.credit_note_number} (PDF)`}
-                      />
-                    ) : (
-                      <span>Credit note {s.credit_note_number}</span>
-                    ))}
-                </Box>
+                <QueryGate query={receipts} inline>
+                  {(list) => (
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      {[...list].reverse().map((r) => (
+                        <EReceipt
+                          key={r.number}
+                          receipt={readReceipt(r)}
+                          canDownload={canDownload}
+                          canShare={canDownload}
+                          customerEmail={s.customer?.email}
+                        />
+                      ))}
+                    </Box>
+                  )}
+                </QueryGate>
               )}
             </Box>
           </>

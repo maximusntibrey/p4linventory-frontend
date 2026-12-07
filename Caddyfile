@@ -3,5 +3,13 @@
 root * /srv
 encode gzip
 
+# A shared receipt link is a secret: never cached, never indexed, never leaked through the Referer header.
+@receipt path /r/*
+header @receipt {
+	Referrer-Policy "no-referrer"
+	X-Robots-Tag "noindex, nofollow"
+	Cache-Control "no-store"
+}
+
 file_server
 try_files {path} /index.html

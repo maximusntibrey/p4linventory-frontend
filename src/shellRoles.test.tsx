@@ -40,7 +40,11 @@ describe('role menu (F13.2)', () => {
           // links the app adds for an action /me lists (no menu slot)
           'Customers',
           'Assign to branches',
+          'Assignments',
+          'Adjust stock',
           'Transfer stock',
+          'Price requests',
+          'Reports',
           ...labels(mine.home_links),
         ]).toContain(t);
       expect(await axe(view.container)).toHaveNoViolations();

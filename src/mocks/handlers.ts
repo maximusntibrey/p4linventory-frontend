@@ -143,7 +143,18 @@ export const mockStore = {
   resolutions: {} as Record<number, S['Shortfall']['resolutions']>,
   resolutionCount: 0,
   imports: 0,
+  /** Receipt shares by receipt number; the token is kept apart (the API shows it once). */
+  shares: {} as Record<string, (S['ReceiptShare'] & { token: string })[]>,
+  priceRequests: [] as S['PriceRequest'][],
+  /** Dated promotions per item id (contract 1.0.0 price-windows; the screen is a later step). */
+  priceWindows: {} as Record<number, S['PriceWindow'][]>,
+  reportHistory: structuredClone(d.reportHistory),
+  /** Pictures per item id, in order. */
+  images: {} as Record<number, S['ItemImage'][]>,
 };
+/** A share as the list shows it: never the secret token. */
+const stripToken = (x: S['ReceiptShare'] & { token: string }): S['ReceiptShare'] =>
+  Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'token')) as S['ReceiptShare'];
 export const resetMockStore = () => {
   replays.clear();
   mockStore.items = structuredClone(d.costedItems);
@@ -162,6 +173,11 @@ export const resetMockStore = () => {
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
   mockStore.imports = 0;
+  mockStore.shares = {};
+  mockStore.priceRequests = [];
+  mockStore.priceWindows = {};
+  mockStore.reportHistory = structuredClone(d.reportHistory);
+  mockStore.images = {};
 };
 /**
  * A fresh install: no categories, items, stock, movements, receipts, dispatches or sales (branches and
@@ -225,6 +241,28 @@ const retiredFields = [
   'selling_price',
   'brand_id',
 ];
+/**
+ * Attribute filters (B13.13): `attr[key]=value` (text equals in any case, number, decimal, date, boolean, select;
+ * a multiselect holds the value) and `attr[key][min]` / `[max]` for number, decimal and date.
+ */
+const attrMatches = (item: S['ItemWithCost'], p: URLSearchParams) => {
+  for (const [name, wanted] of p.entries()) {
+    const m = /^attr\[([^\]]+)\](?:\[(min|max)\])?$/.exec(name);
+    if (!m) continue;
+    const [, key, bound] = m;
+    const have = item.dynamic_attributes[key];
+    if (have === undefined || have === null) return false;
+    if (bound) {
+      const [x, y] = [String(have), wanted];
+      const numeric = !Number.isNaN(Number(x)) && !Number.isNaN(Number(y));
+      const [a, b] = numeric ? [Number(x), Number(y)] : [x, y];
+      if (bound === 'min' ? a < b : a > b) return false;
+    } else if (Array.isArray(have)) {
+      if (!have.map(String).includes(wanted)) return false;
+    } else if (String(have).toLowerCase() !== wanted.toLowerCase()) return false;
+  }
+  return true;
+};
 const matchItems = (rows: S['ItemWithCost'][], request: Request) => {
   const p = new URL(request.url).searchParams;
   const q = (p.get('q') ?? '').toLowerCase();
@@ -235,7 +273,8 @@ const matchItems = (rows: S['ItemWithCost'][], request: Request) => {
           v.toLowerCase().includes(q),
         )) &&
       (!p.get('status') || r.status === p.get('status')) &&
-      (!p.get('category_id') || r.category_id === Number(p.get('category_id'))),
+      (!p.get('category_id') || r.category_id === Number(p.get('category_id'))) &&
+      attrMatches(r, p),
   );
 };
 const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback);
@@ -543,12 +582,33 @@ export const commitCsv = (text: string, locationId: number) => {
     let item = mockStore.items.find((i) => row.sku && i.sku === row.sku);
     if (!item) {
       const id = Math.max(0, ...mockStore.items.map((i) => i.id)) + 1;
+      const sku = row.sku || `SKU-${String(id).padStart(6, '0')}`;
+      const category = mockStore.categories.find((c) => c.name === row.category);
+      const categoryId = category?.id ?? mockStore.items[0].category_id;
+      const values = Object.fromEntries(
+        Object.entries(row).filter(
+          ([k, v]) =>
+            v &&
+            ![
+              'sku',
+              'category',
+              'opening_quantity',
+              'unit_cost',
+              'min_price',
+              'max_price',
+              'reorder_level',
+              'bin_label',
+            ].includes(k),
+        ),
+      );
       item = saveItem({
         ...mockStore.items[0],
         id,
-        sku: row.sku || `SKU-${String(id).padStart(6, '0')}`,
-        name: row.name,
-        dynamic_attributes: row.condition ? { condition: row.condition } : {},
+        sku,
+        // The server derives the name: the category plus the main attribute values, the SKU when there are none.
+        name: deriveName(categoryId, values, sku),
+        category_id: categoryId,
+        dynamic_attributes: values,
         status: 'draft',
         min_price: null,
         max_price: null,
@@ -815,6 +875,7 @@ export const handlers: RequestHandler[] = [
         category: { id: i.category_id, name: categoryOf(i.category_id)?.name ?? '' },
         attributes: i.dynamic_attributes,
         image_url: i.image_url ?? null,
+        image_urls: i.image_url ? [i.image_url] : [],
         in_stock: inStock(i.id),
         max_price: i.max_price as string,
       }));
@@ -837,7 +898,11 @@ export const handlers: RequestHandler[] = [
         sale_reference: sale.reference,
         sold_at: sale.sold_at,
         staff: sale.staff,
-        customer: sale.customer ? { name: sale.customer.name, phone: sale.customer.phone } : null,
+        // The backend adds the seller's name next to the login id (B14.13 follow-up); the screen shows "Name (login id)".
+        staff_name: d.users.find((u) => u.login_id === sale.staff)?.full_name ?? null,
+        customer: sale.customer
+          ? { name: sale.customer.name, phone: sale.customer.phone, email: sale.customer.email }
+          : null,
         payment_method: sale.payment_method,
         lines: sale.lines.map((l) => ({
           sku: l.sku,
@@ -895,8 +960,7 @@ export const handlers: RequestHandler[] = [
   http.get(
     '/api/v1/reports/sales/',
     authed(({ request }) => {
-      if (mockSession.role !== 'super_admin' && mockSession.role !== 'branch_admin')
-        return forbidden();
+      if (!me().permissions.includes('reports.sales')) return forbidden();
       const p = new URL(request.url).searchParams;
       const from = p.get('date_from');
       const to = p.get('date_to');
@@ -2451,6 +2515,7 @@ export const handlers: RequestHandler[] = [
         credit_note_number: null,
         location: where,
         staff: me().user.login_id,
+        staff_name: me().user.full_name,
         status: 'completed',
         payment_method: String(b.payment_method),
         customer: d.customerOf(customer),
@@ -3076,6 +3141,10 @@ export const handlers: RequestHandler[] = [
       const r = checkCsv(
         await file.text(),
         mockStore.items.map((i) => i.sku),
+        mockStore.categories.map((c) => ({
+          name: c.name,
+          keys: (c.attributes ?? []).map((a) => a.internal_key),
+        })),
       );
       const commit = mode === 'false' && r.errors.length === 0;
       if (commit) {
@@ -3090,5 +3159,425 @@ export const handlers: RequestHandler[] = [
         location_id: locationId,
       } satisfies S['ItemImportReport']);
     }),
+  ),
+
+  // ---- Contract 1.0.0: receipt sharing, public receipt, stored report history, price requests, item pictures. ----
+  http.get(
+    '/api/v1/receipts/:number/shares/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('receipts.download')) return forbidden();
+      const sale = mockStore.sales.find(
+        (x) => x.receipt_number === params.number || x.credit_note_number === params.number,
+      );
+      const own = ownBranchId();
+      if (!sale || (own !== undefined && sale.location.id !== own)) return notFound();
+      return HttpResponse.json(
+        [...(mockStore.shares[String(params.number)] ?? [])].reverse().map((x) => stripToken(x)),
+      );
+    }),
+  ),
+  post(
+    '/api/v1/receipts/:number/shares/',
+    writeAuthed(async ({ request, params }) => {
+      if (!me().permissions.includes('receipts.download')) return forbidden();
+      const sale = mockStore.sales.find(
+        (x) => x.receipt_number === params.number || x.credit_note_number === params.number,
+      );
+      const own = ownBranchId();
+      if (!sale || (own !== undefined && sale.location.id !== own)) return notFound();
+      const b = await readJson(request);
+      if (b.channel !== 'link' && b.channel !== 'email')
+        return invalid([{ field: 'channel', message: 'Choose link or email.' }]);
+      const hours = b.expires_in_hours === undefined ? 72 : b.expires_in_hours;
+      if (!Number.isInteger(hours) || (hours as number) < 1 || (hours as number) > 720)
+        return invalid([{ field: 'expires_in_hours', message: 'Use 1 to 720 hours.' }]);
+      const to = text(b.email, sale.customer?.email ?? '');
+      if (b.channel === 'email' && !/^\S+@\S+\.\S+$/.test(to))
+        return invalid([{ field: 'email', message: 'Enter a valid email address.' }]);
+      const list = (mockStore.shares[String(params.number)] ??= []);
+      const token =
+        `tok${String(list.length + 1).padStart(2, '0')}${String(params.number).replace(/\W/g, '')}`.padEnd(
+          22,
+          'x',
+        );
+      const made = {
+        id: list.length + 1,
+        channel: b.channel,
+        email_status: b.channel === 'email' ? 'not_configured' : '',
+        created_at: d.t,
+        expires_at: new Date(Date.parse(d.t) + (hours as number) * 3_600_000).toISOString(),
+        revoked_at: null,
+        status: 'active',
+        view_count: 0,
+        last_viewed_at: null,
+        token,
+      } satisfies S['ReceiptShare'] & { token: string };
+      list.push(made);
+      const { token: secret, ...share } = made;
+      return HttpResponse.json(
+        {
+          ...share,
+          token: secret,
+          link: `${globalThis.location.origin}/r/${secret}`,
+        } satisfies S['ReceiptShareCreated'],
+        { status: 201 },
+      );
+    }),
+  ),
+  post(
+    '/api/v1/receipts/:number/shares/:id/revoke/',
+    writeAuthed(({ params }) => {
+      if (!me().permissions.includes('receipts.download')) return forbidden();
+      const row = (mockStore.shares[String(params.number)] ?? []).find(
+        (x) => x.id === Number(params.id),
+      );
+      if (!row) return notFound();
+      if (!row.revoked_at) Object.assign(row, { revoked_at: d.t, status: 'revoked' });
+      return HttpResponse.json(stripToken(row));
+    }),
+  ),
+  http.get('/api/v1/public/receipts/:token/', ({ params }) => {
+    for (const [number, list] of Object.entries(mockStore.shares)) {
+      const share = list.find((x) => x.token === params.token);
+      if (!share) continue;
+      if (share.status !== 'active') break;
+      share.view_count += 1;
+      const sale = mockStore.sales.find(
+        (x) => x.receipt_number === number || x.credit_note_number === number,
+      )!;
+      const credit = sale.credit_note_number === number;
+      return HttpResponse.json({
+        number,
+        kind: credit ? 'credit_note' : 'receipt',
+        issued_at: sale.sold_at,
+        expires_at: share.expires_at,
+        snapshot: {
+          kind: credit ? 'credit_note' : 'receipt',
+          shop: 'Payless4Laptops',
+          branch: sale.location.name,
+          sale_reference: sale.reference,
+          sold_at: sale.sold_at,
+          staff: sale.staff,
+          staff_name: sale.staff_name,
+          customer: sale.customer ? { name: sale.customer.name } : null,
+          payment_method: sale.payment_method,
+          lines: sale.lines.map((l) => ({
+            sku: l.sku,
+            item_name: l.item_name,
+            category: '',
+            attributes: {},
+            quantity: l.quantity,
+            unit_price: l.unit_price,
+            line_total: l.line_total,
+          })),
+          total: sale.total,
+        },
+      } satisfies S['PublicReceipt']);
+    }
+    return err(404, 'not_found', 'This link is not valid.');
+  }),
+  http.get('/api/v1/public/receipts/:token/pdf/', ({ params }) => {
+    const ok = Object.values(mockStore.shares).some((l) =>
+      l.some((x) => x.token === params.token && x.status === 'active'),
+    );
+    return ok
+      ? new Response('%PDF-1.4\n%mock shared receipt\n', {
+          headers: { 'Content-Type': 'application/pdf' },
+        })
+      : err(404, 'not_found', 'This link is not valid.');
+  }),
+
+  http.get(
+    '/api/v1/report-history/',
+    authed(({ request }) => {
+      if (!me().permissions.includes('reports.sales') || mockSession.role === 'warehouse_admin')
+        return forbidden();
+      const p = new URL(request.url).searchParams;
+      const own = ownBranchId();
+      if (p.get('branch') && own !== undefined && Number(p.get('branch')) !== own)
+        return err(403, 'wrong_branch', 'You can only see your own branch.');
+      return paged(
+        request,
+        mockStore.reportHistory.filter(
+          (r) =>
+            (own === undefined || r.branch?.id === own) &&
+            (!p.get('period') || r.period === p.get('period')) &&
+            (!p.get('file_format') || r.file_format === p.get('file_format')) &&
+            (!p.get('branch') || r.branch?.id === Number(p.get('branch'))),
+        ),
+      );
+    }),
+  ),
+  http.get(
+    '/api/v1/report-history/:id/download/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('reports.sales') || mockSession.role === 'warehouse_admin')
+        return forbidden();
+      const own = ownBranchId();
+      const row = mockStore.reportHistory.find(
+        (r) => r.id === Number(params.id) && (own === undefined || r.branch?.id === own),
+      );
+      if (!row) return notFound();
+      return new Response('stored report\n', {
+        headers: {
+          'Content-Type':
+            row.file_format === 'pdf'
+              ? 'application/pdf'
+              : row.file_format === 'csv'
+                ? 'text/csv'
+                : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="sales-${row.period_key}.${row.file_format}"`,
+        },
+      });
+    }),
+  ),
+
+  http.get(
+    '/api/v1/price-requests/',
+    authed(({ request }) => {
+      if (!me().permissions.includes('price_requests.view')) return forbidden();
+      const p = new URL(request.url).searchParams;
+      const own = ownBranchId();
+      return paged(
+        request,
+        [...mockStore.priceRequests]
+          .reverse()
+          .filter(
+            (r) =>
+              (own === undefined || r.branch_id === own) &&
+              (!p.get('status') || r.status === p.get('status')) &&
+              (!p.get('item_id') || r.item_id === Number(p.get('item_id'))),
+          ),
+      );
+    }),
+  ),
+  post(
+    '/api/v1/price-requests/',
+    writeAuthed(async ({ request }) => {
+      if (!me().permissions.includes('price_requests.submit')) return forbidden();
+      const b = await readJson(request);
+      const item = byId(mockStore.items, b.item_id);
+      const branch = me().working_branch;
+      const errors: S['Error']['errors'] = [];
+      if (!item) errors.push({ field: 'item_id', message: 'Choose an item.' });
+      if (typeof b.proposed_max !== 'string' || !/^\d+\.\d{2}$/.test(b.proposed_max))
+        errors.push({ field: 'proposed_max', message: 'Enter a price such as 1250.00.' });
+      if (
+        b.proposed_min != null &&
+        (typeof b.proposed_min !== 'string' || !/^\d+\.\d{2}$/.test(b.proposed_min))
+      )
+        errors.push({ field: 'proposed_min', message: 'Enter a price such as 1000.00.' });
+      if (
+        typeof b.proposed_min === 'string' &&
+        typeof b.proposed_max === 'string' &&
+        Number(b.proposed_min) > Number(b.proposed_max)
+      )
+        errors.push({ field: 'proposed_min', message: 'The minimum cannot be above the maximum.' });
+      if (!text(b.reason, '').trim()) errors.push({ field: 'reason', message: 'Give a reason.' });
+      if (errors.length || !item || !branch) return invalid(errors);
+      if (
+        mockStore.priceRequests.some(
+          (r) => r.item_id === item.id && r.branch_id === branch.id && r.status === 'pending',
+        )
+      )
+        return err(409, 'conflict', 'This item already has a pending request at your branch.');
+      const made: S['PriceRequest'] = {
+        id: mockStore.priceRequests.length + 1,
+        item_id: item.id,
+        sku: item.sku,
+        item_name: item.name,
+        branch_id: branch.id,
+        branch_name: branch.name,
+        proposed_max: b.proposed_max as string,
+        proposed_min: (b.proposed_min as string | null | undefined) ?? null,
+        reason: text(b.reason, '').trim(),
+        status: 'pending',
+        requested_by: me().user.login_id,
+        requested_at: d.t,
+        decided_by: null,
+        decided_at: null,
+        decision_reason: '',
+      };
+      mockStore.priceRequests.push(made);
+      return HttpResponse.json(made, { status: 201 });
+    }),
+  ),
+  ...(['withdraw', 'approve', 'reject'] as const).map((action) =>
+    post(
+      `/api/v1/price-requests/:id/${action}/`,
+      writeAuthed(async ({ request, params }) => {
+        const need = action === 'withdraw' ? 'price_requests.submit' : 'price_requests.decide';
+        if (!me().permissions.includes(need)) return forbidden();
+        const row = byId(mockStore.priceRequests, params.id);
+        const own = ownBranchId();
+        if (!row || (own !== undefined && row.branch_id !== own)) return notFound();
+        const reason = action === 'reject' ? text((await readJson(request)).reason, '').trim() : '';
+        if (action === 'reject' && !reason)
+          return invalid([{ field: 'reason', message: 'Give a reason.' }]);
+        if (row.status !== 'pending')
+          return err(409, 'conflict', 'This request is no longer pending.');
+        Object.assign(row, {
+          status:
+            action === 'withdraw' ? 'withdrawn' : action === 'approve' ? 'approved' : 'rejected',
+          decided_by: me().user.login_id,
+          decided_at: d.t,
+          decision_reason: reason,
+        });
+        if (action === 'approve')
+          (mockStore.overrides[row.item_id] ??= []).push({
+            branch_id: row.branch_id,
+            branch_name: row.branch_name,
+            min_price: row.proposed_min ?? '1.00',
+            max_price: row.proposed_max,
+            reason: row.reason,
+            updated_at: d.t,
+          });
+        return HttpResponse.json(row);
+      }),
+    ),
+  ),
+
+  http.get(
+    '/api/v1/items/:id/images/',
+    authed(({ params }) => {
+      const item = byId(mockStore.items, params.id);
+      if (!item) return notFound();
+      const list =
+        mockStore.images[item.id] ??
+        (item.image_url
+          ? [{ id: 1, url: item.image_url, position: 1, is_hidden: false, created_at: d.t }]
+          : []);
+      const manager = me().permissions.includes('items.manage');
+      return HttpResponse.json(list.filter((i) => manager || !i.is_hidden));
+    }),
+  ),
+  post(
+    '/api/v1/items/:id/images/',
+    writeAuthed(({ params }) => {
+      if (!me().permissions.includes('items.manage')) return forbidden();
+      const item = byId(mockStore.items, params.id);
+      if (!item) return notFound();
+      const list = (mockStore.images[item.id] ??= item.image_url
+        ? [{ id: 1, url: item.image_url, position: 1, is_hidden: false, created_at: d.t }]
+        : []);
+      if (list.length >= 8) return err(409, 'conflict', 'An item can have at most 8 pictures.');
+      const made = {
+        id: Math.max(0, ...list.map((i) => i.id)) + 1,
+        url: `/media/items/mock-${list.length + 1}.png`,
+        position: list.length + 1,
+        is_hidden: false,
+        created_at: d.t,
+      };
+      list.push(made);
+      if (!item.image_url) saveItem({ ...item, image_url: made.url });
+      return HttpResponse.json(made, { status: 201 });
+    }),
+  ),
+  put(
+    '/api/v1/items/:id/images/order/',
+    writeAuthed(async ({ request, params }) => {
+      if (!me().permissions.includes('items.manage')) return forbidden();
+      const item = byId(mockStore.items, params.id);
+      const list = item ? mockStore.images[item.id] : undefined;
+      if (!item || !list) return notFound();
+      const ids = (await readJson(request)).ids;
+      if (!sameIds(ids, list))
+        return invalid([{ field: 'ids', message: 'List every picture exactly once.' }]);
+      mockStore.images[item.id] = ids.map((id, i) => ({
+        ...list.find((x) => x.id === id)!,
+        position: i + 1,
+      }));
+      return HttpResponse.json(mockStore.images[item.id]);
+    }),
+  ),
+  patch(
+    '/api/v1/items/:id/images/:image_id/',
+    writeAuthed(async ({ request, params }) => {
+      if (!me().permissions.includes('items.manage')) return forbidden();
+      const item = byId(mockStore.items, params.id);
+      const row = item
+        ? mockStore.images[item.id]?.find((x) => x.id === Number(params.image_id))
+        : undefined;
+      if (!item || !row) return notFound();
+      const hide = (await readJson(request)).is_hidden === true;
+      const list = mockStore.images[item.id];
+      if (
+        hide &&
+        item.status === 'active' &&
+        list.filter((x) => !x.is_hidden && x.id !== row.id).length === 0
+      )
+        return err(409, 'conflict', 'An active item keeps at least one visible picture.');
+      row.is_hidden = hide;
+      return HttpResponse.json(row);
+    }),
+  ),
+
+  http.get(
+    '/api/v1/items/:id/price-windows/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('prices.view_all_ranges')) return forbidden();
+      if (!byId(mockStore.items, params.id)) return notFound();
+      return HttpResponse.json([...(mockStore.priceWindows[Number(params.id)] ?? [])].reverse());
+    }),
+  ),
+  post(
+    '/api/v1/items/:id/price-windows/',
+    writeAuthed(async ({ request, params }) => {
+      if (!me().permissions.includes('prices.manage')) return forbidden();
+      if (!byId(mockStore.items, params.id)) return notFound();
+      const b = await readJson(request);
+      const errors: S['Error']['errors'] = [];
+      const price = /^\d+\.\d{2}$/;
+      if (typeof b.min_price !== 'string' || !price.test(b.min_price))
+        errors.push({ field: 'min_price', message: 'Enter a price such as 1000.00.' });
+      if (typeof b.max_price !== 'string' || !price.test(b.max_price))
+        errors.push({ field: 'max_price', message: 'Enter a price such as 1250.00.' });
+      if (typeof b.starts_on !== 'string')
+        errors.push({ field: 'starts_on', message: 'Choose the first day.' });
+      if (typeof b.ends_on !== 'string')
+        errors.push({ field: 'ends_on', message: 'Choose the last day.' });
+      if (!text(b.reason, '').trim()) errors.push({ field: 'reason', message: 'Give a reason.' });
+      if (errors.length) return invalid(errors);
+      const list = (mockStore.priceWindows[Number(params.id)] ??= []);
+      const branchId = typeof b.branch_id === 'number' ? b.branch_id : null;
+      if (
+        list.some(
+          (w) =>
+            w.status !== 'cancelled' &&
+            w.branch_id === branchId &&
+            !(String(b.ends_on) < w.starts_on || String(b.starts_on) > w.ends_on),
+        )
+      )
+        return err(409, 'conflict', 'Another promotion of this item overlaps these days.');
+      const made: S['PriceWindow'] = {
+        id: list.length + 1,
+        branch_id: branchId,
+        branch_name: mockStore.branches.find((x) => x.id === branchId)?.name ?? null,
+        min_price: b.min_price as string,
+        max_price: b.max_price as string,
+        starts_on: b.starts_on as string,
+        ends_on: b.ends_on as string,
+        reason: text(b.reason, '').trim(),
+        status: 'scheduled',
+        created_at: d.t,
+      };
+      list.push(made);
+      return HttpResponse.json(made, { status: 201 });
+    }),
+  ),
+  http.delete(
+    '/api/v1/items/:id/price-windows/:window_id/',
+    authed(
+      keyed(({ params }) => {
+        if (!me().permissions.includes('prices.manage')) return forbidden();
+        const row = (mockStore.priceWindows[Number(params.id)] ?? []).find(
+          (w) => w.id === Number(params.window_id),
+        );
+        if (!row) return notFound();
+        if (row.status === 'ended') return err(409, 'conflict', 'This promotion has ended.');
+        row.status = 'cancelled';
+        return HttpResponse.json(row);
+      }),
+    ),
   ),
 ];

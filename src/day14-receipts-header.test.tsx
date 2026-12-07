@@ -51,7 +51,7 @@ describe('sale detail and receipt PDF', () => {
       await screen.findByRole('heading', { level: 1, name: `Sale ${sale.reference}` }),
     ).toBeTruthy();
     expect(screen.getByText(sale.location.name)).toBeTruthy();
-    expect(screen.getByRole('table', { name: 'Items sold' })).toBeTruthy();
+    expect(await screen.findByRole('table', { name: /^Items on receipt / })).toBeTruthy();
     let asked = '';
     server.events.on('request:start', ({ request }) => {
       if (request.url.includes('/pdf/')) asked = new URL(request.url).pathname;

@@ -23,9 +23,10 @@ describe('find screen', () => {
     expect(await within(card).findByText('Kumasi Branch')).toBeTruthy();
     expect(within(card).getByText(/0 available/)).toBeTruthy();
     expect(btn.getAttribute('aria-expanded')).toBe('true');
-    // the own branch is not repeated as "other"; no price or cost anywhere
+    // the own branch is not repeated as "other"; only the list price, no cost anywhere
     expect(within(card).getAllByText(/Accra Branch/)).toHaveLength(1);
-    expect(screen.queryByText(/cost|price|GHS/i)).toBeNull();
+    // CR6 (F15.2): an other branch shows its list (maximum) price only, never a cost or a minimum.
+    expect(screen.queryByText(/cost|minimum|range/i)).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(btn);
     expect(within(card).queryByText('Kumasi Branch')).toBeNull();

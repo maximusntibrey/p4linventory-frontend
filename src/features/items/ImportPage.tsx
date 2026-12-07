@@ -9,6 +9,7 @@ import { useCurrentMe } from '../../auth/guards';
 import { ApiProblem } from '../../components/ApiProblem';
 import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { ResultCard } from '../../components/focus';
+import { ImportColumns } from './ImportColumns';
 import { Button, Card, PageHeader, SelectField, TextField, LinkButton } from '../../components/ui';
 
 type S = components['schemas'];
@@ -147,6 +148,7 @@ export function ImportPage() {
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <PageHeader title="Import from CSV" />
       <Warning />
+      <ImportColumns />
       <ApiProblem error={server} at={run.submittedAt} />
       <Card sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Box component="h2" sx={{ fontSize: '1.875rem' }}>
@@ -157,7 +159,7 @@ export function ImportPage() {
           label="CSV file"
           type="file"
           accept=".csv,text/csv"
-          hint="UTF-8, up to 2 MB and 5000 rows. Needs opening_quantity and unit_cost columns."
+          hint="UTF-8, up to 2 MB and 5000 rows. Needs opening_quantity and unit_cost columns; see the columns above."
           onChange={(e) => {
             setFile(e.target.files?.[0] ?? null);
             setReport(null);

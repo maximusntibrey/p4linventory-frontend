@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Tag, Upload } from 'components/icons';
 import { api, ApiError, rowsOf } from '../../api';
-import type { components } from '../../api';
+import type { components, paths } from '../../api';
 import { useCurrentMe } from '../../auth/guards';
 import { describeError } from '../../components/ErrorSummary';
 import { FirstRun, useFirstRun } from '../../components/FirstRun';
@@ -15,6 +15,8 @@ import {
   listCategories,
 } from '../categories/categoryApi';
 import { Forbidden } from '../../pages/Forbidden';
+import { AttributeFilterFields, attrQuery } from './AttributeFilters';
+import type { AttrDraft } from './AttributeFilters';
 import { averageCost, costText, ghs, itemStatusBadge, itemStatuses } from './labels';
 import {
   DataTable,
@@ -30,12 +32,15 @@ import type { Column } from '../../components/ui';
 
 type S = components['schemas'];
 type Item = S['Item'] | S['ItemWithCost'];
+type ItemsQuery = NonNullable<paths['/api/v1/items/']['get']['parameters']['query']>;
 type Filters = {
   q: string;
   status: S['ItemStatus'] | '';
   category: string;
+  /** Searchable-attribute filters of the chosen category (type-aware, see AttributeFilters). */
+  attr: AttrDraft;
 };
-const none: Filters = { q: '', status: '', category: '' };
+const none: Filters = { q: '', status: '', category: '', attr: {} };
 
 export function ItemsPage() {
   const me = useCurrentMe();
@@ -52,7 +57,10 @@ export function ItemsPage() {
   // The category filter that was applied (not the draft) decides which attribute columns show.
   const shownAttributes = activeAttributes(
     categories.data?.find((c) => String(c.id) === filters.category),
-  ).slice(0, 3);
+  ).filter((a) => a.show_in_list);
+  const searchable = activeAttributes(
+    categories.data?.find((c) => String(c.id) === draft.category),
+  ).filter((a) => a.is_searchable);
   const list = useQuery({
     placeholderData: (prev) => prev,
     queryKey: ['items', 'list', withCost, filters, page],
@@ -62,7 +70,12 @@ export function ItemsPage() {
         q: filters.q || undefined,
         status: filters.status || undefined,
         category_id: filters.category ? Number(filters.category) : undefined,
-      };
+        // The attribute filters belong to the chosen category; the API refuses them without it.
+        attr:
+          filters.category && Object.keys(attrQuery(filters.attr)).length
+            ? attrQuery(filters.attr)
+            : undefined,
+      } as ItemsQuery;
       return withCost
         ? api('get', '/api/v1/costed-items/', { query })
         : api('get', '/api/v1/items/', { query });
@@ -191,7 +204,8 @@ export function ItemsPage() {
             <SelectField
               label="Category"
               value={draft.category}
-              onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+              // Attribute filters belong to one category, so they go with it.
+              onChange={(e) => setDraft({ ...draft, category: e.target.value, attr: {} })}
             >
               <option value="">All</option>
               {(categories.data ?? [])
@@ -215,6 +229,11 @@ export function ItemsPage() {
                 </option>
               ))}
             </SelectField>
+            <AttributeFilterFields
+              attributes={searchable}
+              draft={draft.attr}
+              onChange={(attr) => setDraft({ ...draft, attr })}
+            />
           </FilterForm>
           <DataTable
             caption="Items"

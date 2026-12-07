@@ -233,7 +233,7 @@ export function Dashboard() {
           role="img"
           aria-label={`Sales last 7 days in GHS: ${days.map((d, i) => `${d} ${perDay[i]}`).join(', ')}`}
         >
-          <Box aria-hidden="true">
+          <Box aria-hidden="true" inert>
             <Suspense fallback={<Skeleton variant="rounded" height={chartHeight} />}>
               <SalesLine
                 height={chartHeight}
@@ -258,7 +258,7 @@ export function Dashboard() {
           role="img"
           aria-label={`Units on hand by location: ${locations.map((l) => `${l.location_name} ${l.on_hand}`).join(', ')}`}
         >
-          <Box aria-hidden="true">
+          <Box aria-hidden="true" inert>
             <Suspense fallback={<Skeleton variant="rounded" height={chartHeight} />}>
               <StockBars
                 height={chartHeight}
@@ -284,7 +284,7 @@ export function Dashboard() {
           role="img"
           aria-label={`Units on hand: warehouse ${inWarehouse}, branches ${(units ?? 0) - inWarehouse}`}
         >
-          <Box aria-hidden="true">
+          <Box aria-hidden="true" inert>
             <Suspense fallback={<Skeleton variant="rounded" height={chartHeight} />}>
               <StockSplit
                 height={chartHeight}

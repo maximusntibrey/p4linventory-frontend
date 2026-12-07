@@ -142,11 +142,16 @@ describe('sales mock enforces the contract', () => {
 });
 
 describe('checkCsv (the mock of the server dry run)', () => {
-  const head = 'sku,name,category,condition,opening_quantity,unit_cost';
-  it('counts new and existing items and the opening quantity', () => {
-    const r = checkCsv(`${head}\nSKU-000001,,,,5,900.00\n,Item Four,Category One,used,3,700`, [
-      'SKU-000001',
-    ]);
+  const cats = [{ name: 'Category One', keys: ['size', 'finish'] }];
+  const head = 'sku,category,size,opening_quantity,unit_cost';
+  it('counts new and existing items and the opening quantity, any attribute key of the category is a column', () => {
+    const r = checkCsv(
+      `${head}
+SKU-000001,,,5,900.00
+,Category One,15,3,700`,
+      ['SKU-000001'],
+      cats,
+    );
     expect(r).toMatchObject({
       rows: 2,
       items_existing: 1,
@@ -157,17 +162,36 @@ describe('checkCsv (the mock of the server dry run)', () => {
   });
   it('reports errors with the CSV row number (header is row 1)', () => {
     const r = checkCsv(
-      `${head}\nSKU-000001,,,,x,900.00\n,Item Four,Category One,used,3,abc\n,,,,1,1`,
+      `${head}
+SKU-000001,,,x,900.00
+,Category One,15,3,abc
+,,,1,1
+,Nope,,1,1`,
       ['SKU-000001'],
+      cats,
     );
     expect(r.errors.map((e) => [e.row, e.field])).toEqual([
       [2, 'opening_quantity'],
       [3, 'unit_cost'],
-      [4, 'name'],
+      [4, 'category'],
+      [5, 'category'],
+    ]);
+  });
+  it('refuses the legacy name, brand, condition and selling_price columns as unknown', () => {
+    const r = checkCsv(
+      'sku,name,brand,condition,selling_price,opening_quantity,unit_cost\nA,B,C,used,9,1,1',
+      [],
+      cats,
+    );
+    expect(r.errors.filter((e) => e.row === 1).map((e) => e.field)).toEqual([
+      'name',
+      'brand',
+      'condition',
+      'selling_price',
     ]);
   });
   it('flags a missing required column on row 1', () => {
-    expect(checkCsv('sku,name\nA,B', []).errors[0]).toMatchObject({
+    expect(checkCsv('sku\nA', []).errors[0]).toMatchObject({
       row: 1,
       field: 'opening_quantity',
     });

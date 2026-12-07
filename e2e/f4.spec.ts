@@ -140,6 +140,7 @@ async function stubItems(page: Page) {
   await page.route('**/api/v1/stock/movements/**', (r) => r.fulfill({ json: page1([]) }));
   await page.route('**/api/v1/items/*/branch-availability/**', (r) => r.fulfill({ json: [] }));
   await page.route('**/api/v1/items/*/price-overrides/**', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/v1/items/*/images/**', (r) => r.fulfill({ json: [] }));
 }
 
 async function setup(page: Page) {

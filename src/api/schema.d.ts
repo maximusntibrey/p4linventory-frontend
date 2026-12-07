@@ -967,6 +967,341 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receipts/{number}/shares/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Receipt or credit note number, for example RCP-000001 or CRN-000001. */
+                number: components["parameters"]["ReceiptNumber"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Shares (links and e-mails) of a receipt
+         * @description B15.2 (CR5b). Newest first. Never returns the token (only its hash is stored). A receipt of another branch is 404.
+         */
+        get: operations["receiptSharesList"];
+        put?: never;
+        /**
+         * Share a receipt by secure link or e-mail
+         * @description B15.2 (CR5b). Makes a random 128-bit token (stored only as a SHA-256 hash), valid for `expires_in_hours`
+         *     (default 72, at most 720) and returns it ONCE, with the `link`, in this answer (a retry with the same
+         *     Idempotency-Key shows the same value). `channel: email` also e-mails the link to `email` (default the
+         *     customer's e-mail on the receipt); the answer's `email_status` is `sent`, `failed` (the sharer is notified; the
+         *     link still works) or `not_configured` (no e-mail provider yet). No e-mail address is stored or audited. Every
+         *     share writes a `receipt_shared` audit event.
+         */
+        post: operations["receiptSharesCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receipts/{number}/shares/{id}/revoke/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke a share link
+         * @description B15.2. The link stops working at once. Revoking twice is harmless. Audited as `receipt_share_revoked`.
+         */
+        post: operations["receiptSharesRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/receipts/{token}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A shared receipt (no login)
+         * @description B15.2, O3.15. Opens a receipt by its secret token. An unknown, malformed, expired or revoked token gets the
+         *     same 404. Throttled per client address; a second, stricter limit counts only the misses (429 with
+         *     `Retry-After`). Responses carry `Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy:
+         *     no-referrer` and a CSP of `default-src 'none'`. Shows the receipt snapshot with the customer's name only (no
+         *     phone or e-mail); never the minimum, the cost or a discount.
+         */
+        get: operations["publicReceiptRead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/receipts/{token}/pdf/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A shared receipt as a PDF (no login)
+         * @description B15.2, O3.15. Same token, throttling and headers as the JSON view; the customer's phone and e-mail are left out.
+         */
+        get: operations["publicReceiptPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-history/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stored scheduled sales reports (daily, weekly, monthly)
+         * @description B15.3 (CR5c). The immutable files the scheduler made after each day, week (Monday to Sunday) and month in
+         *     Africa/Accra, as PDF, CSV and XLSX, for each branch and for all branches. SA sees all; BA only the own
+         *     branch's files; WA, FS and central are 403. Newest period first. Files are never changed or removed by the
+         *     application.
+         */
+        get: operations["reportHistoryList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-history/{id}/download/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a stored report
+         * @description B15.3. The exact stored bytes after the SHA-256 is verified (a mismatch is 500 `integrity_error` and alerts the Super Admins). Every download is audited as `report_downloaded`. A file out of scope is 404.
+         */
+        get: operations["reportHistoryDownload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/price-requests/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Branch price change requests
+         * @description B15.7 (CR6b). SA and WA see all; a Branch Admin sees the own branch's requests only; FS and central 403. Newest first.
+         */
+        get: operations["priceRequestsList"];
+        put?: never;
+        /**
+         * Ask for a new price range at the own branch
+         * @description B15.7. Branch Admin only, own branch only. One pending request per item and branch (a second is 409). `proposed_min` is optional (the branch's current minimum is kept). A reason is required. The Super Admin and Warehouse Admin are notified.
+         */
+        post: operations["priceRequestsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/price-requests/{id}/withdraw/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw a pending request
+         * @description B15.7. The requester's branch only (another branch's request is 404). Only a pending request can be withdrawn (409 otherwise).
+         */
+        post: operations["priceRequestsWithdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/price-requests/{id}/approve/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a price request
+         * @description B15.7. Creates or updates the branch's price override from this moment (with the override's audit and notice), tells the requester. 409 when the request is no longer pending or the branch's minimum is now above the requested maximum.
+         */
+        post: operations["priceRequestsApprove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/price-requests/{id}/reject/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a price request
+         * @description B15.7. A reason is required (400 on `reason`); the requester is notified.
+         */
+        post: operations["priceRequestsReject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/price-windows/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Dated promotions of an item
+         * @description B15.8 (CR6). Newest start first. `status` is scheduled, running, ended or cancelled.
+         */
+        get: operations["itemPriceWindowsList"];
+        put?: never;
+        /**
+         * Add a dated promotion
+         * @description B15.8. A range (0 < min <= max, 2 dp) for one branch (`branch_id`) or every branch (null) on each Africa/Accra day from `starts_on` to `ends_on` inclusive. While it runs it beats the branch override and the base range (a branch promotion beats an all-branches one); before and after, those apply again. Starts today or later, at most 366 days, no overlap with another promotion of the same item and scope (409), reason required. Audited; the branch's admins are told the maximum.
+         */
+        post: operations["itemPriceWindowsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/price-windows/{window_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a promotion
+         * @description B15.8. It stops applying from now. A promotion that has ended is 409; cancelling twice is harmless.
+         */
+        delete: operations["itemPriceWindowsCancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/images/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Pictures of an item
+         * @description B15.9 (CR1). In order, first = cover. Managers (SA, WA) also see hidden pictures; other roles see the visible ones only.
+         */
+        get: operations["itemImagesList"];
+        put?: never;
+        /**
+         * Add a picture
+         * @description B15.9. JPEG, PNG or WebP by content, at most 5 MB, at most 8 pictures per item (409 beyond). Added at the end; `Item.image` always names the first visible one. A discontinued item is 409.
+         */
+        post: operations["itemImagesAdd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/images/order/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Reorder the pictures
+         * @description B15.9. `ids` must list every picture of the item exactly once (400 on `ids` otherwise). The first becomes the cover.
+         */
+        put: operations["itemImagesReorder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/images/{image_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Hide or show a picture
+         * @description B15.9. A hidden picture is kept but not shown. An Active item keeps at least one visible picture (409).
+         */
+        patch: operations["itemImagesHide"];
+        trace?: never;
+    };
     "/api/v1/reports/sales/": {
         parameters: {
             query?: never;
@@ -2248,6 +2583,8 @@ export interface components {
             reference: string;
             location: components["schemas"]["Branch"];
             staff: components["schemas"]["LoginId"];
+            /** @description The seller full name, shown on the receipt next to the login ID. */
+            staff_name: string;
             status: components["schemas"]["SaleStatus"];
             payment_method: string;
             /** @description B13.9: the customer of the sale; null only for sales recorded before CR5. Shown to the roles that can view the sale (SA, BA, FS). */
@@ -2479,6 +2816,8 @@ export interface components {
             category: components["schemas"]["PublicCategory"];
             id: number;
             image_url: string | null;
+            /** @description The visible pictures in order (B15.9); image_url is the first. */
+            image_urls: string[];
             in_stock: boolean;
             max_price: components["schemas"]["Money"];
             name: string;
@@ -2510,10 +2849,165 @@ export interface components {
             issued_at: string;
             kind: components["schemas"]["ReceiptKind"];
             number: string;
-            /** @description Frozen at issue: kind, shop, branch, sale_reference, sold_at (UTC), staff, customer, payment_method, lines (sku, item_name, category, attributes, quantity, unit_price, line_total), total, and original_receipt on a credit note. Never the minimum, cost or a discount. */
+            /** @description Frozen at issue: kind, shop, branch, sale_reference, sold_at (UTC), staff (login ID), staff_name (absent on receipts frozen before 2026-12-05), customer, payment_method, lines (sku, item_name, category, attributes, quantity, unit_price, line_total), total, and original_receipt on a credit note. Never the minimum, cost or a discount. */
             snapshot: {
                 [key: string]: unknown;
             };
+        };
+        ReceiptShareCreate: {
+            /** @enum {string} */
+            channel: "link" | "email";
+            /** @description For channel email: the address to send to; default the customer e-mail on the receipt. Never stored. */
+            email?: string;
+            /** @description Default 72. */
+            expires_in_hours?: number;
+        };
+        ReceiptShare: {
+            id: number;
+            /** @enum {string} */
+            channel: "link" | "email";
+            /** @enum {string} */
+            email_status: "" | "sent" | "failed" | "not_configured";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /** @enum {string} */
+            status: "active" | "expired" | "revoked";
+            view_count: number;
+            /** Format: date-time */
+            last_viewed_at: string | null;
+        };
+        ReceiptShareCreated: components["schemas"]["ReceiptShare"] & {
+            /** @description The secret, shown only in this answer (a retry with the same Idempotency-Key shows it again). */
+            token: string;
+            /** @description The address to hand to the customer (RECEIPT_LINK_BASE/r/token, else the public API path). */
+            link: string;
+        };
+        PublicReceipt: {
+            number: string;
+            kind: components["schemas"]["ReceiptKind"];
+            /** Format: date-time */
+            issued_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description The frozen receipt with the customer reduced to {name}. Never the minimum, the cost or a discount. */
+            snapshot: {
+                [key: string]: unknown;
+            };
+        };
+        GeneratedReport: {
+            id: number;
+            /** @example sales */
+            kind: string;
+            /** @enum {string} */
+            period: "daily" | "weekly" | "monthly";
+            /**
+             * @description Day 2026-12-04, ISO week 2026-W49, month 2026-11 (Africa/Accra).
+             * @example 2026-W49
+             */
+            period_key: string;
+            /** Format: date */
+            date_from: string;
+            /** Format: date */
+            date_to: string;
+            /** @description The branch; null for the all-branches file (SA only). */
+            branch: {
+                id: number;
+                code: string;
+                name: string;
+            } | null;
+            /** @enum {string} */
+            file_format: "pdf" | "csv" | "xlsx";
+            size: number;
+            sha256: string;
+            /** Format: date-time */
+            generated_at: string;
+        };
+        PaginatedGeneratedReportList: components["schemas"]["Page"] & {
+            results?: components["schemas"]["GeneratedReport"][];
+        };
+        /**
+         * @description State machine: pending, then approved, rejected (reason) or withdrawn by the requester.
+         * @enum {string}
+         */
+        PriceRequestStatus: "pending" | "approved" | "rejected" | "withdrawn";
+        PriceRequestCreate: {
+            item_id: number;
+            proposed_max: components["schemas"]["Money"];
+            /** @description Optional: the branch current minimum is kept when absent. */
+            proposed_min?: components["schemas"]["Money"] | null;
+            reason: string;
+        };
+        PriceRequestReject: {
+            reason: string;
+        };
+        PriceRequest: {
+            id: number;
+            item_id: number;
+            sku: string;
+            item_name: string;
+            branch_id: number;
+            branch_name: string;
+            proposed_max: components["schemas"]["Money"];
+            proposed_min: components["schemas"]["Money"] | null;
+            reason: string;
+            status: components["schemas"]["PriceRequestStatus"];
+            /** @description Login ID. */
+            requested_by: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** @description Login ID of the person who approved, rejected or withdrew. */
+            decided_by: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            decision_reason: string;
+        };
+        PaginatedPriceRequestList: components["schemas"]["Page"] & {
+            results?: components["schemas"]["PriceRequest"][];
+        };
+        PriceWindowWrite: {
+            /** @description A branch, or null for every branch. */
+            branch_id?: number | null;
+            min_price: components["schemas"]["Money"];
+            max_price: components["schemas"]["Money"];
+            /**
+             * Format: date
+             * @description Africa/Accra day, today or later.
+             */
+            starts_on: string;
+            /**
+             * Format: date
+             * @description Inclusive.
+             */
+            ends_on: string;
+            reason: string;
+        };
+        PriceWindow: {
+            id: number;
+            branch_id: number | null;
+            branch_name: string | null;
+            min_price: components["schemas"]["Money"];
+            max_price: components["schemas"]["Money"];
+            /** Format: date */
+            starts_on: string;
+            /** Format: date */
+            ends_on: string;
+            reason: string;
+            /** @enum {string} */
+            status: "scheduled" | "running" | "ended" | "cancelled";
+            /** Format: date-time */
+            created_at: string;
+        };
+        ItemImage: {
+            id: number;
+            url: string;
+            position: number;
+            is_hidden: boolean;
+            /** Format: date-time */
+            created_at: string;
         };
         ReconciliationRow: {
             branch_id: number;
@@ -2643,6 +3137,10 @@ export interface components {
     };
     parameters: {
         Id: number;
+        /** @description Receipt or credit note number, for example RCP-000001 or CRN-000001. */
+        ReceiptNumber: string;
+        /** @description The secret 128-bit token of a share link (22 URL-safe characters). */
+        ShareToken: string;
         Page: number;
         PageSize: number;
         /**
@@ -4528,6 +5026,604 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    receiptSharesList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Receipt or credit note number, for example RCP-000001 or CRN-000001. */
+                number: components["parameters"]["ReceiptNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shares of the receipt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptShare"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    receiptSharesCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Receipt or credit note number, for example RCP-000001 or CRN-000001. */
+                number: components["parameters"]["ReceiptNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceiptShareCreate"];
+            };
+        };
+        responses: {
+            /** @description The share, with the secret link. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptShareCreated"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    receiptSharesRevoke: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Receipt or credit note number, for example RCP-000001 or CRN-000001. */
+                number: components["parameters"]["ReceiptNumber"];
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share, now revoked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptShare"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    publicReceiptRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The secret 128-bit token of a share link (22 URL-safe characters). */
+                token: components["parameters"]["ShareToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The receipt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicReceipt"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    publicReceiptPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The secret 128-bit token of a share link (22 URL-safe characters). */
+                token: components["parameters"]["ShareToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The receipt PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    reportHistoryList: {
+        parameters: {
+            query?: {
+                period?: "daily" | "weekly" | "monthly";
+                file_format?: "pdf" | "csv" | "xlsx";
+                /** @description SA only; a BA naming another branch gets 403. */
+                branch?: number;
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of stored reports. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedGeneratedReportList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    reportHistoryDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "text/csv": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The stored file failed its integrity check. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    priceRequestsList: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["PriceRequestStatus"];
+                branch_id?: number;
+                item_id?: number;
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedPriceRequestList"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    priceRequestsCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description The pending request. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    priceRequestsWithdraw: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The withdrawn request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    priceRequestsApprove: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The approved request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    priceRequestsReject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceRequestReject"];
+            };
+        };
+        responses: {
+            /** @description The rejected request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    itemPriceWindowsList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The promotions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceWindow"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    itemPriceWindowsCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceWindowWrite"];
+            };
+        };
+        responses: {
+            /** @description The promotion. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceWindow"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    itemPriceWindowsCancel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                window_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cancelled promotion. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceWindow"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    itemImagesList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pictures. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemImage"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    itemImagesAdd: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    image: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The new picture. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemImage"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description The image is larger than 5 MB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    itemImagesReorder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description The pictures in the new order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemImage"][];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    itemImagesHide: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                image_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    is_hidden: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The picture. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemImage"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     reportsSales: {
