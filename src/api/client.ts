@@ -108,10 +108,13 @@ export const resetCsrfCache = () => {
   csrfInFlight = undefined;
 };
 
+/** A share token in a public receipt path is a secret: it never reaches the console. */
+const redactPath = (path: string) => path.replace(/(\/public\/receipts\/)[^/]+/, '$1[token]');
+
 /** Debug trail for failures with no standard body: method and URL only, never headers, bodies or the query string. */
 function warnFailed(method: string, url: URL, what: string, status?: number) {
   console.warn(
-    `API request failed (${what}${status ? ` ${status}` : ''}): ${method} ${url.origin}${url.pathname}`,
+    `API request failed (${what}${status ? ` ${status}` : ''}): ${method} ${url.origin}${redactPath(url.pathname)}`,
   );
 }
 
@@ -301,4 +304,59 @@ export async function apiReceiptPdf(number: string): Promise<Blob> {
   }
   if (!res.ok) throw await toApiError(res, 'GET');
   return res.blob();
+}
+
+export type ReportFormat = 'pdf' | 'csv' | 'xlsx';
+export type ReportFile = { blob: Blob; filename: string };
+
+/** GET a sales or stock report as a file (`?export=pdf|csv|xlsx`). The server writes a `report_generated` audit event per call. */
+export async function apiReportFile(
+  kind: 'sales' | 'stock',
+  query: Record<string, string | number | undefined>,
+  format: ReportFormat,
+): Promise<ReportFile> {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...query, export: format })) {
+    if (v !== undefined && String(v) !== '') qs.set(k, String(v));
+  }
+  const requestUrl = new URL(
+    `/api/v1/reports/${kind}/?${qs}`,
+    (!isMockMode && apiUrl) || globalThis.location.origin,
+  );
+  let res: Response;
+  try {
+    res = await fetch(requestUrl, { headers: { Accept: '*/*' }, credentials: 'include' });
+  } catch {
+    throw await networkFailure('GET', requestUrl);
+  }
+  if (!res.ok) throw await toApiError(res, 'GET');
+  const named = /filename="?([^";]+)"?/i.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+  return { blob: await res.blob(), filename: named ?? `${kind}-report.${format}` };
+}
+
+/** GET any file (`path` is an API path): the stored report history and the public receipt PDF. */
+export async function apiFile(path: string, fallbackName: string): Promise<ReportFile> {
+  const requestUrl = new URL(path, (!isMockMode && apiUrl) || globalThis.location.origin);
+  let res: Response;
+  try {
+    res = await fetch(requestUrl, {
+      headers: { Accept: '*/*' },
+      credentials: path.startsWith('/api/v1/public/') ? 'omit' : 'include',
+    });
+  } catch {
+    throw await networkFailure('GET', requestUrl);
+  }
+  if (!res.ok) throw await toApiError(res, 'GET');
+  const named = /filename="?([^";]+)"?/i.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+  return { blob: await res.blob(), filename: named ?? fallbackName };
+}
+
+/** Save a file the browser has as a blob. */
+export function saveBlob({ blob, filename }: ReportFile) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
