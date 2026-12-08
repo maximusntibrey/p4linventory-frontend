@@ -1,10 +1,12 @@
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import Box from '@mui/material/Box';
 import { useQuery } from '@tanstack/react-query';
 import { Save } from 'components/icons';
 import { api, ApiError, rowsOf } from '../../api';
 import type { components } from '../../api';
 import { useCurrentMe } from '../../auth/guards';
+import { ApiProblem } from '../../components/ApiProblem';
+import { locationKinds, locationRequired, useAssignmentRules } from './assignmentRules';
 import { roleCodes, roleLabels } from './labels';
 import { Button, SelectField, TextField, CheckField } from '../../components/ui';
 
@@ -42,6 +44,7 @@ export function UserForm({ user, pending, error, onSubmit, submitLabel }: Props)
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors },
   } = useForm<Values>({
     defaultValues: {
@@ -55,6 +58,25 @@ export function UserForm({ user, pending, error, onSubmit, submitLabel }: Props)
     queryKey: ['branches', 'locations'],
     queryFn: () => api('get', '/api/v1/branches/', { query: { is_active: true, page_size: 100 } }),
   });
+  const rulesQuery = useAssignmentRules();
+  const rules = rulesQuery.data;
+  const chosenRole = useWatch({ control, name: 'role' });
+  const chosenRoles = useWatch({ control, name: 'roles' });
+  const picked: S['RoleCode'][] = multiRole
+    ? (user?.roles ?? [])
+    : canMulti
+      ? (chosenRoles ?? [])
+      : chosenRole
+        ? [chosenRole]
+        : [];
+  // Until the rules arrive (or if they cannot be read) nothing is hidden: the server still decides.
+  const kinds = rules ? locationKinds(rules, picked) : undefined;
+  const takesNoLocation = !!rules && picked.length > 0 && kinds?.size === 0;
+  const mustHaveLocation = !!rules && locationRequired(rules, picked);
+  const allLocations = locations.data ? rowsOf(locations.data) : [];
+  const shownLocations =
+    kinds && kinds.size > 0 ? allLocations.filter((l) => kinds.has(l.branch_type)) : allLocations;
+  const kindWords = kinds && kinds.size > 0 ? [...kinds].join(' or ') : '';
   const server = error instanceof ApiError ? error : undefined;
   const roleError =
     (canMulti ? errors.roles?.message : errors.role?.message) ?? server?.fieldError('roles');
@@ -66,7 +88,15 @@ export function UserForm({ user, pending, error, onSubmit, submitLabel }: Props)
       sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
       onSubmit={(e) =>
         void handleSubmit((v) => {
-          const location = v.location === '' ? undefined : Number(v.location);
+          const wanted = v.location === '' ? undefined : Number(v.location);
+          // A location the chosen role does not take is not sent (editing clears it). Only drop an id
+          // that is missing from a list known to be complete; otherwise the server decides.
+          const listComplete = locations.isSuccess && !locations.data.next;
+          const location =
+            takesNoLocation ||
+            (listComplete && wanted !== undefined && !shownLocations.some((l) => l.id === wanted))
+              ? undefined
+              : wanted;
           onSubmit({
             full_name: v.full_name.trim(),
             ...(canMulti
@@ -129,19 +159,32 @@ export function UserForm({ user, pending, error, onSubmit, submitLabel }: Props)
           )}
         </Box>
       )}
-      <SelectField
-        key={locations.isSuccess ? 'ready' : 'loading'} // remount so the saved value is selected once the options exist
-        label="Permanent location"
-        error={server?.fieldError('permanent_location_id')}
-        {...register('location')}
-      >
-        <option value="">None</option>
-        {(locations.data ? rowsOf(locations.data) : []).map((l) => (
-          <option key={l.id} value={l.id}>
-            {l.name}
-          </option>
-        ))}
-      </SelectField>
+      {rulesQuery.isError && <ApiProblem error={rulesQuery.error} at={rulesQuery.errorUpdatedAt} />}
+      {takesNoLocation ? (
+        <Box component="p" sx={{ m: 0, color: 'text.secondary' }}>
+          <strong>Permanent location: </strong>
+          None. This role does not take a permanent location.
+        </Box>
+      ) : (
+        <SelectField
+          key={`${locations.isSuccess ? 'ready' : 'loading'}-${kindWords}`} // remount so the saved value is selected once the options exist
+          label="Permanent location"
+          hint={
+            kindWords
+              ? `Only a ${kindWords} can be chosen for this role${mustHaveLocation ? ', and one is needed' : ''}.`
+              : undefined
+          }
+          error={server?.fieldError('permanent_location_id')}
+          {...register('location')}
+        >
+          <option value="">None</option>
+          {shownLocations.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+        </SelectField>
+      )}
       <Button type="submit" icon={Save} disabled={pending}>
         {pending ? 'Saving…' : submitLabel}
       </Button>

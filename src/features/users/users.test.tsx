@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { axe } from 'vitest-axe';
 import { meByRole, users } from '../../mocks/data';
+import { mockSession } from '../../mocks/handlers';
 import { server } from '../../mocks/server';
 import { apiError, capture, click, type, where } from '../../test/helpers';
 import { renderApp } from '../../test/renderApp';
@@ -45,7 +46,7 @@ describe('users list', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Users' })).toBeTruthy();
     expect(await screen.findByRole('link', { name: 'Kofi Boateng' })).toBeTruthy();
     const row = screen.getByRole('link', { name: 'Kofi Boateng' }).closest('tr')!;
-    expect(within(row).getByText('USR-0002')).toBeTruthy();
+    expect(within(row).getByText('BA-0001')).toBeTruthy();
     expect(within(row).getByText('Branch Admin')).toBeTruthy();
     const pending = screen.getByRole('link', { name: 'Efua Quaye' }).closest('tr')!;
     expect(within(pending).getByText('Pending activation')).toBeTruthy();
@@ -202,7 +203,7 @@ describe('create a user: one-time password shown once', () => {
     await fillAndSubmit();
     await screen.findByText(OTP_CREATE);
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByText('Branches'));
-    await screen.findByRole('heading', { level: 1, name: 'Branches' });
+    await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     expect(screen.queryByText(OTP_CREATE)).toBeNull();
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByText('Users'));
     await screen.findByRole('heading', { level: 1, name: 'Users' });
@@ -346,17 +347,17 @@ describe('user detail', () => {
 
   it('grants and revokes per-person permissions with Save', async () => {
     const put = capture('put', '/api/v1/users/2/permissions/', () =>
-      HttpResponse.json({ permissions: ['receive_stock', 'manage_prices'] }),
+      HttpResponse.json({ permissions: ['receive_stock', 'discount'] }),
     );
     server.use(put.handler);
     renderApp('/users/2', { as: 'super_admin' });
     const receive = (await screen.findByLabelText('Receive stock')) as HTMLInputElement;
     expect(receive.checked).toBe(true);
     expect((screen.getByLabelText('Discount') as HTMLInputElement).checked).toBe(false);
-    fireEvent.click(screen.getByLabelText('Manage prices'));
+    fireEvent.click(screen.getByLabelText('Discount'));
     click('Save permissions');
     expect(await screen.findByText('Permissions saved.')).toBeTruthy();
-    expect(put.seen[0].body).toEqual({ permissions: ['receive_stock', 'manage_prices'] });
+    expect(put.seen[0].body).toEqual({ permissions: ['receive_stock', 'discount'] });
     expect(put.seen[0].key).toBeTruthy();
   });
 
@@ -472,5 +473,166 @@ describe('status and password actions have a confirm step', () => {
     );
     expect((await screen.findByRole('alert')).textContent).toContain('You cannot reset passwords.');
     expect(inMain().queryByText(OTP_RESET)).toBeNull();
+  });
+});
+
+describe('role assignment rules (F17.4, CR14)', () => {
+  const locationOptions = () =>
+    within(screen.getByLabelText('Permanent location'))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+
+  it('choosing Branch Admin offers branches only; Warehouse Admin warehouses only; others no location', async () => {
+    singleRole();
+    renderApp('/users/new', { as: 'super_admin' });
+    await screen.findByRole('heading', { level: 1, name: 'Add a user' });
+    await screen.findByRole('option', { name: 'Accra Branch' });
+    fireEvent.click(screen.getByLabelText('Branch Admin'));
+    await waitFor(() =>
+      expect(locationOptions()).toEqual(['None', 'Accra Branch', 'Kumasi Branch']),
+    );
+    expect(screen.getByText(/Only a branch can be chosen for this role/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Warehouse Admin'));
+    await waitFor(() => expect(locationOptions()).toEqual(['None', 'Central Warehouse']));
+    fireEvent.click(screen.getByLabelText('Front Staff'));
+    await waitFor(() => expect(screen.queryByLabelText('Permanent location')).toBeNull());
+    expect(screen.getByText(/does not take a permanent location/)).toBeTruthy();
+  });
+
+  it('a location chosen for one role is not sent after switching to a role that takes none', async () => {
+    singleRole();
+    const post = capture('post', '/api/v1/users/', () => apiError(400, 'validation_error', 'x'));
+    server.use(post.handler);
+    renderApp('/users/new', { as: 'super_admin' });
+    await screen.findByRole('heading', { level: 1, name: 'Add a user' });
+    await screen.findByRole('option', { name: 'Accra Branch' });
+    type('Full name', 'Nana Addo');
+    fireEvent.click(screen.getByLabelText('Branch Admin'));
+    type('Permanent location', '2');
+    fireEvent.click(screen.getByLabelText('Front Staff'));
+    click('Create user');
+    await waitFor(() => expect(post.seen).toHaveLength(1));
+    expect(post.seen[0].body).toEqual({ full_name: 'Nana Addo', roles: ['front_staff'] });
+  });
+
+  it('the server 400 for a missing location is shown on the field (nothing is decided in the screen)', async () => {
+    renderApp('/users/new', { as: 'super_admin' });
+    await screen.findByRole('heading', { level: 1, name: 'Add a user' });
+    type('Full name', 'Nana Addo');
+    fireEvent.click(screen.getByLabelText('Branch Admin'));
+    click('Create user');
+    expect(
+      (await screen.findAllByText('Choose a permanent location for this role.')).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByLabelText('Permanent location').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('permissions: a Branch Admin is offered Discount only; Front Staff Receive stock and Discount', async () => {
+    const ba = renderApp('/users/2', { as: 'super_admin' });
+    await screen.findByLabelText('Discount');
+    expect(screen.queryByLabelText('Manage prices')).toBeNull();
+    ba.unmount();
+    mockSession.loggedIn = false;
+    renderApp('/users/3', { as: 'super_admin' });
+    await screen.findByLabelText('Receive stock');
+    expect(screen.getByLabelText('Discount')).toBeTruthy();
+    expect(screen.queryByLabelText('Manage prices')).toBeNull();
+  });
+
+  it('a Warehouse Admin is offered Manage prices and Discount, not Receive stock', async () => {
+    renderApp('/users/4', { as: 'super_admin' });
+    await screen.findByLabelText('Manage prices');
+    expect(screen.getByLabelText('Discount')).toBeTruthy();
+    expect(screen.queryByLabelText('Receive stock')).toBeNull();
+  });
+
+  it('a permission the server refuses shows its 400 message', async () => {
+    renderApp('/users/3', { as: 'super_admin' });
+    server.use(
+      http.put('/api/v1/users/3/permissions/', () =>
+        apiError(400, 'validation_error', 'Check the highlighted fields.', [
+          { field: 'permissions', message: 'This role cannot be given receive_stock.' },
+        ]),
+      ),
+    );
+    fireEvent.click(await screen.findByLabelText('Receive stock'));
+    click('Save permissions');
+    expect(
+      (await screen.findAllByText(/This role cannot be given receive_stock/)).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('the rules are read from the server: another table changes what is offered', async () => {
+    server.use(
+      http.get('/api/v1/users/assignment-rules/', () =>
+        HttpResponse.json([
+          {
+            role: 'front_staff',
+            permissions: ['manage_prices'],
+            location_kind: 'none',
+            location_required: false,
+          },
+        ]),
+      ),
+    );
+    renderApp('/users/3', { as: 'super_admin' });
+    await screen.findByLabelText('Manage prices');
+    expect(screen.queryByLabelText('Discount')).toBeNull();
+  });
+
+  it('Website Admin is offered as a role and takes no location (rule row from the server)', async () => {
+    singleRole();
+    renderApp('/users/new', { as: 'super_admin' });
+    await screen.findByRole('heading', { level: 1, name: 'Add a user' });
+    await screen.findByRole('option', { name: 'Accra Branch' });
+    fireEvent.click(screen.getByLabelText('Website Admin'));
+    await waitFor(() => expect(screen.queryByLabelText('Permanent location')).toBeNull());
+    expect(screen.getByText(/does not take a permanent location/)).toBeTruthy();
+  });
+
+  it('the location is kept for the server while the locations list is still loading', async () => {
+    singleRole();
+    const post = capture('post', '/api/v1/users/', () => apiError(400, 'validation_error', 'x'));
+    server.use(
+      post.handler,
+      http.get('/api/v1/branches/', async () => {
+        await new Promise((r) => setTimeout(r, 400));
+        return HttpResponse.json({
+          count: 0,
+          page: 1,
+          page_size: 100,
+          next: null,
+          previous: null,
+          results: [],
+        });
+      }),
+    );
+    renderApp('/users/new', { as: 'super_admin' });
+    await screen.findByRole('heading', { level: 1, name: 'Add a user' });
+    await screen.findByLabelText('Branch Admin');
+    type('Full name', 'Nana Addo');
+    fireEvent.click(screen.getByLabelText('Branch Admin'));
+    // Options are not loaded yet, so the form cannot know the id is wrong: it sends it.
+    const select = screen.getByLabelText('Permanent location') as HTMLSelectElement;
+    const opt = document.createElement('option');
+    opt.value = '2';
+    opt.textContent = 'x';
+    select.appendChild(opt);
+    fireEvent.change(select, { target: { value: '2' } });
+    click('Create user');
+    await waitFor(() => expect(post.seen).toHaveLength(1));
+    expect(post.seen[0].body).toEqual({
+      full_name: 'Nana Addo',
+      roles: ['branch_admin'],
+      permanent_location_id: 2,
+    });
+  });
+
+  it('axe: the create form with a role chosen has no violations', async () => {
+    const { container } = renderApp('/users/new', { as: 'super_admin' });
+    await screen.findByRole('heading', { level: 1, name: 'Add a user' });
+    fireEvent.click(screen.getByLabelText('Branch Admin'));
+    await screen.findByText(/Only a branch can be chosen/);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
