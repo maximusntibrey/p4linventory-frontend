@@ -130,7 +130,10 @@ describe('menu comes from the me response', () => {
       await screen.findByRole('navigation', { name: 'Main' });
       // Every user also has a Home, added by the app when the server menu omits it.
       const all = [...menu, ...more, ...(audit ? ['Audit Logs'] : [])];
-      expect(menuLabels()).toEqual(menu.includes('Home') ? all : ['Home', ...all]);
+      // CR12: the links are grouped by area, so the order changes; the set of links per role does not.
+      expect([...menuLabels()].sort()).toEqual(
+        [...(menu.includes('Home') ? all : ['Home', ...all])].sort(),
+      );
       expect(meByRole[role].menu.map((m) => m.label)).toEqual(menu);
       expect(await axe(container)).toHaveNoViolations();
     },
@@ -173,7 +176,7 @@ describe('menu comes from the me response', () => {
     await screen.findByRole('navigation', { name: 'Main' });
     expect(menuLabels()).toHaveLength(8); // seven server entries plus Home
     expect(
-      within(screen.getByRole('navigation', { name: 'Main' })).getByText('Menu'),
+      within(screen.getByRole('navigation', { name: 'Main' })).getByText('Overview'),
     ).toBeInTheDocument();
   });
 

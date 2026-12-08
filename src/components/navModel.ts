@@ -15,9 +15,9 @@ export type NavGroupModel = { label: string; items: { key: string; to: string; l
 const raw = (e: Entry) => ({ key: e.key, to: e.path, label: e.label });
 
 /**
- * Groups built only from what /me returns, so a screen the server does not list is never shown.
- * Menu = the server's menu; More = home links it does not repeat; Configure = Audit Logs, when the server
- * offers the `activity` entry (the entry is the permission signal, the route guard still checks `activity.view`).
+ * Sections built only from what /me returns, so a screen the server does not list is never shown (CR12 regrouping
+ * changes where an entry sits, never who sees it). Audit Logs shows when the server offers the `activity` entry
+ * (the entry is the permission signal, the route guard still checks `activity.view`).
  */
 /**
  * Screens the server's menu has no slot for (it holds at most 5 entries). Each opens only with the action
@@ -52,6 +52,44 @@ const actionEntries: { permission: Me['permissions'][number]; entry: Entry }[] =
   { permission: 'reports.stock', entry: { key: 'reports', label: 'Reports', path: '/reports' } },
 ];
 
+/** Section order in the drawer. Which entries exist still comes only from /me; this only decides where an entry sits. */
+const SECTIONS = [
+  'Overview',
+  'Stock',
+  'Sales',
+  'Warehouse',
+  'Reports',
+  'People and settings',
+  'More',
+] as const;
+export type Section = (typeof SECTIONS)[number];
+
+/** Looks only: the section of a known entry key. An entry not listed here lands in "More", so nothing is ever hidden. */
+const sectionOf: Record<string, Section> = {
+  home: 'Overview',
+  items: 'Stock',
+  categories: 'Stock',
+  stock: 'Stock',
+  find: 'Stock',
+  receive: 'Stock',
+  adjust: 'Stock',
+  transfer: 'Stock',
+  shortfalls: 'Stock',
+  sell: 'Sales',
+  sales: 'Sales',
+  customers: 'Sales',
+  price_requests: 'Sales',
+  warehouse: 'Warehouse',
+  receive_stock: 'Warehouse',
+  dispatch: 'Warehouse',
+  assign: 'Warehouse',
+  assignments: 'Warehouse',
+  reports: 'Reports',
+  users: 'People and settings',
+  branches: 'People and settings',
+  [AUDIT_KEY]: 'People and settings',
+};
+
 export function navGroups(
   me: Pick<Me, 'menu' | 'home_links'> & Partial<Pick<Me, 'permissions'>>,
 ): NavGroupModel[] {
@@ -60,20 +98,17 @@ export function navGroups(
     [...me.menu, ...me.home_links].some((e) => e.key === AUDIT_KEY) &&
     (me.permissions === undefined || me.permissions.includes('activity.view'));
   const menuPaths = new Set(me.menu.map((e) => e.path));
-  const menu = me.menu.filter((e) => e.key !== AUDIT_KEY).map(raw);
+  const menu = me.menu.filter((e) => e.key !== AUDIT_KEY);
   const linked = me.home_links.filter((e) => e.key !== AUDIT_KEY && !menuPaths.has(e.path));
   const seen = new Set([...menuPaths, ...linked.map((e) => e.path)]);
   const actions = actionEntries
     .filter((a) => me.permissions?.includes(a.permission) && !seen.has(a.entry.path))
     .map((a) => a.entry)
     .filter((e, i, all) => all.findIndex((x) => x.path === e.path) === i); // one entry for two permissions
-  const more = [...linked, ...actions].map(raw);
-  return [
-    { label: 'Menu', items: menu },
-    { label: 'More', items: more },
-    {
-      label: 'Configure',
-      items: hasAudit ? [{ key: AUDIT_KEY, to: AUDIT_LOGS_PATH, label: 'Audit Logs' }] : [],
-    },
-  ].filter((s) => s.items.length > 0);
+  const all = [...menu, ...linked, ...actions].map(raw);
+  if (hasAudit) all.push({ key: AUDIT_KEY, to: AUDIT_LOGS_PATH, label: 'Audit Logs' });
+  return SECTIONS.map((label) => ({
+    label,
+    items: all.filter((i) => (sectionOf[i.key] ?? 'More') === label),
+  })).filter((s) => s.items.length > 0);
 }

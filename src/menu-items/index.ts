@@ -63,7 +63,7 @@ export function buildMenu(
   me: Pick<Me, 'menu' | 'home_links'> & Partial<Pick<Me, 'permissions'>>,
 ): MenuGroup[] {
   const groups: MenuGroup[] = navGroups(me).map((g) => ({
-    id: `group-${g.label.toLowerCase()}`,
+    id: `group-${g.label.toLowerCase().replace(/\s+/g, '-')}`,
     title: g.label,
     type: 'group',
     children: g.items.map((i) => ({
@@ -78,13 +78,20 @@ export function buildMenu(
   // Every signed-in user has a Home (it shows only what their permissions allow), even when the server menu omits it.
   const hasHome = groups.some((g) => g.children.some((c) => c.url === '/'));
   if (!hasHome && groups.length)
-    groups[0].children.unshift({
-      id: 'home',
-      title: 'Home',
-      type: 'item',
-      url: '/',
-      icon: byKey.home,
-      breadcrumbs: false,
+    groups.unshift({
+      id: 'group-overview',
+      title: 'Overview',
+      type: 'group',
+      children: [
+        {
+          id: 'home',
+          title: 'Home',
+          type: 'item',
+          url: '/',
+          icon: byKey.home,
+          breadcrumbs: false,
+        },
+      ],
     });
   return groups;
 }

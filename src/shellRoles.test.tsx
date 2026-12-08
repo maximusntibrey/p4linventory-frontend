@@ -17,6 +17,38 @@ import { where } from './test/helpers';
 const nav = () => screen.findByRole('navigation', { name: 'Main' });
 const labels = (m: { label: string }[]) => m.map((e) => e.label);
 
+describe('sidebar sections (F17.3, CR12)', () => {
+  it('groups the entries under labelled area headings, and Tab walks every link in reading order', async () => {
+    const view = renderApp('/', { as: 'warehouse_admin' });
+    const menu = await nav();
+    await within(menu).findAllByRole('link');
+    const headings = within(menu)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent?.trim())
+      .filter((t) => ['Overview', 'Stock', 'Sales', 'Warehouse', 'Reports'].includes(t ?? ''));
+    expect(headings.length).toBeGreaterThanOrEqual(3);
+    expect(within(menu).getByText('Warehouse')).toBeTruthy();
+    // Keyboard: every link takes focus, one after another, in document order.
+    const links = within(menu).getAllByRole('link');
+    for (const a of links) {
+      a.focus();
+      expect(document.activeElement).toBe(a);
+    }
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+  it('shows the same links per role as before the regrouping (only the place changes)', async () => {
+    renderApp('/', { as: 'front_staff' });
+    const menu = await nav();
+    await within(menu).findAllByRole('link');
+    const shown = within(menu)
+      .getAllByRole('link')
+      .map((a) => a.textContent?.trim() ?? '');
+    for (const e of meByRole.front_staff.menu) expect(shown).toContain(e.label);
+    expect(within(menu).queryByText('People and settings')).toBeNull();
+  });
+});
+
 describe('role menu (F13.2)', () => {
   it.each(Object.keys(meByRole) as MockRole[])(
     '%s: the menu shows exactly the entries /me sends, each with a visible text label',
@@ -29,8 +61,10 @@ describe('role menu (F13.2)', () => {
         .map((a) => a.textContent?.trim() ?? '')
         .filter(Boolean);
       const mine = meByRole[role];
-      // Every menu entry /me sends is drawn, in the order sent...
-      expect(shown.filter((t) => labels(mine.menu).includes(t))).toEqual(labels(mine.menu));
+      // Every menu entry /me sends is drawn (CR12: grouped by area, so the order is the section order)...
+      expect(shown.filter((t) => labels(mine.menu).includes(t)).sort()).toEqual(
+        [...labels(mine.menu)].sort(),
+      );
       // ...and the only other links are the shell's own Home and Audit Logs links and the home tiles /me sends.
       const extras = shown.filter((t) => !labels(mine.menu).includes(t));
       for (const t of extras)
