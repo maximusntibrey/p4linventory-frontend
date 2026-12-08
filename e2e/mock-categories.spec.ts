@@ -25,18 +25,16 @@ test('Super Admin manages categories with the keyboard; the item form follows; n
   await page.getByRole('button', { name: 'Add a category' }).click();
   // the add form fits the screen and its fields are tall enough to tap
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
-  for (const label of ['Internal key', 'Category name']) {
-    const box = await page.getByLabel(label).boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-  }
-  // A real Enter key press in a field submits the form: first the inline key check...
-  await page.getByLabel('Internal key').fill('Bad Key');
+  // the internal key is made from the name: only the name is asked for
+  await expect(page.getByLabel('Internal key')).toHaveCount(0);
+  const nameBox = await page.getByLabel('Category name').boundingBox();
+  expect(nameBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // A real Enter key press in the field submits the form: first the empty-name check...
+  await page.getByLabel('Category name').press('Enter');
+  await expect(page.getByText('Enter a category name.').first()).toBeVisible();
+  // ... then the save.
   await page.getByLabel('Category name').fill('Monitor');
   await page.getByLabel('Category name').press('Enter');
-  await expect(page.getByText(/Use lower-case letters, digits and hyphens/).first()).toBeVisible();
-  // ... then the save, with the key from the form.
-  await page.getByLabel('Internal key').fill('monitor');
-  await page.getByLabel('Internal key').press('Enter');
   await expect(page.getByText('Category saved.')).toBeVisible();
   await expect(page.getByText('Monitor', { exact: true })).toBeVisible();
   await expect(page.getByText('No attributes')).toBeVisible();
@@ -44,7 +42,6 @@ test('Super Admin manages categories with the keyboard; the item form follows; n
 
   // a duplicate name is a field error from the 409
   await page.getByRole('button', { name: 'Add a category' }).click();
-  await page.getByLabel('Internal key').fill('screen');
   await page.getByLabel('Category name').fill('monitor');
   await page.getByLabel('Category name').press('Enter');
   await expect(page.getByLabel('Category name')).toHaveAttribute('aria-invalid', 'true');

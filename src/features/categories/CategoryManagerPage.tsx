@@ -35,7 +35,6 @@ import type { Column } from '../../components/ui';
 import { Forbidden } from '../../pages/Forbidden';
 import {
   categoriesKey,
-  categoryKeyPattern,
   createCategory,
   listCategories,
   movedIds,
@@ -45,7 +44,7 @@ import {
 import type { Category } from './categoryApi';
 import { useMoveFocus } from './useMoveFocus';
 
-type Values = { internal_key: string; name: string };
+type Values = { name: string };
 
 /** Up to three attribute names, then "and N more". */
 const attributeSummary = (c: Category) => {
@@ -70,15 +69,13 @@ function CategoryForm({
     handleSubmit,
     formState: { errors },
   } = useForm<Values>({
-    defaultValues: { internal_key: category?.internal_key ?? '', name: category?.name ?? '' },
+    defaultValues: { name: category?.name ?? '' },
   });
   const save = useMutation({
     mutationFn: (v: Values) => {
       const name = v.name.trim();
-      const key = keys.forAction(`${category?.id ?? 'new'}:${v.internal_key}:${name}`);
-      return category
-        ? updateCategory(category.id, { name }, key)
-        : createCategory({ internal_key: v.internal_key.trim(), name }, key);
+      const key = keys.forAction(`${category?.id ?? 'new'}:${name}`);
+      return category ? updateCategory(category.id, { name }, key) : createCategory({ name }, key);
     },
     onSuccess: async () => {
       keys.done();
@@ -87,7 +84,7 @@ function CategoryForm({
     },
   });
   const server = save.error instanceof ApiError ? save.error : undefined;
-  // A clash with no field named by the server can only be the name when editing (the key is fixed).
+  // A clash with no field named by the server can only be the name when editing.
   const nameClash =
     server?.fieldError('name') ??
     (category && server?.kind === 'conflict' && server.errors.length === 0
@@ -105,28 +102,15 @@ function CategoryForm({
         sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
         onSubmit={(e) => void handleSubmit((v) => save.mutate(v))(e)}
       >
-        {category ? (
+        {category && (
           <Box component="p" sx={{ m: 0, color: 'text.secondary' }}>
-            Internal key: <strong>{category.internal_key}</strong> (fixed)
+            Internal key: <strong>{category.internal_key}</strong> (made from the name, read-only)
           </Box>
-        ) : (
-          <TextField
-            label="Internal key"
-            hint="Lower-case letters, digits and hyphens, starting with a letter, for example category-two. It cannot be changed later."
-            autoComplete="off"
-            autoCapitalize="none"
-            error={errors.internal_key?.message ?? server?.fieldError('internal_key')}
-            {...register('internal_key', {
-              required: 'Enter an internal key.',
-              validate: (v) =>
-                categoryKeyPattern.test(v.trim()) ||
-                'Use lower-case letters, digits and hyphens, starting with a letter (up to 50 characters).',
-            })}
-          />
         )}
         <TextField
           label="Category name"
           autoComplete="off"
+          hint="The internal key is made from the name and cannot be changed. Add attributes from the category list."
           error={errors.name?.message ?? nameClash}
           {...register('name', {
             required: 'Enter a category name.',

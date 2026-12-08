@@ -73,7 +73,7 @@ describe('Category Manager', () => {
     expect(await forbiddenPage()).toBeTruthy();
   });
 
-  it('checks the internal key inline, then adds a category with a key and an Idempotency-Key', async () => {
+  it('takes a name only (no key field), then adds a category with an Idempotency-Key', async () => {
     const sent = capture('post', '/api/v1/categories/', () =>
       HttpResponse.json(
         {
@@ -91,20 +91,15 @@ describe('Category Manager', () => {
     renderApp('/categories', { as: 'super_admin' });
     await screen.findByText('Category Two');
     click('Add a category');
+    expect(screen.queryByLabelText('Internal key')).toBeNull();
     click('Save category');
-    expect(await screen.findByText('Enter an internal key.')).toBeTruthy();
-    expect(screen.getByText('Enter a category name.')).toBeTruthy();
-    type('Internal key', 'Bad Key');
-    type('Category name', '  Tablet ');
-    click('Save category');
-    expect(await screen.findByText(/Use lower-case letters, digits and hyphens/)).toBeTruthy();
-    expect(screen.getByLabelText('Internal key').getAttribute('aria-invalid')).toBe('true');
+    expect(await screen.findByText('Enter a category name.')).toBeTruthy();
     expect(sent.seen).toHaveLength(0);
-    type('Internal key', 'tablet');
+    type('Category name', '  Tablet ');
     click('Save category');
     await screen.findByText('Category saved.');
     expect(sent.seen).toHaveLength(1);
-    expect(sent.seen[0].body).toEqual({ internal_key: 'tablet', name: 'Tablet' });
+    expect(sent.seen[0].body).toEqual({ name: 'Tablet' });
     expect(sent.seen[0].key).toBeTruthy();
   });
 
@@ -112,7 +107,6 @@ describe('Category Manager', () => {
     const view = renderApp('/categories', { as: 'super_admin' });
     await screen.findByText('Category Two');
     click('Add a category');
-    type('Internal key', 'monitor');
     type('Category name', 'Monitor');
     click('Save category');
     await screen.findByText('Category saved.');
@@ -129,29 +123,25 @@ describe('Category Manager', () => {
     renderApp('/categories', { as: 'super_admin' });
     await screen.findByText('Category Two');
     click('Add a category');
-    type('Internal key', 'notebook');
     type('Category name', 'category one');
     click('Save category');
     expect(
       (await screen.findAllByText('A category with this name already exists.')).length,
     ).toBeGreaterThan(0);
     expect(screen.getByLabelText('Category name').getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByLabelText('Internal key').getAttribute('aria-invalid')).toBeNull();
   });
 
-  it('a duplicate internal key is a 409 shown on the key field', async () => {
+  it('the new category shows a key made from its name, read-only', async () => {
     renderApp('/categories', { as: 'super_admin' });
     await screen.findByText('Category Two');
     click('Add a category');
-    type('Internal key', 'category-one');
-    type('Category name', 'Notebook');
+    type('Category name', 'Gaming Laptop');
     click('Save category');
-    await waitFor(() =>
-      expect(screen.getByLabelText('Internal key').getAttribute('aria-invalid')).toBe('true'),
-    );
-    expect(
-      screen.getAllByText('This key is already used by another category.').length,
-    ).toBeGreaterThan(0);
+    await screen.findByText('Category saved.');
+    await screen.findByText('gaming-laptop');
+    click('Edit Gaming Laptop');
+    expect(screen.getByText('gaming-laptop', { selector: 'strong' })).toBeTruthy();
+    expect(screen.queryByLabelText('Internal key')).toBeNull();
   });
 
   it('renames a category, sending only the name; the key is shown as fixed', async () => {
@@ -333,7 +323,6 @@ describe('Category Manager', () => {
     // implicit submit; the real key press is covered in e2e/mock-categories.spec.ts).
     const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement;
     expect(submit.textContent).toBe('Save category');
-    type('Internal key', 'monitor');
     fireEvent.change(field, { target: { value: 'Monitor' } });
     field.focus();
     expect(document.activeElement).toBe(field);
@@ -348,7 +337,7 @@ describe('Category Manager', () => {
     click('Add a category');
     expect(await axe(container)).toHaveNoViolations();
     click('Save category');
-    await screen.findByText('Enter an internal key.');
+    await screen.findByText('Enter a category name.');
     expect(await axe(container)).toHaveNoViolations();
     click('Cancel');
     click('Deactivate Category Three');
