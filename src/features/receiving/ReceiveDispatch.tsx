@@ -319,7 +319,7 @@ function ReceiveForm({ dispatch }: { dispatch: Dispatch }) {
             }
           />
           <ConfirmPanel
-            title={`Reject this whole delivery? Nothing is added to this branch's stock, and the stock returns to ${dispatch.origin.name} automatically.`}
+            title={`Reject this whole delivery? Nothing is added to this location's stock, and the stock returns to ${dispatch.origin.name} automatically.`}
             confirmLabel="Confirm rejection"
             pending={decide.isPending}
             onConfirm={send}

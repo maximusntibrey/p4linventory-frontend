@@ -166,7 +166,7 @@ const screens: Screen[] = [
   },
   {
     path: '/branches',
-    heading: 'Branches',
+    heading: 'Branches and warehouses',
     allowed: 'super_admin',
     forbidden: 'front_staff',
     menu: 'Branches',

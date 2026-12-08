@@ -6,11 +6,11 @@ import type { SegmentOption } from '../../components/ui';
 type BranchType = components['schemas']['Branch']['branch_type'];
 
 export const BRANCH_TYPE_LABEL: Record<BranchType, string> = {
-  branch: 'Normal Branch',
+  branch: 'Branch',
   warehouse: 'Warehouse',
 };
 
-/** The two choices of the Branch Type selector. Which choices the server accepts is its decision (400 on branch_type). */
+/** The two choices of the Location type selector. Which choices the server accepts is its decision (400 on branch_type). */
 export const BRANCH_TYPE_OPTIONS: SegmentOption<BranchType>[] = [
   {
     value: 'branch',

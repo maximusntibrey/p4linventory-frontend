@@ -6,7 +6,7 @@ describe('effective price shown the same way everywhere (F15.2)', () => {
   it('Find: other branches show their list (maximum) price only, never a minimum or a range', async () => {
     renderApp('/find', { as: 'branch_admin' });
     fireEvent.click(
-      await screen.findByRole('button', { name: /Show other branches for Item One/ }),
+      await screen.findByRole('button', { name: /Show other locations for Item One/ }),
     );
     const list = await screen.findAllByText(/List price GHS \d+\.\d{2}|No price yet/);
     const box = list[0].closest('ul') as HTMLElement;

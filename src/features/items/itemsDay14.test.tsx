@@ -146,7 +146,7 @@ describe('item detail (F14.5) and price by branch (F14.6)', () => {
     await h1('Item One');
     expect((await screen.findAllByText('Type A')).length).toBeGreaterThan(0);
     expect(await screen.findByRole('table', { name: 'Stock of this item' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Stock by branch' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Stock by location' })).toBeTruthy();
     expect(await screen.findByText(/Kumasi Branch: 0 available/)).toBeTruthy();
     expect(await screen.findByRole('table', { name: 'Stock history of this item' })).toBeTruthy();
     expect(screen.getByText('Supplier receipt')).toBeTruthy();

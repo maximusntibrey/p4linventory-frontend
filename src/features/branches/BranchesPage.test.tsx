@@ -9,7 +9,7 @@ import { renderApp } from '../../test/renderApp';
 
 const pick = (name: string) =>
   fireEvent.click(
-    within(screen.getByRole('radiogroup', { name: 'Branch Type' })).getByRole('radio', {
+    within(screen.getByRole('radiogroup', { name: 'Location type' })).getByRole('radio', {
       name: new RegExp(name),
     }),
   );
@@ -17,7 +17,9 @@ const pick = (name: string) =>
 describe('branches list', () => {
   it('lists locations with status as text and an icon, and has no axe violations', async () => {
     const { container } = renderApp('/branches', { as: 'super_admin' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Branches' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' }),
+    ).toBeTruthy();
     expect(await screen.findByRole('cell', { name: 'Accra Branch' })).toBeTruthy();
     expect(screen.getByRole('cell', { name: 'Central Warehouse' })).toBeTruthy();
     expect(screen.getAllByText('Active')).toHaveLength(3);
@@ -27,9 +29,9 @@ describe('branches list', () => {
 
   it('a user who may only view sees no manage buttons', async () => {
     renderApp('/branches', { as: 'branch_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Branches' });
+    await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     await screen.findByRole('cell', { name: 'Central Warehouse' });
-    expect(screen.queryByRole('button', { name: /Add a branch/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add a location/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Edit/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Deactivate/ })).toBeNull();
   });
@@ -53,7 +55,9 @@ describe('branches list', () => {
     renderApp('/branches', { as: 'super_admin' });
     expect((await screen.findByRole('alert')).textContent).toContain('Could not reach the server.');
     click('Try again');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Branches' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' }),
+    ).toBeTruthy();
   });
 });
 
@@ -64,15 +68,15 @@ describe('add and edit a branch', () => {
     );
     server.use(post.handler);
     const { container } = renderApp('/branches', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Branches' });
+    await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     await screen.findByRole('cell', { name: 'Central Warehouse' });
-    click('Add a branch');
+    click('Add a location');
     expect(await axe(container)).toHaveNoViolations();
     type('Code', 'TAM');
     type('Name', 'Tamale Branch');
-    pick('Normal Branch');
-    click('Save branch');
-    expect((await screen.findByRole('status')).textContent).toContain('Branch saved.');
+    pick('Branch');
+    click('Save location');
+    expect((await screen.findByRole('status')).textContent).toContain('Location saved.');
     expect(post.seen).toHaveLength(1);
     expect(post.seen[0].body).toEqual({
       code: 'TAM',
@@ -86,13 +90,13 @@ describe('add and edit a branch', () => {
     const post = capture('post', '/api/v1/branches/', () => HttpResponse.json({}, { status: 201 }));
     server.use(post.handler);
     renderApp('/branches', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Branches' });
+    await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     await screen.findByRole('cell', { name: 'Central Warehouse' });
-    click('Add a branch');
-    click('Save branch');
+    click('Add a location');
+    click('Save location');
     expect(await screen.findByText('Enter a code.')).toBeTruthy();
     expect(screen.getByText('Enter a name.')).toBeTruthy();
-    expect(screen.getByText('Choose a branch type.')).toBeTruthy();
+    expect(screen.getByText('Choose a location type.')).toBeTruthy();
     expect(post.seen).toHaveLength(0);
   });
 
@@ -106,22 +110,22 @@ describe('add and edit a branch', () => {
     });
     server.use(post.handler);
     renderApp('/branches', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Branches' });
+    await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     await screen.findByRole('cell', { name: 'Central Warehouse' });
-    click('Add a branch');
+    click('Add a location');
     type('Code', 'ACC');
     type('Name', 'Another');
-    pick('Normal Branch');
-    click('Save branch');
+    pick('Branch');
+    click('Save location');
     await waitFor(() => expect(n).toBe(1));
     const field = await screen.findAllByText('A branch with this code exists.');
     expect(field.length).toBeGreaterThanOrEqual(2); // summary and next to the field
     expect(screen.getByLabelText('Code').getAttribute('aria-invalid')).toBe('true');
-    click('Save branch');
+    click('Save location');
     await waitFor(() => expect(n).toBe(2));
     expect(post.seen[1].key).toBe(post.seen[0].key);
     type('Code', 'ACC2');
-    click('Save branch');
+    click('Save location');
     await waitFor(() => expect(n).toBe(3));
     expect(post.seen[2].key).not.toBe(post.seen[0].key);
   });
@@ -133,13 +137,13 @@ describe('add and edit a branch', () => {
       ).handler,
     );
     renderApp('/branches', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Branches' });
+    await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     await screen.findByRole('cell', { name: 'Central Warehouse' });
-    click('Add a branch');
+    click('Add a location');
     type('Code', 'X');
     type('Name', 'X');
-    pick('Normal Branch');
-    click('Save branch');
+    pick('Branch');
+    click('Save location');
     expect((await screen.findByRole('alert')).textContent).toContain('You cannot add branches.');
   });
 
@@ -149,13 +153,13 @@ describe('add and edit a branch', () => {
     );
     server.use(patch.handler);
     renderApp('/branches', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Branches' });
+    await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     await screen.findByRole('cell', { name: 'Central Warehouse' });
     click('Edit Accra Branch');
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Accra Branch');
     type('Name', 'Accra Central');
-    click('Save branch');
-    expect((await screen.findByRole('status')).textContent).toContain('Branch saved.');
+    click('Save location');
+    expect((await screen.findByRole('status')).textContent).toContain('Location saved.');
     expect(patch.seen[0].body).toEqual({
       code: 'ACC',
       name: 'Accra Central',
@@ -172,7 +176,7 @@ describe('deactivate with a confirm step', () => {
     );
     server.use(post.handler);
     const { container } = renderApp('/branches', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Branches' });
+    await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     await screen.findByRole('cell', { name: 'Central Warehouse' });
     click('Deactivate Accra Branch');
     const group = await screen.findByRole('group', { name: /Deactivate Accra Branch\?/ });
@@ -196,7 +200,7 @@ describe('deactivate with a confirm step', () => {
 
   it('the API refusing (the warehouse) is shown inside the confirm step', async () => {
     renderApp('/branches', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Branches' });
+    await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     await screen.findByRole('cell', { name: 'Central Warehouse' });
     click('Deactivate Central Warehouse');
     fireEvent.click(

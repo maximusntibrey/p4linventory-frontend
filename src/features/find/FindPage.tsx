@@ -32,7 +32,7 @@ function OtherBranches({ itemId }: { itemId: number }) {
       {(rows) =>
         rows.length === 0 ? (
           <Box component="p" sx={{ m: 0, color: 'text.secondary' }}>
-            No other branches.
+            No other locations.
           </Box>
         ) : (
           <Box
@@ -136,7 +136,7 @@ export function FindPage() {
     },
     {
       id: 'others',
-      header: 'Other branches',
+      header: 'Other locations',
       cell: (r) => {
         const key = `${r.location_id}-${r.item_id}`;
         const shown = open.has(key);
@@ -146,10 +146,10 @@ export function FindPage() {
               variant="secondary"
               icon={MapPin}
               aria-expanded={shown}
-              aria-label={`${shown ? 'Hide' : 'Show'} other branches for ${r.item_name}`}
+              aria-label={`${shown ? 'Hide' : 'Show'} other locations for ${r.item_name}`}
               onClick={() => toggle(key)}
             >
-              {shown ? 'Hide other branches' : 'Other branches'}
+              {shown ? 'Hide other locations' : 'Other locations'}
             </Button>
             {shown && <OtherBranches itemId={r.item_id} />}
           </Box>

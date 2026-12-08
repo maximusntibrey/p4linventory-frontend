@@ -66,7 +66,7 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
   return (
     <Card sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Box component="h2" sx={{ typography: 'h4' }}>
-        {branch ? `Edit ${branch.name}` : 'Add a branch'}
+        {branch ? `Edit ${branch.name}` : 'Add a location'}
       </Box>
       <ApiProblem error={save.error} at={save.submittedAt} />
       <Box
@@ -91,12 +91,12 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
         <Controller
           control={control}
           name="branch_type"
-          rules={{ required: 'Choose a branch type.' }}
+          rules={{ required: 'Choose a location type.' }}
           render={({ field }) => (
             <SegmentedControl<BranchType | ''>
               variant="cards"
-              label="Branch Type"
-              legend="Branch Type"
+              label="Location type"
+              legend="Location type"
               required
               value={field.value}
               onValueChange={field.onChange}
@@ -107,7 +107,7 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
         />
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           <Button type="submit" icon={Save} disabled={save.isPending}>
-            {save.isPending ? 'Saving…' : 'Save branch'}
+            {save.isPending ? 'Saving…' : 'Save location'}
           </Button>
           <Button variant="secondary" onClick={() => onClose(false)} disabled={save.isPending}>
             Cancel
@@ -120,7 +120,7 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
 
 const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
   { value: 'all', label: 'All types' },
-  { value: 'branch', label: 'Normal Branch' },
+  { value: 'branch', label: 'Branch' },
   { value: 'warehouse', label: 'Warehouse' },
 ];
 
@@ -232,8 +232,8 @@ export function BranchesPage() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <PageHeader
-        title="Branches"
-        subtitle="Normal branches and the warehouse."
+        title="Branches and warehouses"
+        subtitle="Branches sell and receive stock. Warehouses hold and dispatch it."
         actions={
           canManage &&
           !form && (
@@ -244,7 +244,7 @@ export function BranchesPage() {
                 setForm('new');
               }}
             >
-              Add a branch
+              Add a location
             </Button>
           )
         }
@@ -256,7 +256,7 @@ export function BranchesPage() {
           branch={form === 'new' ? undefined : form}
           onClose={(saved) => {
             setForm(null);
-            if (saved) setNotice('Branch saved.');
+            if (saved) setNotice('Location saved.');
           }}
         />
       )}
@@ -285,7 +285,7 @@ export function BranchesPage() {
         }}
       />
       <DataTable
-        caption="Branches"
+        caption="Branches and warehouses"
         columns={columns}
         rows={data ? rowsOf(data) : []}
         rowKey={(b) => String(b.id)}
@@ -295,7 +295,7 @@ export function BranchesPage() {
         empty={
           <EmptyState
             icon={Store}
-            title="No branches"
+            title="No locations"
             description={type === 'all' ? 'Nothing here yet.' : 'No location of this type.'}
           />
         }

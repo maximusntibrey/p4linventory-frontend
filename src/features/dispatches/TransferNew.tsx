@@ -189,7 +189,7 @@ export function TransferNew() {
               <Card sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {fixed ? (
                   <Box component="p" sx={{ m: 0 }}>
-                    From: <strong>{fixed.name}</strong> (your branch)
+                    From: <strong>{fixed.name}</strong> (your location)
                   </Box>
                 ) : (
                   <SelectField

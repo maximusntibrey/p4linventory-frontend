@@ -101,7 +101,7 @@ const columns: Column<Event>[] = [
         component="span"
         sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }}
       >
-        <span>{e.branch_name ?? 'No branch'}</span>
+        <span>{e.branch_name ?? 'No location'}</span>
         {e.is_self_approval && <StatusBadge tone="warning">Self-approved</StatusBadge>}
       </Box>
     ),
@@ -262,8 +262,8 @@ export function AuditLogsPage() {
             </SelectField>
           )}
           {places.data && (
-            <SelectField label="Branch" value={draft.branch_id} onChange={set('branch_id')}>
-              <option value="">All branches</option>
+            <SelectField label="Location" value={draft.branch_id} onChange={set('branch_id')}>
+              <option value="">All locations</option>
               {rowsOf(places.data).map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}

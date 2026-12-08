@@ -38,6 +38,7 @@ export const movementWords: Record<S['MovementType'], string> = {
   adjustment_loss: 'Adjustment: loss',
   adjustment_found: 'Adjustment: found',
   adjustment_count: 'Adjustment: count',
+  adjustment_reversal: 'Adjustment: reversed',
 };
 
 /** Stock of this item in the places the caller may see, and what other locations have available. */
@@ -62,7 +63,7 @@ export function StockSection({ item }: { item: S['Item'] }) {
   ];
   return (
     <Card sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      {heading('Stock by branch')}
+      {heading('Stock by location')}
       {me.permissions.includes('stock.view') && (
         <QueryGate query={own} inline>
           {(rows) => (
@@ -92,7 +93,9 @@ export function StockSection({ item }: { item: S['Item'] }) {
                 <Box component="ul" sx={{ m: 0, pl: 2 }}>
                   {rows.map((r) => (
                     <li key={r.branch_id}>
-                      {r.branch_name}: {r.quantity} available. {listPriceText(r.max_price)}
+                      {r.branch_name}
+                      {r.kind === 'warehouse' ? ' (warehouse)' : ''}: {r.quantity} available.{' '}
+                      {listPriceText(r.max_price)}
                     </li>
                   ))}
                 </Box>

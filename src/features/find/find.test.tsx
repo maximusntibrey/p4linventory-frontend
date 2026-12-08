@@ -17,7 +17,7 @@ describe('find screen', () => {
     expect(within(card).getByText('3 available')).toBeTruthy();
     expect(within(card).getByText('Low')).toBeTruthy();
     expect(within(card).queryByText('Kumasi Branch')).toBeNull();
-    const btn = within(card).getByRole('button', { name: /other branches for Item One/ });
+    const btn = within(card).getByRole('button', { name: /other locations for Item One/ });
     expect(btn.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(btn);
     expect(await within(card).findByText('Kumasi Branch')).toBeTruthy();
@@ -55,7 +55,7 @@ describe('find screen', () => {
     );
     renderApp('/find', { as: 'front_staff' });
     const card = (await screen.findByText('Item One')).closest('tr')!;
-    fireEvent.click(within(card).getByRole('button', { name: /other branches/ }));
+    fireEvent.click(within(card).getByRole('button', { name: /other locations/ }));
     expect(await within(card).findByText('Your account is not allowed to see this.')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
   });

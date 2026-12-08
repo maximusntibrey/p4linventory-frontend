@@ -18,7 +18,7 @@ const words: Record<string, { text: string; to?: string }> = {
   dispatch_incoming: { text: 'A delivery is on its way to your branch', to: '/receive' },
   assignment_approved: { text: 'A branch approved an assignment', to: '/assignments' },
   assignment_rejected: { text: 'A branch rejected an assignment', to: '/assignments' },
-  transfer_incoming: { text: 'A transfer is on its way to your branch', to: '/receive' },
+  transfer_incoming: { text: 'A transfer is on its way to your location', to: '/receive' },
 };
 const humanise = (t: string) => {
   const s = t.replace(/_/g, ' ');

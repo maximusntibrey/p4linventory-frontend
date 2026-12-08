@@ -109,9 +109,9 @@ describe('FIX-22 focus returns to the opener; a save moves focus to the notice',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Edit Accra Branch' }));
     await screen.findByRole('heading', { name: 'Edit Accra Branch' });
-    click('Save branch');
+    click('Save location');
     await waitFor(() => expect(active().getAttribute('role')).toBe('status'));
-    expect(active().textContent).toContain('Branch saved.');
+    expect(active().textContent).toContain('Location saved.');
   });
 });
 
