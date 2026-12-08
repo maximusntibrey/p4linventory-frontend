@@ -11,11 +11,11 @@ test('one warehouse: no Warehouse select; after a second one is added, receipt a
   await expect(page.getByLabel('Warehouse', { exact: true })).toHaveCount(0);
 
   await goTo(page, 'Branches');
-  await page.getByRole('button', { name: 'Add a branch' }).click();
+  await page.getByRole('button', { name: 'Add a location' }).click();
   await page.getByLabel('Code').fill('NW');
   await page.getByLabel('Name').fill('North Warehouse');
-  await page.getByRole('radiogroup', { name: 'Branch Type' }).getByText('Warehouse').click();
-  await page.getByRole('button', { name: 'Save branch' }).click();
+  await page.getByRole('radiogroup', { name: 'Location type' }).getByText('Warehouse').click();
+  await page.getByRole('button', { name: 'Save location' }).click();
   await expect(page.getByRole('cell', { name: 'North Warehouse', exact: true })).toBeVisible();
 
   await go(page, '/goods-receipts');

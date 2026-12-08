@@ -231,6 +231,26 @@ export async function stubData(page: Page) {
     }
     return route.fulfill({ json: page1(people) });
   });
+  // CR14: what each role may be given (a plain list). Registered last, so it wins over users/**.
+  await page.route('**/api/v1/users/assignment-rules/', (route) =>
+    route.fulfill({
+      json: [
+        { role: 'super_admin', permissions: [], location_kind: 'none', location_required: false },
+        {
+          role: 'branch_admin',
+          permissions: ['discount'],
+          location_kind: 'branch',
+          location_required: true,
+        },
+        {
+          role: 'front_staff',
+          permissions: ['receive_stock', 'discount'],
+          location_kind: 'none',
+          location_required: false,
+        },
+      ] satisfies S['RoleAssignmentRule'][],
+    }),
+  );
 }
 
 export const sideways = (page: Page) =>

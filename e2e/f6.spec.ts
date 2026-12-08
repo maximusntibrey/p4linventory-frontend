@@ -93,7 +93,7 @@ test('find: my stock, other branches by name and quantity, no sideways scroll, 4
   await page.goto('/find');
   await expect(page.getByRole('heading', { level: 1, name: 'Find' })).toBeVisible();
   await expect(page.getByText('3 available')).toBeVisible();
-  const btn = page.getByRole('button', { name: /other branches for Item One/ });
+  const btn = page.getByRole('button', { name: /other locations for Item One/ });
   expect((await btn.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await btn.focus();
   await page.keyboard.press('Enter');
@@ -234,55 +234,70 @@ test('sales list: cancel needs a reason and a confirm, then shows the Cancelled 
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
-test('CSV import: dry run with row-numbered errors, a clean re-check, then the confirm step', async ({
-  page,
-}) => {
+test('CSV import: review with a row to fix, fill it in, then confirm', async ({ page }) => {
   await stubAuth(page, { signedIn: true });
   await stubData(page);
-  const clean = {
-    dry_run: true,
-    committed: false,
-    batch_reference: null,
+  const base = {
     location_id: 1,
     rows: 2,
-    items_created: 1,
-    items_existing: 1,
-    opening_quantity_total: 8,
-    errors: [],
-  } satisfies S['ItemImportReport'];
-  let calls = 0;
-  await page.route('**/api/v1/item-imports/', (r) => {
-    calls += 1;
-    const body = r.request().postData() ?? '';
-    const dry = /name="dry_run"\s+true/.test(body);
-    if (calls === 1)
-      return r.fulfill({
-        json: {
-          ...clean,
-          errors: [{ row: 3, field: 'unit_cost', message: 'Enter a cost such as 900.00.' }],
-        },
-      });
+    ignored_columns: [],
+    duplicates: [],
+    committed: false,
+    batch_reference: null,
+  };
+  await page.route('**/api/v1/item-imports/review/', (r) =>
+    r.fulfill({
+      json: {
+        ...base,
+        ready: [{ row: 2, cells: { category: 'Category One', opening_quantity: '3' } }],
+        to_fix: [
+          {
+            row: 3,
+            cells: { category: 'Category One', unit_cost: '' },
+            errors: [{ field: 'unit_cost', message: 'Enter a cost such as 900.00.' }],
+          },
+        ],
+      } satisfies S['ItemImportReview'],
+    }),
+  );
+  let sent: { rows: { row: number; cells: Record<string, string> }[] } | undefined;
+  await page.route('**/api/v1/item-imports/confirm/', (r) => {
+    sent = r.request().postDataJSON();
     return r.fulfill({
-      json: dry
-        ? clean
-        : { ...clean, dry_run: false, committed: true, batch_reference: 'IMP-000001' },
+      json: {
+        ...base,
+        ready: [],
+        to_fix: [],
+        committed: true,
+        batch_reference: 'IMP-000001',
+        imported: 2,
+        items_created: 1,
+        items_existing: 1,
+        opening_quantity_total: 8,
+      } satisfies S['ItemImportConfirmReport'],
     });
   });
   await page.goto('/items/import');
   await expect(page.getByRole('heading', { level: 1, name: 'Import from CSV' })).toBeVisible();
-  await expect(page.getByText(/adds the quantities again/)).toBeVisible();
+  await expect(page.getByText(/Nothing is imported until you confirm/)).toBeVisible();
   await page.getByLabel('Location').selectOption({ label: 'Central Warehouse' });
   const csv = { name: 'stock.csv', mimeType: 'text/csv', buffer: Buffer.from('sku,x') };
   await page.getByLabel(/CSV file/).setInputFiles(csv);
   await page.getByRole('button', { name: 'Check the file' }).click();
-  await expect(page.getByText('Row 3').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Import now' })).toHaveCount(0);
+  await expect(page.getByText('1 row needs fixing. Nothing has been saved yet.')).toBeVisible();
+  await expect(page.getByText('Enter a cost such as 900.00.').first()).toBeVisible();
+  const confirm = page.getByRole('button', { name: 'Confirm and import' });
+  await expect(confirm).toBeDisabled();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
-  await page.getByRole('button', { name: 'Check the file' }).click();
-  await expect(page.getByText('No errors. Nothing has been saved yet.')).toBeVisible();
-  const go = page.getByRole('button', { name: 'Import now' });
-  expect((await go.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const cost = page.getByLabel(/Unit cost, row 3/);
+  await cost.focus();
+  await page.keyboard.type('900.00');
+  await expect(confirm).toBeEnabled();
+  expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
-  await go.click();
-  await expect(page.getByText('Import IMP-000001 is done.')).toBeVisible();
+  await confirm.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Import IMP-000001 is done/)).toBeVisible();
+  expect(sent?.rows.map((r) => r.row)).toEqual([2, 3]);
+  expect(sent?.rows[1]?.cells.unit_cost).toBe('900.00');
 });

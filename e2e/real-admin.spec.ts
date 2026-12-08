@@ -5,7 +5,9 @@ import { expectNotBlank, open, signIn, unique, watch } from './real-helpers';
 async function findRow(page: import('@playwright/test').Page, text: string | RegExp) {
   await page.reload();
   await page.waitForLoadState('networkidle');
-  await expect(page.getByRole('heading', { name: 'Branches', level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Branches and warehouses', level: 1 }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: /^Edit / }).first()).toBeVisible();
   for (let i = 0; i < 20; i++) {
     const hit = page.getByText(text).first();
@@ -106,10 +108,10 @@ test('Super Admin: branches list, filter, create both types, edit', async ({ pag
   await page.getByRole('radio', { name: 'All types' }).check({ force: true });
   const tag = unique();
   for (const [type, label] of [
-    ['Normal Branch', 'Branch'],
+    ['Branch', 'Branch'],
     ['Warehouse', 'Store'],
   ] as const) {
-    await page.getByRole('button', { name: 'Add a branch' }).click();
+    await page.getByRole('button', { name: 'Add a location' }).click();
     await page.getByLabel('Code', { exact: true }).fill(`E${type[0]}${tag}`.slice(0, 10));
     await page.getByLabel('Name', { exact: true }).fill(`E2E ${label} ${tag}`);
     await page.locator('form').getByText(type, { exact: true }).click();
@@ -117,7 +119,7 @@ test('Super Admin: branches list, filter, create both types, edit', async ({ pag
     const saved = page.waitForResponse(
       (r) => r.url().includes('/api/v1/branches/') && r.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Save branch' }).click();
+    await page.getByRole('button', { name: 'Save location' }).click();
     expect((await saved).status()).toBe(201);
     await findRow(page, `E2E ${label} ${tag}`);
   }
@@ -127,7 +129,7 @@ test('Super Admin: branches list, filter, create both types, edit', async ({ pag
   const patched = page.waitForResponse(
     (r) => r.url().includes('/api/v1/branches/') && r.request().method() === 'PATCH',
   );
-  await page.getByRole('button', { name: 'Save branch' }).click();
+  await page.getByRole('button', { name: 'Save location' }).click();
   expect((await patched).status()).toBe(200);
   // leave the dev data as found: the two places made here are deactivated again
   for (const n of [`E2E Branch ${tag} renamed`, `E2E Store ${tag}`]) {

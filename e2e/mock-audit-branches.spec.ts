@@ -29,23 +29,25 @@ test('a Normal Branch and a second Warehouse can both be created; the type is re
 }) => {
   await signIn(page, LOGINS.super_admin);
   await goTo(page, 'Branches');
-  await expect(page.getByRole('heading', { level: 1, name: 'Branches' })).toBeVisible();
-  const type = page.getByRole('radiogroup', { name: 'Branch Type' });
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Branches and warehouses' }),
+  ).toBeVisible();
+  const type = page.getByRole('radiogroup', { name: 'Location type' });
 
-  await page.getByRole('button', { name: 'Add a branch' }).click();
+  await page.getByRole('button', { name: 'Add a location' }).click();
   await page.getByLabel('Code').fill('TMA');
   await page.getByLabel('Name').fill('Tema Branch');
-  await page.getByRole('button', { name: 'Save branch' }).click();
+  await page.getByRole('button', { name: 'Save location' }).click();
   await expect(type).toHaveAttribute('aria-invalid', 'true');
-  await type.getByText('Normal Branch').click();
-  await page.getByRole('button', { name: 'Save branch' }).click();
-  await expect(page.getByRole('status')).toContainText('Branch saved.');
+  await type.getByText('Branch').click();
+  await page.getByRole('button', { name: 'Save location' }).click();
+  await expect(page.getByRole('status')).toContainText('Location saved.');
   await expect(page.getByRole('cell', { name: 'Tema Branch', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Add a branch' }).click();
+  await page.getByRole('button', { name: 'Add a location' }).click();
   await page.getByLabel('Code').fill('W2');
   await page.getByLabel('Name').fill('Second warehouse');
   await type.getByText('Warehouse').click();
-  await page.getByRole('button', { name: 'Save branch' }).click();
+  await page.getByRole('button', { name: 'Save location' }).click();
   await expect(page.getByRole('cell', { name: 'Second warehouse', exact: true })).toBeVisible();
 });
