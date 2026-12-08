@@ -13,5 +13,6 @@ This value is baked into `dist/`. Redeploy after changing it.
 ## Build and start
 
 - Builder: Dockerfile
+- Node: `node:26-alpine` in the Dockerfile (pinned by digest), the same major as `.nvmrc`, `engines` and CI. Change them together.
 - Output: `dist/`
 - SPA fallback: Caddy `try_files` in `Caddyfile`
