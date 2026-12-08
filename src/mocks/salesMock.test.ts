@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mockSession, mockStore } from './handlers';
 import type { MockRole } from './data';
-import { checkCsv } from './csvReport';
+import { checkCsv, csvReviewRows, reviewRows } from './csvReport';
 
 let seq = 0;
 const send = (method: string, path: string, body?: unknown, key: string | null = 'new') =>
@@ -419,5 +419,53 @@ describe('assignments, transfers and rejection mock (contract 0.10.0)', () => {
     expect(row).toMatchObject({ status: 'rejected', has_open_discrepancy: false });
     expect(row.lines.every((l: { shortfall: number }) => l.shortfall === 0)).toBe(true);
     expect(mockStore.stock.find((r) => r.location_id === 1 && r.item_id === 1)!.reserved).toBe(0);
+  });
+});
+
+describe('reviewRows (the mock of the server import review, CR10)', () => {
+  const cats = [{ name: 'Category One', keys: ['size'] }];
+  const row = (n: number, cells: Record<string, string>) => ({
+    row: n,
+    cells: { opening_quantity: '1', unit_cost: '10.00', ...cells },
+  });
+  it('sorts rows into ready, to fix (with a message per field) and duplicates (with the earlier row)', () => {
+    const r = reviewRows(
+      [
+        row(2, { category: 'Category One', size: 'M' }),
+        row(3, { category: 'category one', size: 'm' }),
+        row(4, { category: 'Category One', opening_quantity: '' }),
+        row(5, { category: 'Nope' }),
+        row(6, { sku: 'SKU-000001' }),
+        row(7, { sku: 'SKU-000001' }),
+      ],
+      ['SKU-000001'],
+      cats,
+    );
+    expect(r.ready.map((x) => x.row)).toEqual([2, 6]);
+    expect(r.duplicates).toMatchObject([
+      { row: 3, of_row: 2 },
+      { row: 7, of_row: 6 },
+    ]);
+    expect(r.to_fix.map((x) => [x.row, x.errors.map((e) => e.field)])).toEqual([
+      [4, ['opening_quantity']],
+      [5, ['category']],
+    ]);
+  });
+});
+
+describe('csvReviewRows (the mock of the review reading the header, contract 1.4.0)', () => {
+  const cats = [{ name: 'Category One', keys: ['size'] }];
+  it('drops unknown columns and lists them, and gives rows an empty cell for each missing required column', () => {
+    const r = csvReviewRows('category,size,colour,brand\nCategory One,M,red,Acme\n', cats);
+    expect(r.ignored).toEqual(['colour', 'brand (use an attribute column)']);
+    expect(r.rows[0].cells).toEqual({
+      category: 'Category One',
+      size: 'M',
+      opening_quantity: '',
+      unit_cost: '',
+    });
+    const piles = reviewRows(r.rows, [], cats);
+    expect(piles.ready).toEqual([]);
+    expect(piles.to_fix[0].errors.map((e) => e.field)).toEqual(['opening_quantity', 'unit_cost']);
   });
 });

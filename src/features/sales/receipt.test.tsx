@@ -9,10 +9,10 @@ import { readReceipt, servedBy } from './receiptSnapshot';
 
 describe('servedBy', () => {
   it('shows "Name (login id)" when the name is there and the login id alone otherwise', () => {
-    expect(servedBy('USR-0001', 'Ama Mensah')).toBe('Ama Mensah (USR-0001)');
-    expect(servedBy('USR-0001', null)).toBe('USR-0001');
-    expect(servedBy('USR-0001', undefined)).toBe('USR-0001');
-    expect(servedBy('USR-0001', '  ')).toBe('USR-0001');
+    expect(servedBy('WA-0001', 'Ama Mensah')).toBe('Ama Mensah (WA-0001)');
+    expect(servedBy('WA-0001', null)).toBe('WA-0001');
+    expect(servedBy('WA-0001', undefined)).toBe('WA-0001');
+    expect(servedBy('WA-0001', '  ')).toBe('WA-0001');
   });
 });
 
@@ -41,7 +41,7 @@ describe('e-receipt on the sale detail', () => {
     const r = within(receipt);
     expect(r.getByRole('img', { name: 'Payless4Laptops' })).toBeTruthy();
     expect(r.getByRole('heading', { level: 3, name: 'Receipt' })).toBeTruthy();
-    expect(r.getByText('Yaw Asante (USR-0001)')).toBeTruthy();
+    expect(r.getByText('Yaw Asante (WA-0001)')).toBeTruthy();
     expect(r.getByText('Item One')).toBeTruthy();
     expect(r.getByRole('group', { name: 'Total' }).textContent).toContain('GHS 1250.00');
     expect(r.getByText('Customer')).toBeTruthy();
@@ -64,7 +64,7 @@ describe('e-receipt on the sale detail', () => {
               branch: 'Accra',
               sale_reference: 'SAL-000001',
               sold_at: '2026-12-01T10:00:00Z',
-              staff: 'USR-0001',
+              staff: 'WA-0001',
               payment_method: 'cash',
               customer: null,
               lines: [],
@@ -76,8 +76,8 @@ describe('e-receipt on the sale detail', () => {
     );
     renderApp('/sales/1', { as: 'super_admin' });
     const receipt = await screen.findByRole('article', { name: 'Receipt RCP-000001' });
-    expect(within(receipt).getByText('USR-0001')).toBeTruthy();
-    expect(within(receipt).queryByText(/\(USR-0001\)/)).toBeNull();
+    expect(within(receipt).getByText('WA-0001')).toBeTruthy();
+    expect(within(receipt).queryByText(/\(WA-0001\)/)).toBeNull();
     expect(within(receipt).getAllByText('Not recorded').length).toBeGreaterThan(0);
   });
 

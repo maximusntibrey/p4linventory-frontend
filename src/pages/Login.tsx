@@ -87,7 +87,7 @@ export function Login() {
       >
         <Field
           label="Login ID"
-          hint="For example SA-0001 or USR-0001."
+          hint="For example SA-0001, WA-0001, BA-0001 or USR-0001."
           autoComplete="username"
           autoCapitalize="characters"
           spellCheck={false}

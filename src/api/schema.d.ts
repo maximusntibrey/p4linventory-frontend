@@ -238,11 +238,33 @@ export interface paths {
         put?: never;
         /**
          * Create a user
-         * @description The login ID is generated (SA-0001 only for accounts created as Super Admin, otherwise
-         *     USR-0001) and never changes. The one-time password is returned once, here only, and is
+         * @description The login ID is generated from the role (CR13): SA-0001 Super Admin, WA-0001 Warehouse Admin,
+         *     BA-0001 Branch Admin, otherwise USR-0001; it never changes. The one-time password is returned once, here only, and is
          *     valid 72 hours. The user must change it at first login.
          */
         post: operations["usersCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/assignment-rules/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each role may be given (CR14)
+         * @description One row per role: the per-person permissions it may hold and the kind of permanent location it takes.
+         *     The user screens offer only this; the server enforces the same rules (a wrong-kind location or a
+         *     permission the role does not offer is 400).
+         */
+        get: operations["usersAssignmentRules"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -328,8 +350,10 @@ export interface paths {
         /**
          * Set the full list of per-person permissions
          * @description Missing codes are revoked, new codes are granted. Each grant and revoke is an audit event. A grant
-         *     never widens branch scope. `receive_stock` can be held only by a user with the Front Staff role
-         *     (table section 3), otherwise 400.
+         *     never widens branch scope. A permission the user's roles do not offer is 400 and nothing changes
+         *     (CR14, see `GET /users/assignment-rules/`: `receive_stock` Front Staff, `manage_prices` Super Admin and
+         *     Warehouse Admin, `discount` the four main roles). Changing a user's roles revokes the grants the new
+         *     roles do not offer.
          */
         put: operations["usersPermissionsSet"];
         post?: never;
@@ -1382,6 +1406,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/branch-adjustments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List branch stock adjustment and reversal requests
+         * @description B16.1 (CR7). SA all branches; BA the own branch; FS the requests they filed. Newest first, optional `status` filter.
+         */
+        get: operations["branchAdjustmentsList"];
+        put?: never;
+        /**
+         * File a branch stock adjustment or a reversal for approval
+         * @description B16.1 (CR7). Changes no stock. `reason_type` damage, loss, found or count_correction takes `lines` (same shape as
+         *     the warehouse adjustment); `reversal` takes `reverses_id` (a branch adjustment) and no lines. A branch adjustment
+         *     can be reversed once, and a reversal cannot be reversed (409). The branch is the caller's own (BA), the working
+         *     branch (FS) or `branch_id` (SA).
+         */
+        post: operations["branchAdjustmentsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branch-adjustments/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one branch adjustment request
+         * @description B16.1. A request outside the caller's scope is 404.
+         */
+        get: operations["branchAdjustmentsRead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branch-adjustments/{id}/decision/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or reject a branch adjustment request
+         * @description B16.1. Approve posts the adjustment (or the compensating reversal) atomically through the stock service with
+         *     ledger and audit rows; stock never goes negative or below what is reserved (409 `insufficient_stock`, the request
+         *     stays pending). Reject needs a `note`. A Branch Admin cannot decide their own request (403); a Super Admin may,
+         *     and it is flagged in the audit trail. Deciding twice is 409.
+         */
+        post: operations["branchAdjustmentsDecide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stock-adjustments/": {
         parameters: {
             query?: never;
@@ -1867,6 +1961,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/item-imports/review/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review a CSV before importing (CR10, step 1)
+         * @description Same multipart file and columns as `POST /item-imports/`, but nothing is written. Every row lands in one
+         *     pile: `duplicates` (the same item as an existing item or an earlier row, dropped and listed with the
+         *     reason; the same SKU, or without a SKU the same category and attribute values, compared without case),
+         *     `to_fix` (missing or wrong data, returned whole with a message per field so the user can complete it) or
+         *     `ready`. Only a broken file (encoding, size, no rows, repeated or no header) is 400. Unknown columns are
+         *     ignored and listed in `ignored_columns`; a missing category, `opening_quantity` or `unit_cost` column gives
+         *     every affected row an empty cell and a message in `to_fix`. A row that only names the SKU of an
+         *     existing item is a stock row for it, not a duplicate; a row that claims that SKU with other details is
+         *     `to_fix`.
+         */
+        post: operations["itemImportsReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/item-imports/confirm/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import the reviewed and corrected rows (CR10, step 2)
+         * @description The user sends back every row it wants imported (the ready rows and the corrected ones). The server
+         *     keeps nothing between the two steps and checks everything again: duplicates are dropped again; if any row
+         *     is still incomplete nothing is imported (`committed` false, the rows to fix come back); otherwise the
+         *     batch is committed in one transaction like the one-step import. Always 200 with a report.
+         */
+        post: operations["itemImportsConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1918,10 +2063,15 @@ export interface components {
          * @example 1250.00
          */
         Money: string;
-        /** @example USR-0001 */
+        /**
+         * @description CR13 (B17.4): the prefix follows the role at creation: SA Super Admin, WA Warehouse Admin, BA Branch Admin,
+         *     USR everyone else. Existing Warehouse and Branch Admins were renamed from USR- (the old ID no longer
+         *     signs in and is never issued again).
+         * @example WA-0001
+         */
         LoginId: string;
         /** @enum {string} */
-        RoleCode: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff";
+        RoleCode: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff" | "website_admin";
         /**
          * @description Code to status word (SKILLS "Account"): `active` = Active, `pending_activation` =
          *     Pending activation, `suspended` = Suspended, `deactivated` = Deactivated.
@@ -1956,7 +2106,7 @@ export interface components {
          *     `dispatches.view`. The per-person grants `receive_stock` and `manage_prices` add no action any more.
          * @enum {string}
          */
-        ActionPermission: "users.manage" | "users.view" | "branches.manage" | "branches.view" | "working_branch.select" | "items.view" | "items.manage" | "items.view_cost" | "prices.manage" | "stock.view" | "stock.lookup_other_branches" | "goods_receipts.manage" | "dispatches.create" | "dispatches.view" | "dispatches.waiting" | "dispatches.receive" | "sales.record" | "activity.view" | "find.use" | "dashboard.view" | "sales.cancel" | "items.import" | "shortfalls.resolve" | "design_system.view" | "goods_receipts.view" | "prices.view_all_ranges" | "warehouse.view" | "warehouse.adjust" | "transfers.branch_to_branch" | "receipts.download" | "reports.sales" | "reports.stock" | "price_requests.submit" | "price_requests.decide" | "price_requests.view" | "notifications.view" | "customers.view" | "customers.edit";
+        ActionPermission: "users.manage" | "users.view" | "branches.manage" | "branches.view" | "working_branch.select" | "items.view" | "items.manage" | "items.view_cost" | "prices.manage" | "stock.view" | "stock.lookup_other_branches" | "goods_receipts.manage" | "dispatches.create" | "dispatches.view" | "dispatches.waiting" | "dispatches.receive" | "sales.record" | "activity.view" | "find.use" | "dashboard.view" | "sales.cancel" | "items.import" | "shortfalls.resolve" | "design_system.view" | "goods_receipts.view" | "prices.view_all_ranges" | "warehouse.view" | "warehouse.adjust" | "transfers.branch_to_branch" | "receipts.download" | "reports.sales" | "reports.stock" | "price_requests.submit" | "price_requests.decide" | "price_requests.view" | "notifications.view" | "customers.view" | "customers.edit" | "adjustments.request" | "adjustments.approve" | "shop.content.manage" | "shop.catalogue.publish" | "shop.orders.view" | "shop.orders.manage" | "shop.orders.fulfil" | "shop.reports.view" | "shop.settings.manage";
         /**
          * @description Code to status word (SKILLS "Item"): `draft` = Draft, `active` = Active,
          *     `discontinued` = Discontinued. Discontinued is final.
@@ -2220,11 +2370,17 @@ export interface components {
             display_order: number;
             attributes: components["schemas"]["Attribute"][];
         };
-        /** @description Create needs internal_key and name. PATCH accepts name and is_active; sending internal_key on PATCH is 400. */
+        /**
+         * @description CR11 (B17.3): a category is a name plus its attributes. Create needs `name` and may carry `attributes`
+         *     (each as in AttributeWrite; all or nothing). The `internal_key` is derived from the name, fixed once
+         *     created, and read-only: a key sent by a client is ignored. PATCH accepts `name` and `is_active` only
+         *     (a body with neither is 400).
+         */
         CategoryWrite: {
-            internal_key?: string;
             name?: string;
             is_active?: boolean;
+            /** @description Create only. Names must differ from each other. */
+            attributes?: components["schemas"]["AttributeWrite"][];
         };
         Reorder: {
             ids: number[];
@@ -2337,7 +2493,7 @@ export interface components {
             max_price: components["schemas"]["Money"] | null;
         };
         /** @enum {string} */
-        MovementType: "supplier_receipt" | "opening_balance" | "dispatch" | "dispatch_receipt" | "resolution_return" | "resolution_loss" | "resolution_damage" | "sale" | "sale_cancellation" | "dispatch_return" | "adjustment_damage" | "adjustment_loss" | "adjustment_found" | "adjustment_count";
+        MovementType: "supplier_receipt" | "opening_balance" | "dispatch" | "dispatch_receipt" | "resolution_return" | "resolution_loss" | "resolution_damage" | "sale" | "sale_cancellation" | "dispatch_return" | "adjustment_damage" | "adjustment_loss" | "adjustment_found" | "adjustment_count" | "adjustment_reversal";
         StockMovement: {
             id: number;
             /** Format: date-time */
@@ -2439,6 +2595,65 @@ export interface components {
                 quantity: number;
             }[];
         };
+        BranchAdjustmentCreate: {
+            /** @description Super Admin only; others act in their own or working branch. */
+            branch_id?: number;
+            /** @enum {string} */
+            reason_type: "damage" | "loss" | "found" | "count_correction" | "reversal";
+            reason: string;
+            /** @description Only with reason_type reversal: the branch adjustment to reverse. */
+            reverses_id?: number;
+            /** @description Required (at least one) unless reason_type is reversal. Same shape as StockAdjustmentCreate lines. */
+            lines?: {
+                item_id: number;
+                quantity?: number;
+                counted_quantity?: number;
+            }[];
+        };
+        BranchAdjustmentDecisionInput: {
+            /** @enum {string} */
+            decision: "approved" | "rejected";
+            /** @description Required to reject. */
+            note?: string;
+        };
+        BranchAdjustmentRequest: {
+            id: number;
+            /** @example ADQ-000001 */
+            reference: string;
+            branch_id: number;
+            branch_name: string;
+            /** @enum {string} */
+            reason_type: "damage" | "loss" | "found" | "count_correction" | "reversal";
+            reason: string;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected";
+            reverses_id: number | null;
+            reverses_reference: string | null;
+            lines: {
+                id: number;
+                item_id: number;
+                sku: string;
+                item_name: string;
+                quantity: number | null;
+                counted_quantity: number | null;
+            }[];
+            requested_by: components["schemas"]["LoginId"];
+            requested_role: string;
+            /** Format: date-time */
+            created_at: string;
+            decision: {
+                /** @enum {string} */
+                decision: "approved" | "rejected";
+                note: string;
+                decided_by: components["schemas"]["LoginId"];
+                decided_role: string;
+                /** Format: date-time */
+                decided_at: string;
+                is_self_approval: boolean;
+                adjustment_id: number | null;
+                adjustment_reference: string | null;
+            } | null;
+        };
         StockAdjustmentCreate: {
             /** @description Only with several warehouses. */
             warehouse_id?: number;
@@ -2457,9 +2672,14 @@ export interface components {
             /** @example ADJ-000001 */
             reference: string;
             location_id: number;
-            /** @enum {string} */
-            reason_type: "damage" | "loss" | "found" | "count_correction";
+            /**
+             * @description `reversal` only on branch adjustments posted by an approved reversal request (B16.1).
+             * @enum {string}
+             */
+            reason_type: "damage" | "loss" | "found" | "count_correction" | "reversal";
             reason: string;
+            /** @description B16.1: the adjustment this one reverses; null otherwise. */
+            reverses_id: number | null;
             lines: {
                 id: number;
                 item_id: number;
@@ -2712,6 +2932,73 @@ export interface components {
                 field: string | null;
                 message: string;
             }[];
+        };
+        RoleAssignmentRule: {
+            role: components["schemas"]["RoleCode"];
+            permissions: components["schemas"]["PersonPermission"][];
+            /** @enum {string} */
+            location_kind: "branch" | "warehouse" | "none";
+            location_required: boolean;
+        };
+        /** @description One CSV row as column name to text (`category`, `sku`, `opening_quantity`, `unit_cost`, `min_price`, `max_price`, `reorder_level`, `bin_label`, or an attribute key). */
+        ImportCells: {
+            [key: string]: string;
+        };
+        ImportReviewRow: {
+            /** @description CSV row number; the header is row 1. */
+            row: number;
+            cells: components["schemas"]["ImportCells"];
+        };
+        ImportFixRow: components["schemas"]["ImportReviewRow"] & {
+            errors: {
+                /** @description Column name; empty for a whole-row problem. */
+                field: string;
+                message: string;
+            }[];
+        };
+        ImportDuplicateRow: components["schemas"]["ImportReviewRow"] & {
+            reason: string;
+            /** @description The earlier row of this file it repeats. */
+            of_row: number | null;
+            /** @description The existing item it repeats. */
+            of_sku: string | null;
+        };
+        ItemImportReviewRequest: {
+            /**
+             * Format: binary
+             * @description UTF-8 CSV.
+             */
+            file: string;
+            /** @description Required for SA. WA may only load its own location. */
+            location_id?: number;
+        };
+        ItemImportReview: {
+            location_id: number;
+            /** @description Rows read from the file. */
+            rows: number;
+            /** @description Header columns the import does not know. They are dropped from the cells, not an error. A legacy column (brand, name, selling_price) carries its hint in brackets. Always empty on a confirm. */
+            ignored_columns: string[];
+            ready: components["schemas"]["ImportReviewRow"][];
+            to_fix: components["schemas"]["ImportFixRow"][];
+            duplicates: components["schemas"]["ImportDuplicateRow"][];
+            /** @description Always false on a review. */
+            committed: boolean;
+            /** @description Always null on a review. */
+            batch_reference: string | null;
+        };
+        ItemImportConfirmRequest: {
+            rows: components["schemas"]["ImportReviewRow"][];
+            location_id?: number;
+            /** @description Kept on the batch. */
+            file_name?: string;
+        };
+        ItemImportConfirmReport: components["schemas"]["ItemImportReview"] & {
+            /** @description Null unless committed. */
+            batch_reference?: string | null;
+            imported: number;
+            items_created: number;
+            items_existing: number;
+            opening_quantity_total: number;
         };
         /** @description `Sale` plus `unit_cost` on each line. Returned only by `/costed-sales/` (SA). */
         CostedSale: components["schemas"]["Sale"] & {
@@ -3630,6 +3917,28 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    usersAssignmentRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One rule per role. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleAssignmentRule"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     usersRead: {
         parameters: {
             query?: never;
@@ -3898,7 +4207,7 @@ export interface operations {
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description internal_key or name already in use, or Idempotency-Key reused. */
+            /** @description Name already in use, or Idempotency-Key reused. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5738,6 +6047,125 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    branchAdjustmentsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                status?: "pending" | "approved" | "rejected";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        results?: components["schemas"]["BranchAdjustmentRequest"][];
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    branchAdjustmentsCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchAdjustmentCreate"];
+            };
+        };
+        responses: {
+            /** @description The pending request. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchAdjustmentRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    branchAdjustmentsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request with its decision, if any. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchAdjustmentRequest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    branchAdjustmentsDecide: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchAdjustmentDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The request with its decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchAdjustmentRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     stockAdjustmentsList: {
         parameters: {
             query?: {
@@ -5981,7 +6409,7 @@ export interface operations {
                 user_id?: number;
                 branch_id?: number;
                 action?: string;
-                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff";
+                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff" | "website_admin";
                 target_type?: string;
                 search?: string;
                 ordering?: "timestamp" | "-timestamp" | "user" | "-user" | "action" | "-action";
@@ -6016,7 +6444,7 @@ export interface operations {
                 user_id?: number;
                 branch_id?: number;
                 action?: string;
-                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff";
+                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff" | "website_admin";
                 target_type?: string;
                 search?: string;
                 ordering?: "timestamp" | "-timestamp" | "user" | "-user" | "action" | "-action";
@@ -6462,6 +6890,69 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+        };
+    };
+    itemImportsReview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ItemImportReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The three piles. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemImportReview"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+        };
+    };
+    itemImportsConfirm: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemImportConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description The import result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemImportConfirmReport"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
         };
     };
 }

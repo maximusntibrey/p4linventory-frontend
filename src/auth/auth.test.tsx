@@ -23,6 +23,24 @@ const summaryFocused = async () => {
   return alert;
 };
 
+describe('login IDs by role (CR13)', () => {
+  it('the hint shows the four forms of login ID', async () => {
+    renderApp('/login');
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(screen.getByText(/SA-0001, WA-0001, BA-0001 or USR-0001/)).toBeTruthy();
+  });
+
+  it.each([
+    ['WA-0001', 'Yaw Asante'],
+    ['BA-0001', 'Kofi Boateng'],
+  ])('signs in with %s', async (id) => {
+    renderApp('/login');
+    await screen.findByRole('heading', { name: 'Sign in' });
+    signIn(id, 'any-password');
+    await waitFor(() => expect(where()).not.toBe('/login'));
+  });
+});
+
 describe('login', () => {
   it('signs in and opens Home with the login ID in the top bar', async () => {
     renderApp('/login');

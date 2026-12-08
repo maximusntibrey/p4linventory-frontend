@@ -1,6 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { components } from '../api/schema';
-import { checkCsv, parseCsv } from './csvReport';
+import { checkCsv, csvReviewRows, parseCsv, reviewRows } from './csvReport';
+import type { ReviewRow } from './csvReport';
 import * as d from './data';
 
 type S = components['schemas'];
@@ -69,6 +70,38 @@ const err = (
 ) => HttpResponse.json({ code, message, errors } satisfies S['Error'], { status, headers });
 const invalid = (errors: S['Error']['errors']) =>
   err(400, 'validation_error', 'Check the highlighted fields.', errors);
+/** CR14 server rules for a role set: the location kind it takes and the permissions it offers. */
+const assignmentErrors = (
+  roles: S['RoleCode'][],
+  locationId: number | null | undefined,
+  permissions?: S['PersonPermission'][],
+) => {
+  const rules = d.assignmentRules.filter((r) => roles.includes(r.role));
+  const errors: S['Error']['errors'] = [];
+  const kinds = new Set(rules.map((r) => r.location_kind).filter((k) => k !== 'none'));
+  const loc = d.branches.find((b) => b.id === locationId);
+  if (locationId != null && kinds.size === 0)
+    errors.push({
+      field: 'permanent_location_id',
+      message: 'This role takes no permanent location.',
+    });
+  else if (locationId != null && !kinds.has(loc?.branch_type ?? ('none' as never)))
+    errors.push({
+      field: 'permanent_location_id',
+      message: `This role needs a ${[...kinds].join(' or ')}.`,
+    });
+  else if (locationId == null && rules.some((r) => r.location_required))
+    errors.push({
+      field: 'permanent_location_id',
+      message: 'Choose a permanent location for this role.',
+    });
+  const allowed = new Set(rules.flatMap((r) => r.permissions));
+  (permissions ?? []).forEach((p) => {
+    if (!allowed.has(p))
+      errors.push({ field: 'permissions', message: `This role cannot be given ${p}.` });
+  });
+  return errors;
+};
 const unauthorized = () => err(401, 'not_authenticated', 'Log in to continue.');
 const forbidden = () => err(403, 'forbidden', 'You cannot do this.');
 const notFound = () => err(404, 'not_found', 'No such record.');
@@ -99,7 +132,7 @@ export const paged = <T>(request: Request, rows: T[]) => {
 const branchTypeError = (sent: unknown, optional: boolean) =>
   (sent === undefined && optional) || sent === 'branch' || sent === 'warehouse'
     ? null
-    : invalid([{ field: 'branch_type', message: 'Choose Normal Branch or Warehouse.' }]);
+    : invalid([{ field: 'branch_type', message: 'Choose Branch or Warehouse.' }]);
 const byId = <T extends { id: number }>(rows: T[], id: unknown) =>
   rows.find((r) => r.id === Number(id));
 
@@ -137,6 +170,8 @@ export const mockStore = {
   notifications: [] as S['Notification'][],
   /** Warehouse stock adjustments (contract 0.10.0), newest last. */
   adjustments: [] as S['StockAdjustment'][],
+  /** Branch adjustment requests (contract 1.1.0). Minimal until the screens (F18.1) exist. */
+  branchAdjustments: [] as S['BranchAdjustmentRequest'][],
   /** Branch price ranges by item id (contract 0.10.0 price-overrides). */
   overrides: {} as Record<number, S['BranchOverride'][]>,
   /** Resolutions per dispatch line id (the shortfall id). */
@@ -169,6 +204,7 @@ export const resetMockStore = () => {
   mockStore.customers = structuredClone(d.customers);
   mockStore.overrides = {};
   mockStore.adjustments = [];
+  mockStore.branchAdjustments = [];
   mockStore.notifications = [];
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
@@ -577,8 +613,8 @@ const withSaleCost = (sale: S['Sale']): S['CostedSale'] => ({
  * (a re-import adds again); a new SKU becomes a Draft item with no price, then gets its quantity.
  * Exported so the tests can run it without a multipart upload.
  */
-export const commitCsv = (text: string, locationId: number) => {
-  for (const row of parseCsv(text)) {
+export const commitCsv = (input: string | Record<string, string>[], locationId: number) => {
+  for (const row of typeof input === 'string' ? parseCsv(input) : input) {
     let item = mockStore.items.find((i) => row.sku && i.sku === row.sku);
     if (!item) {
       const id = Math.max(0, ...mockStore.items.map((i) => i.id)) + 1;
@@ -624,6 +660,12 @@ export const commitCsv = (text: string, locationId: number) => {
     stock.available += qty;
   }
 };
+
+const importCategories = () =>
+  mockStore.categories.map((c) => ({
+    name: c.name,
+    keys: (c.attributes ?? []).map((a) => a.internal_key),
+  }));
 
 /** Customers the caller may see: SA and WA all; BA and FS those with a sale (any status) at their own branch. */
 const customersInScope = (): S['Customer'][] => {
@@ -1222,8 +1264,12 @@ export const handlers: RequestHandler[] = [
     if (b.password === 'locked') {
       return err(429, 'rate_limited', 'Too many failed attempts.', [], { 'Retry-After': '900' });
     }
+    const role = d.roleOfLogin(b.login_id);
+    if (!role) {
+      return err(403, 'forbidden', 'This role has no screens in this app yet.');
+    }
     mockSession.loggedIn = true;
-    mockSession.role = d.roleOfLogin(b.login_id);
+    mockSession.role = role;
     mockSession.loginId = typeof b.login_id === 'string' ? b.login_id : undefined;
     mockSession.mustChange = d.users.some(
       (u) => u.login_id === b.login_id && u.must_change_password,
@@ -1402,11 +1448,24 @@ export const handlers: RequestHandler[] = [
     '/api/v1/users/',
     writeAuthed(async ({ request }) => {
       const b = await readJson(request);
+      const roles = (b.roles as S['RoleCode'][] | undefined) ?? [];
+      const bad = assignmentErrors(
+        roles,
+        (b.permanent_location_id as number | null | undefined) ?? null,
+      );
+      if (bad.length) return invalid(bad);
+      // CR13: the login ID prefix follows the role at creation.
+      const prefixes: Partial<Record<S['RoleCode'], string>> = {
+        super_admin: 'SA',
+        warehouse_admin: 'WA',
+        branch_admin: 'BA',
+      };
+      const prefix = (roles[0] && prefixes[roles[0]]) || 'USR';
       return HttpResponse.json(
         {
           ...d.users[1],
           id: 6,
-          login_id: 'USR-0005',
+          login_id: `${prefix}-0005`,
           status: 'pending_activation',
           full_name: String(b.full_name),
           roles: b.roles as S['RoleCode'][],
@@ -1419,6 +1478,12 @@ export const handlers: RequestHandler[] = [
       );
     }),
   ),
+  http.get(
+    '/api/v1/users/assignment-rules/',
+    authed(() =>
+      mockSession.role === 'super_admin' ? HttpResponse.json(d.assignmentRules) : forbidden(),
+    ),
+  ),
   http.get('/api/v1/users/:id/', one(d.users)),
   patch(
     '/api/v1/users/:id/',
@@ -1426,6 +1491,13 @@ export const handlers: RequestHandler[] = [
       const row = byId(d.users, params.id);
       if (!row) return notFound();
       const b = await readJson(request);
+      const nextRoles = Array.isArray(b.roles) ? (b.roles as S['RoleCode'][]) : row.roles;
+      const nextLoc =
+        typeof b.permanent_location_id === 'number' || b.permanent_location_id === null
+          ? b.permanent_location_id
+          : row.permanent_location_id;
+      const bad = assignmentErrors(nextRoles, nextLoc);
+      if (bad.length) return invalid(bad);
       return HttpResponse.json({
         ...row,
         full_name: text(b.full_name, row.full_name),
@@ -1477,6 +1549,13 @@ export const handlers: RequestHandler[] = [
       const row = byId(d.users, params.id);
       if (!row) return notFound();
       const b = await readJson(request);
+      const allowed = new Set(
+        d.assignmentRules.filter((r) => row.roles.includes(r.role)).flatMap((r) => r.permissions),
+      );
+      const bad = (Array.isArray(b.permissions) ? (b.permissions as S['PersonPermission'][]) : [])
+        .filter((p) => !allowed.has(p))
+        .map((p) => ({ field: 'permissions', message: `This role cannot be given ${p}.` }));
+      if (bad.length) return invalid(bad);
       return HttpResponse.json({
         permissions: Array.isArray(b.permissions)
           ? (b.permissions as S['PersonPermission'][])
@@ -1539,21 +1618,22 @@ export const handlers: RequestHandler[] = [
     writeAuthed(
       categoryAdmin(async ({ request }) => {
         const b = await readJson(request);
-        const internal_key = text(b.internal_key, '').trim();
+        // CR11: the key is derived from the name and read-only; a key sent by a client is ignored.
         const name = text(b.name, '').trim();
-        const errors: S['Error']['errors'] = [];
-        if (!/^[a-z][a-z0-9-]{0,49}$/.test(internal_key))
-          errors.push({
-            field: 'internal_key',
-            message: 'Use lower-case letters, digits and hyphens, starting with a letter.',
-          });
         if (!name || name.length > 50)
-          errors.push({ field: 'name', message: 'Enter a name of 1 to 50 characters.' });
-        if (errors.length) return invalid(errors);
-        if (mockStore.categories.some((x) => x.internal_key === internal_key))
-          return conflict('internal_key', 'This key is already used by another category.');
+          return invalid([{ field: 'name', message: 'Enter a name of 1 to 50 characters.' }]);
         if (mockStore.categories.some((x) => x.name.toLowerCase() === name.toLowerCase()))
           return conflict('name', 'A category with this name already exists.');
+        const base =
+          name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .replace(/^[^a-z]+/, '')
+            .slice(0, 45) || 'category';
+        let internal_key = base;
+        for (let n = 2; mockStore.categories.some((x) => x.internal_key === internal_key); n += 1)
+          internal_key = `${base}-${n}`;
         const row: S['Category'] = {
           id: Math.max(0, ...mockStore.categories.map((c) => c.id)) + 1,
           internal_key,
@@ -3005,6 +3085,7 @@ export const handlers: RequestHandler[] = [
         location_id: wh.id,
         reason_type: b.reason_type as S['StockAdjustment']['reason_type'],
         reason,
+        reverses_id: null,
         lines: made,
         created_by: me().user.login_id,
         created_at: d.t,
@@ -3158,6 +3239,169 @@ export const handlers: RequestHandler[] = [
         batch_reference: commit ? `IMP-${String(mockStore.imports).padStart(6, '0')}` : null,
         location_id: locationId,
       } satisfies S['ItemImportReport']);
+    }),
+  ),
+
+  // ---- Branch adjustment requests (contract 1.1.0). Minimal: the screens are F18.1; a decision posts no stock here. ----
+  http.get(
+    '/api/v1/branch-adjustments/',
+    authed(({ request }) => {
+      if (mockSession.role === 'warehouse_admin' || mockSession.role === 'central_warehouse')
+        return forbidden();
+      const status = new URL(request.url).searchParams.get('status');
+      return page(
+        [...mockStore.branchAdjustments].reverse().filter((r) => !status || r.status === status),
+      );
+    }),
+  ),
+  post(
+    '/api/v1/branch-adjustments/',
+    writeAuthed(async ({ request }) => {
+      if (mockSession.role === 'warehouse_admin' || mockSession.role === 'central_warehouse')
+        return forbidden();
+      const b = await readJson(request);
+      const branch = d.branches.find((x) => x.id === (me().working_branch?.id ?? d.branchA.id))!;
+      const id = mockStore.branchAdjustments.length + 1;
+      const row: S['BranchAdjustmentRequest'] = {
+        id,
+        reference: `ADQ-${String(id).padStart(6, '0')}`,
+        branch_id: branch.id,
+        branch_name: branch.name,
+        reason_type: b.reason_type as S['BranchAdjustmentRequest']['reason_type'],
+        reason: text(b.reason, ''),
+        status: 'pending',
+        reverses_id: typeof b.reverses_id === 'number' ? b.reverses_id : null,
+        reverses_reference: null,
+        lines: [],
+        requested_by: me().user.login_id,
+        requested_role: mockSession.role,
+        created_at: d.t,
+        decision: null,
+      };
+      mockStore.branchAdjustments.push(row);
+      return HttpResponse.json(row, { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/branch-adjustments/:id/',
+    authed(({ params }) => {
+      if (mockSession.role === 'warehouse_admin' || mockSession.role === 'central_warehouse')
+        return forbidden();
+      const row = byId(mockStore.branchAdjustments, params.id);
+      return row ? HttpResponse.json(row) : notFound();
+    }),
+  ),
+  post(
+    '/api/v1/branch-adjustments/:id/decision/',
+    writeAuthed(async ({ params, request }) => {
+      if (mockSession.role !== 'super_admin' && mockSession.role !== 'branch_admin')
+        return forbidden();
+      const row = byId(mockStore.branchAdjustments, params.id);
+      if (!row) return notFound();
+      if (row.status !== 'pending')
+        return err(409, 'conflict', 'This request was already decided.');
+      const b = await readJson(request);
+      if (b.decision !== 'approved' && b.decision !== 'rejected')
+        return invalid([{ field: 'decision', message: 'Choose approved or rejected.' }]);
+      row.status = b.decision;
+      row.decision = {
+        decision: b.decision,
+        note: text(b.note, ''),
+        decided_by: me().user.login_id,
+        decided_role: mockSession.role,
+        decided_at: d.t,
+        is_self_approval: row.requested_by === me().user.login_id,
+        adjustment_id: null,
+        adjustment_reference: null,
+      };
+      return HttpResponse.json(row);
+    }),
+  ),
+
+  // ---- CSV import review (contract 1.2.0, CR10): review writes nothing; confirm re-checks and imports all or nothing. ----
+  post(
+    '/api/v1/item-imports/review/',
+    writeAuthed(async ({ request }) => {
+      if (mockSession.role !== 'super_admin' && mockSession.role !== 'warehouse_admin')
+        return forbidden();
+      let form: FormData;
+      try {
+        form = await request.formData();
+      } catch {
+        return invalid([{ field: 'file', message: 'Send the CSV as a file.' }]);
+      }
+      const file = form.get('file');
+      if (!(file instanceof Blob))
+        return invalid([{ field: 'file', message: 'Choose a CSV file.' }]);
+      if (file.size > 2 * 1024 * 1024)
+        return err(413, 'payload_too_large', 'The file is over 2 MB.');
+      const loc = form.get('location_id');
+      if (mockSession.role === 'super_admin' && !loc)
+        return invalid([{ field: 'location_id', message: 'Choose a location.' }]);
+      const locationId = mockSession.role === 'warehouse_admin' ? d.warehouse.id : Number(loc);
+      const { ignored, rows } = csvReviewRows(await file.text(), importCategories());
+      if (rows.length === 0) return invalid([{ field: 'file', message: 'The file has no rows.' }]);
+      return HttpResponse.json({
+        location_id: locationId,
+        rows: rows.length,
+        ignored_columns: ignored,
+        ...reviewRows(
+          rows,
+          mockStore.items.map((i) => i.sku),
+          importCategories(),
+        ),
+        committed: false,
+        batch_reference: null,
+      } satisfies S['ItemImportReview']);
+    }),
+  ),
+  post(
+    '/api/v1/item-imports/confirm/',
+    writeAuthed(async ({ request }) => {
+      if (mockSession.role !== 'super_admin' && mockSession.role !== 'warehouse_admin')
+        return forbidden();
+      const b = await readJson(request);
+      if (!Array.isArray(b.rows) || b.rows.length === 0)
+        return invalid([{ field: 'rows', message: 'Send the rows to import.' }]);
+      if (mockSession.role === 'super_admin' && typeof b.location_id !== 'number')
+        return invalid([{ field: 'location_id', message: 'Choose a location.' }]);
+      const locationId =
+        mockSession.role === 'warehouse_admin' ? d.warehouse.id : (b.location_id as number);
+      const rows = (b.rows as ReviewRow[]).map((r) => ({ row: r.row, cells: { ...r.cells } }));
+      const piles = reviewRows(
+        rows,
+        mockStore.items.map((i) => i.sku),
+        importCategories(),
+      );
+      const commit = piles.to_fix.length === 0 && piles.ready.length > 0;
+      let created = 0;
+      let existing = 0;
+      let total = 0;
+      if (commit) {
+        const known = new Set(mockStore.items.map((i) => i.sku));
+        for (const r of piles.ready) {
+          if (r.cells.sku && known.has(r.cells.sku)) existing += 1;
+          else created += 1;
+          total += Number(r.cells.opening_quantity);
+        }
+        mockStore.imports += 1;
+        commitCsv(
+          piles.ready.map((r) => r.cells),
+          locationId,
+        );
+      }
+      return HttpResponse.json({
+        ...piles,
+        location_id: locationId,
+        rows: rows.length,
+        ignored_columns: [],
+        committed: commit,
+        batch_reference: commit ? `IMP-${String(mockStore.imports).padStart(6, '0')}` : null,
+        imported: commit ? piles.ready.length : 0,
+        items_created: created,
+        items_existing: existing,
+        opening_quantity_total: total,
+      } satisfies S['ItemImportConfirmReport']);
     }),
   ),
 

@@ -39,7 +39,8 @@ const reasons: { value: Reason; label: string; description: string }[] = [
     description: 'Enter what was physically counted: on hand becomes that number.',
   },
 ];
-const reasonLabel = (r: Reason) => reasons.find((x) => x.value === r)?.label ?? r;
+const reasonLabel = (r: Reason | S['StockAdjustment']['reason_type']) =>
+  r === 'reversal' ? 'Reversal' : (reasons.find((x) => x.value === r)?.label ?? r);
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '0');
 const whole = /^\d+$/;
 

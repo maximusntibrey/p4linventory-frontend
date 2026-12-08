@@ -152,7 +152,7 @@ describe('mock server behaviour', () => {
     ['PATCH', '/api/v1/branches/2/', {}],
     ['POST', '/api/v1/branches/3/deactivate/'],
     ['POST', '/api/v1/branches/3/activate/'],
-    ['POST', '/api/v1/users/', { full_name: 'N', roles: ['branch_admin'] }],
+    ['POST', '/api/v1/users/', { full_name: 'N', roles: ['front_staff'] }],
     ['PATCH', '/api/v1/users/2/', {}],
     ['POST', '/api/v1/users/2/reset-password/'],
     ['POST', '/api/v1/users/2/status/', { status: 'suspended' }],
@@ -301,7 +301,7 @@ describe('mock server behaviour', () => {
   it('GET users filters on q and status', async () => {
     mockSession.loggedIn = true;
     const q = await (await send('GET', '/api/v1/users/?q=kofi')).json();
-    expect(q.results.map((u: { login_id: string }) => u.login_id)).toEqual(['USR-0002']);
+    expect(q.results.map((u: { login_id: string }) => u.login_id)).toEqual(['BA-0001']);
     const s = await (await send('GET', '/api/v1/users/?status=pending_activation')).json();
     expect(s.results.map((u: { login_id: string }) => u.login_id)).toEqual(['USR-0004']);
   });
@@ -493,9 +493,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
 
   it('writes are 403 without items.manage', async () => {
     login('front_staff');
-    expect(
-      (await call('POST', '/api/v1/categories/', { internal_key: 'zz', name: 'ZZ' })).status,
-    ).toBe(403);
+    expect((await call('POST', '/api/v1/categories/', { name: 'ZZ' })).status).toBe(403);
     expect((await call('PATCH', '/api/v1/categories/1/', { name: 'ZZ' })).status).toBe(403);
     expect((await call('POST', '/api/v1/categories/reorder/', { ids: [1, 2, 3] })).status).toBe(
       403,
@@ -511,35 +509,29 @@ describe('categories and attributes (contract 0.9.0)', () => {
     ).toBe(403);
   });
 
-  it('create: 400 per bad field, 409 for a duplicate name or key (with the field named), 201 and it persists', async () => {
+  it('create: 400 for an empty name, 409 for a duplicate name, 201 with a derived key (-2 on a clash), a sent key is ignored', async () => {
     login();
-    const bad = await call('POST', '/api/v1/categories/', { internal_key: 'Bad Key', name: '' });
+    const bad = await call('POST', '/api/v1/categories/', { name: '' });
     expect(bad.status).toBe(400);
-    expect(await errorFields(bad)).toEqual(['internal_key', 'name']);
-    const dupName = await call('POST', '/api/v1/categories/', {
-      internal_key: 'new-one',
-      name: 'category one',
-    });
+    expect(await errorFields(bad)).toEqual(['name']);
+    const dupName = await call('POST', '/api/v1/categories/', { name: 'category one' });
     expect(dupName.status).toBe(409);
     expect(await dupName.json()).toMatchObject({ code: 'conflict', errors: [{ field: 'name' }] });
-    const dupKey = await call('POST', '/api/v1/categories/', {
-      internal_key: 'category-one',
-      name: 'Other',
-    });
-    expect(dupKey.status).toBe(409);
-    expect((await dupKey.json()).errors[0].field).toBe('internal_key');
     const made = await call('POST', '/api/v1/categories/', {
-      internal_key: 'tablet',
-      name: 'Tablet',
+      internal_key: 'ignored',
+      name: 'Tablet PC',
     });
     expect(made.status).toBe(201);
     expect(await made.json()).toMatchObject({
-      internal_key: 'tablet',
+      internal_key: 'tablet-pc',
       is_active: true,
       display_order: 4,
       attributes: [],
     });
-    expect((await (await call('GET', '/api/v1/categories/')).json()).length).toBe(4);
+    const clash = await call('POST', '/api/v1/categories/', { name: 'Tablet-PC!' });
+    expect(clash.status).toBe(201);
+    expect((await clash.json()).internal_key).toBe('tablet-pc-2');
+    expect((await (await call('GET', '/api/v1/categories/')).json()).length).toBe(5);
   });
 
   it('patch: renames and deactivates; 400 for an empty body or internal_key; 409 for a duplicate name; 404', async () => {
@@ -938,5 +930,113 @@ describe('branch type and audit log mocks (contract 0.6.0)', () => {
     expect(lines).toHaveLength(4);
     signIn('front_staff');
     expect((await api('GET', '/api/v1/activity-log/export/')).status).toBe(403);
+  });
+});
+
+describe('contract 1.2.0 mocks: import confirm and assignment rules', () => {
+  let n = 0;
+  const call = (m: string, path: string, body?: unknown) =>
+    fetch(new URL(path, globalThis.location.origin), {
+      method: m,
+      headers: {
+        'X-CSRFToken': 't',
+        'Idempotency-Key': 'c12-' + ++n,
+        'Content-Type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const login = (role: typeof mockSession.role) => {
+    mockSession.loggedIn = true;
+    mockSession.role = role;
+  };
+  const cells = { category: 'Category One', opening_quantity: '4', unit_cost: '10.00' };
+
+  it('confirm: 400 with no rows; rows still wrong come back and nothing is imported', async () => {
+    login('warehouse_admin');
+    expect((await call('POST', '/api/v1/item-imports/confirm/', { rows: [] })).status).toBe(400);
+    const bad = await (
+      await call('POST', '/api/v1/item-imports/confirm/', {
+        rows: [{ row: 2, cells: { ...cells, opening_quantity: 'x' } }],
+      })
+    ).json();
+    expect(bad).toMatchObject({ committed: false, imported: 0, batch_reference: null });
+    expect(bad.to_fix[0].errors[0].field).toBe('opening_quantity');
+  });
+
+  it('confirm: a clean batch is committed with a reference; Front Staff and Branch Admin get 403', async () => {
+    login('warehouse_admin');
+    const ok = await (
+      await call('POST', '/api/v1/item-imports/confirm/', { rows: [{ row: 2, cells }] })
+    ).json();
+    expect(ok).toMatchObject({ committed: true, imported: 1, items_created: 1 });
+    expect(ok.batch_reference).toMatch(/^IMP-/);
+    login('branch_admin');
+    expect(
+      (await call('POST', '/api/v1/item-imports/confirm/', { rows: [{ row: 2, cells }] })).status,
+    ).toBe(403);
+  });
+
+  it('assignment rules: Super Admin reads one rule per role; others 403', async () => {
+    login('super_admin');
+    const rules = await (
+      await fetch(new URL('/api/v1/users/assignment-rules/', globalThis.location.origin))
+    ).json();
+    expect(rules.map((r: { role: string }) => r.role).sort()).toEqual([
+      'branch_admin',
+      'central_warehouse',
+      'front_staff',
+      'super_admin',
+      'warehouse_admin',
+      'website_admin',
+    ]);
+    login('branch_admin');
+    expect(
+      (await fetch(new URL('/api/v1/users/assignment-rules/', globalThis.location.origin))).status,
+    ).toBe(403);
+  });
+
+  it('a Website Admin has no mock session: sign-in is refused, never turned into Super Admin', async () => {
+    const { users } = await import('./data');
+    users.push({ ...users[1], id: 99, login_id: 'WEB-0001', roles: ['website_admin'] });
+    try {
+      mockSession.loggedIn = false;
+      const res = await call('POST', '/api/v1/auth/login/', {
+        login_id: 'WEB-0001',
+        password: 'long-enough-1',
+      });
+      expect(res.status).toBe(403);
+      expect(mockSession.loggedIn).toBe(false);
+    } finally {
+      users.pop();
+    }
+  });
+
+  it('users: a wrong-kind or missing location and an out-of-role permission are 400; the login ID prefix follows the role', async () => {
+    login('super_admin');
+    const wrong = await call('POST', '/api/v1/users/', {
+      full_name: 'N',
+      roles: ['branch_admin'],
+      permanent_location_id: 1,
+    });
+    expect(wrong.status).toBe(400);
+    expect(
+      (await call('POST', '/api/v1/users/', { full_name: 'N', roles: ['warehouse_admin'] })).status,
+    ).toBe(400);
+    expect(
+      (await call('PUT', '/api/v1/users/2/permissions/', { permissions: ['manage_prices'] }))
+        .status,
+    ).toBe(400);
+    const wa = await (
+      await call('POST', '/api/v1/users/', {
+        full_name: 'N',
+        roles: ['warehouse_admin'],
+        permanent_location_id: 1,
+      })
+    ).json();
+    expect(wa.login_id).toBe('WA-0005');
+    const fs = await (
+      await call('POST', '/api/v1/users/', { full_name: 'N', roles: ['front_staff'] })
+    ).json();
+    expect(fs.login_id).toBe('USR-0005');
   });
 });

@@ -38,6 +38,37 @@ export const branchB: S['Branch'] = {
 export const branches = [warehouse, branchA, branchB];
 export const byBranch = (id: string | null) => branches.find((b) => String(b.id) === id);
 
+/** CR14 (GET /users/assignment-rules/): what each role may be given. Mirrors the backend defaults. */
+export const assignmentRules: S['RoleAssignmentRule'][] = [
+  {
+    role: 'super_admin',
+    permissions: ['manage_prices', 'discount'],
+    location_kind: 'none',
+    location_required: false,
+  },
+  {
+    role: 'warehouse_admin',
+    permissions: ['manage_prices', 'discount'],
+    location_kind: 'warehouse',
+    location_required: true,
+  },
+  { role: 'central_warehouse', permissions: [], location_kind: 'none', location_required: false },
+  {
+    role: 'branch_admin',
+    permissions: ['discount'],
+    location_kind: 'branch',
+    location_required: true,
+  },
+  {
+    role: 'front_staff',
+    permissions: ['receive_stock', 'discount'],
+    location_kind: 'none',
+    location_required: false,
+  },
+  // Contract 1.3.0 (CR17). The contract gives no table for it: no person permissions, no location [INFERRED, OQ-F17-2].
+  { role: 'website_admin', permissions: [], location_kind: 'none', location_required: false },
+];
+
 export const users: S['User'][] = [
   {
     id: 1,
@@ -53,7 +84,7 @@ export const users: S['User'][] = [
   },
   {
     id: 2,
-    login_id: 'USR-0002',
+    login_id: 'BA-0001',
     full_name: 'Kofi Boateng',
     status: 'active',
     roles: ['branch_admin'],
@@ -77,7 +108,7 @@ export const users: S['User'][] = [
   },
   {
     id: 4,
-    login_id: 'USR-0001',
+    login_id: 'WA-0001',
     full_name: 'Yaw Asante',
     status: 'active',
     roles: ['warehouse_admin'],
@@ -355,8 +386,10 @@ export const meByRole: Record<MockRole, S['Me']> = {
     ],
   },
 };
-export const roleOfLogin = (loginId: unknown): MockRole => {
+/** The mock session role for a login ID, or null for Website Admin (no screens or mock session yet). */
+export const roleOfLogin = (loginId: unknown): MockRole | null => {
   const role = users.find((u) => u.login_id === loginId)?.roles[0];
+  if (role === 'website_admin') return null;
   return role ?? 'super_admin';
 };
 
@@ -586,7 +619,7 @@ export const stockMovements: S['StockMovement'][] = [
     movement_type: 'supplier_receipt',
     source_type: 'goods_receipt',
     source_ref: 'GRN-000001',
-    actor_login_id: 'USR-0002',
+    actor_login_id: 'BA-0001',
     note: '',
   },
 ];
@@ -635,7 +668,7 @@ export const goodsReceipt: S['GoodsReceipt'] = {
     },
   ],
   received_at: t,
-  received_by: 'USR-0002',
+  received_by: 'BA-0001',
 };
 
 export const dispatch: S['Dispatch'] = {
@@ -671,7 +704,7 @@ export const dispatch: S['Dispatch'] = {
     },
   ],
   dispatched_at: t,
-  dispatched_by: 'USR-0002',
+  dispatched_by: 'BA-0001',
   received_at: null,
   received_by: null,
   receive_note: null,
@@ -765,7 +798,7 @@ export const sales: S['Sale'][] = [
     receipt_number: 'RCP-000001',
     credit_note_number: null,
     location: branchA,
-    staff: 'USR-0001',
+    staff: 'WA-0001',
     staff_name: 'Yaw Asante',
     status: 'completed',
     payment_method: 'cash',
@@ -793,7 +826,7 @@ export const sales: S['Sale'][] = [
     receipt_number: 'RCP-000002',
     credit_note_number: 'CRN-000001',
     location: branchA,
-    staff: 'USR-0001',
+    staff: 'WA-0001',
     staff_name: 'Yaw Asante',
     status: 'cancelled',
     payment_method: 'card',

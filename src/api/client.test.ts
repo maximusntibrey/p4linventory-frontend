@@ -42,7 +42,7 @@ describe('api client', () => {
 
   it('turns a 400 body into field errors', async () => {
     const e = await catchError(
-      api('post', '/api/v1/auth/login/', { body: { login_id: 'USR-0002', password: '' } }),
+      api('post', '/api/v1/auth/login/', { body: { login_id: 'BA-0001', password: '' } }),
     );
     expect(e).toBeInstanceOf(ApiError);
     expect(e).toMatchObject({ status: 400, kind: 'validation', code: 'validation_error' });
@@ -78,7 +78,7 @@ describe('api client', () => {
       ),
     );
     const e = await catchError(
-      api('post', '/api/v1/auth/login/', { body: { login_id: 'USR-0002', password: 'x' } }),
+      api('post', '/api/v1/auth/login/', { body: { login_id: 'BA-0001', password: 'x' } }),
     );
     expect(e).toMatchObject({ status: 429, kind: 'rate_limited', retryAfter: 900 });
   });
@@ -195,7 +195,7 @@ describe('api client', () => {
         return HttpResponse.json({});
       }),
     );
-    await api('post', '/api/v1/auth/login/', { body: { login_id: 'USR-0002', password: 'x' } });
+    await api('post', '/api/v1/auth/login/', { body: { login_id: 'BA-0001', password: 'x' } });
     expect(seen).toBe('mock-csrf-token');
   });
 
