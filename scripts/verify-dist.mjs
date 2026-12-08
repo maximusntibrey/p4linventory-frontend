@@ -4,6 +4,14 @@ import { join } from 'node:path';
 
 const problems = [];
 if (existsSync('dist/mockServiceWorker.js')) problems.push('dist/mockServiceWorker.js exists');
+// F16.2: no file of that name anywhere in dist, whatever the folder
+const walk = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
+  );
+for (const f of existsSync('dist') ? walk('dist') : []) {
+  if (/mockServiceWorker/i.test(f)) problems.push(`${f} exists`);
+}
 const assets = join('dist', 'assets');
 for (const f of existsSync(assets) ? readdirSync(assets) : []) {
   if (!f.endsWith('.js')) continue;
