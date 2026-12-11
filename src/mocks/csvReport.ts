@@ -30,8 +30,8 @@ const FIXED = [
 /**
  * The mock's version of the server's dry-run check, following the contract text of /item-imports/ (B14.10):
  * `opening_quantity` and `unit_cost` required; an existing SKU is reused; a new SKU needs a `category` that
- * exists and is created as Draft; any attribute key of that category is a column. The legacy columns `name`,
- * `brand`, `condition` and `selling_price` are refused as unknown unless a category defines that key.
+ * exists and is created as Draft; any attribute key of that category is a column. `name` and `brand`
+ * (B18.1) are attributes of every category and needed for a new item; `selling_price` is refused as unknown.
  * Row 1 is the header. Pure, so it is unit tested.
  */
 export function checkCsv(
@@ -82,7 +82,16 @@ export function checkCsv(
       );
       if (stray)
         errors.push({ row, field: stray, message: `${category.name} has no attribute ${stray}.` });
-      else created += 1;
+      else {
+        for (const k of ['name', 'brand'])
+          if (!(v[k] ?? '').trim())
+            errors.push({
+              row,
+              field: k,
+              message: `${k === 'name' ? 'Name' : 'Brand'} is required.`,
+            });
+        created += 1;
+      }
     }
   });
   return {
@@ -98,11 +107,9 @@ type S = components['schemas'];
 export type ReviewRow = { row: number; cells: Record<string, string> };
 
 const LEGACY: Record<string, string> = {
-  brand: 'brand (use an attribute column)',
-  name: 'name (use an attribute column)',
   selling_price: 'selling_price (use min_price and max_price)',
 };
-const REQUIRED = ['category', 'opening_quantity', 'unit_cost'];
+const REQUIRED = ['category', 'name', 'brand', 'opening_quantity', 'unit_cost'];
 
 /**
  * The CSV as review rows (contract 1.4.0): row 1 is the header, so the first data row is row 2. Unknown columns
@@ -170,6 +177,10 @@ export function reviewRows(
         );
         if (stray)
           errors.push({ field: stray, message: `${category.name} has no attribute ${stray}.` });
+        // B18.1: Name and Brand are needed for a new item.
+        for (const k of ['name', 'brand'] as const)
+          if (!(v[k] ?? '').trim())
+            errors.push({ field: k, message: `${k === 'name' ? 'Name' : 'Brand'} is required.` });
       }
     }
     if (errors.length) {

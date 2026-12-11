@@ -10,6 +10,8 @@ const itemOne = {
   id: 1,
   sku: 'SKU-000001',
   name: 'Item One',
+  brand: 'Acme',
+  display_name: 'Acme Item One',
   category_id: 1,
   unit_of_measure: 'piece',
   status: 'active',
@@ -44,6 +46,8 @@ const attr = (
   help_text: '',
   is_searchable: false,
   show_in_list: false,
+  is_locked: false,
+  locked_role: null,
 });
 const page1 = <T>(results: T[]) => ({
   count: results.length,
@@ -91,6 +95,9 @@ async function stubItems(page: Page) {
         id: 2,
         sku: 'SKU-000002',
         name: `Category One ${String((b.dynamic_attributes ?? {}).model_name ?? '')}`.trim(),
+        brand: null,
+        display_name:
+          `Category One ${String((b.dynamic_attributes ?? {}).model_name ?? '')}`.trim(),
         status: 'draft',
         average_cost: null,
         selling_price: null,

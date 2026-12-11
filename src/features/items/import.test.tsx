@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { axe } from 'vitest-axe';
 import type { components } from '../../api';
@@ -135,6 +135,44 @@ describe('CSV import screen', () => {
     ]);
     expect(sent.file_name).toBe('stock.csv');
     expect(screen.getByRole('link', { name: 'Back to items' })).toBeTruthy();
+  });
+
+  it('shows Name and Brand in the ready and duplicate tables and as fields on a card to fix', async () => {
+    const named = { name: 'Kettle', brand: 'Acme' };
+    onReview(() =>
+      HttpResponse.json({
+        ...review,
+        ready: [
+          { row: 2, cells: { ...named, sku: 'AB-1', opening_quantity: '3', unit_cost: '9' } },
+        ],
+        duplicates: [{ ...dup, cells: { ...named, ...dup.cells } }],
+        to_fix: [
+          {
+            row: 3,
+            cells: { category: 'Category One', name: 'Lamp', brand: '', opening_quantity: '1' },
+            errors: [{ field: 'brand', message: 'Brand is required.' }],
+          },
+        ],
+      } satisfies Review),
+    );
+    const { container } = renderApp('/items/import', { as: 'warehouse_admin' });
+    await h1();
+    pick();
+    click('Check the file');
+    const ready = await screen.findByRole('table', { name: 'Rows ready to import' });
+    expect(within(ready).getByRole('columnheader', { name: 'Name' })).toBeTruthy();
+    expect(within(ready).getByRole('columnheader', { name: 'Brand' })).toBeTruthy();
+    expect(within(ready).getByText('Kettle')).toBeTruthy();
+    expect(within(ready).getByText('Acme')).toBeTruthy();
+    const dups = screen.getByRole('table', { name: 'Duplicate rows left out' });
+    expect(within(dups).getByText('Kettle')).toBeTruthy();
+    expect((screen.getByLabelText('Name, row 3') as HTMLInputElement).value).toBe('Lamp');
+    expect(screen.getByText('Brand is required.')).toBeTruthy();
+    type('Brand, row 3', 'Brightly');
+    expect(
+      (screen.getByRole('button', { name: 'Confirm and import' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('a clean review confirms once; the two steps use different keys; a double click sends one confirm', async () => {

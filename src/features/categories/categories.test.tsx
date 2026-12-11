@@ -36,7 +36,7 @@ describe('Category Manager', () => {
     expect(names()).toEqual(['Category One', 'Category Two', 'Category Three']);
     const firstCategory = rowOf('Category One');
     expect(
-      within(firstCategory).getByText(/10 attributes: Type, Model, Part number \(MPN\) and 7 more/),
+      within(firstCategory).getByText(/12 attributes: Name, Brand, Type and 9 more/),
     ).toBeTruthy();
     expect(within(firstCategory).getByText('category-one')).toBeTruthy();
     expect(within(firstCategory).getByText('Active')).toBeTruthy();
@@ -113,7 +113,7 @@ describe('Category Manager', () => {
     await waitFor(() =>
       expect(names()).toEqual(['Category One', 'Category Two', 'Category Three', 'Monitor']),
     );
-    expect(within(rowOf('Monitor')).getByText('No attributes')).toBeTruthy();
+    expect(within(rowOf('Monitor')).getByText('2 attributes: Name, Brand')).toBeTruthy();
     view.unmount();
     renderApp('/categories', { as: 'super_admin' });
     await screen.findByText('Monitor');

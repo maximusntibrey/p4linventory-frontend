@@ -9,7 +9,7 @@ test('shell loads, has labelled navigation, and does not scroll sideways', async
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   const nav = await openNav(page);
-  for (const label of ['Home', 'Items', 'Warehouse', 'Branches', 'Users']) {
+  for (const label of ['Home', 'Items', 'Warehouse', 'Branches and warehouses', 'Users']) {
     await expect(nav.getByText(label, { exact: true }).first()).toBeVisible();
   }
   if (await isPhone(page)) await page.keyboard.press('Escape');

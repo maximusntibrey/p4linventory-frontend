@@ -25,12 +25,14 @@ const h1 = (name: string) => screen.findByRole('heading', { level: 1, name });
 const card = (name: string) => screen.getByRole('link', { name }).closest('tr')!;
 
 /** Fills the item form with a valid item: the fixed fields, then the attributes of the category. */
-/** The name the server derives for the item `fillBasics` makes: the category and its first three values. */
-const DERIVED = 'Category One 450 G10 85A74EA beta';
+/** The display name (Brand + Name) of the item `fillBasics` makes. */
+const DERIVED = 'Acme Kettle';
 async function fillBasics(over: { model?: string } = {}) {
   await screen.findByRole('option', { name: 'Category One' });
   type('Category', '1');
   await screen.findByLabelText('Size (cm)');
+  type('Name', 'Kettle');
+  type('Brand', 'Acme');
   type('Model', over.model ?? '450 G10');
   type('Part number (MPN)', '85A74EA');
   type('Variant', 'beta');
@@ -167,18 +169,21 @@ describe('item list', () => {
     expect(asked.some((a) => a.includes('condition'))).toBe(false);
   });
 
-  it('has no brand filter, column or text anywhere on the list or detail', async () => {
+  it('shows Name and Brand on the list (a Brand column); there is still no brand filter', async () => {
     const { container } = renderApp('/items', { as: 'super_admin' });
     await screen.findByRole('link', { name: 'Item One' });
+    expect(screen.getByRole('columnheader', { name: 'Brand' })).toBeTruthy();
+    expect(screen.getAllByRole('cell', { name: 'Acme' })).toHaveLength(2);
     expect(screen.queryByLabelText('Brand')).toBeNull();
-    expect(container.textContent).not.toMatch(/brand/i);
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('the item detail shows the SKU and status but no brand text', async () => {
-    const { container } = renderApp('/items/1', { as: 'super_admin' });
-    await screen.findByText('SKU-000001');
-    expect(container.textContent).not.toMatch(/brand/i);
+  it('the item detail is titled with the display name and lists Name and Brand', async () => {
+    renderApp('/items/1', { as: 'super_admin' });
+    await h1('Acme Item One');
+    expect(await screen.findByText('Name', { selector: 'dt' })).toBeTruthy();
+    expect(screen.getByText('Brand', { selector: 'dt' })).toBeTruthy();
+    expect(screen.getByText('Acme', { selector: 'dd' })).toBeTruthy();
   });
 
   it('shows the empty state', async () => {
@@ -256,6 +261,8 @@ describe('item form: add', () => {
     expect(ram.getAttribute('aria-describedby')).toBeTruthy();
     // Model, Condition and RAM are required on activation, not to save a Draft
     expect(screen.getAllByText('Needed to activate this item.')).toHaveLength(3);
+    // Name and Brand are built in: required to save, not only to activate (B18.1)
+    expect(screen.getAllByText('Needed to save this item.')).toHaveLength(2);
     expect(screen.getByRole('group', { name: 'Category One details' })).toBeTruthy();
     expect(screen.getByLabelText('Fragile').getAttribute('type')).toBe('checkbox');
     expect(screen.getByLabelText('Finish').tagName).toBe('SELECT');
@@ -321,6 +328,8 @@ describe('item form: add', () => {
     expect(post.seen[0].body).toEqual({
       category_id: 1,
       dynamic_attributes: {
+        name: 'Kettle',
+        brand: 'Acme',
         model_name: '450 G10',
         mpn: '85A74EA',
         variant: 'beta',
@@ -340,7 +349,7 @@ describe('item form: add', () => {
   it('a near-duplicate does not block: the item is saved and the warning is shown with a link', async () => {
     // an item that already has the name the server will derive, and the same model
     Object.assign(mockStore.items[0], {
-      name: DERIVED,
+      name: 'Kettle',
       dynamic_attributes: { ...mockStore.items[0].dynamic_attributes, model_name: '450 G10' },
     });
     renderApp('/items/new', { as: 'super_admin' });
@@ -428,33 +437,42 @@ describe('item page: edit, activate, discontinue', () => {
     const patch = spy('patch', '/api/v1/items/:id/');
     server.use(patch.handler);
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     await waitFor(() =>
       expect((screen.getByLabelText('Size (cm)') as HTMLInputElement).value).toBe('8'),
     );
-    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Item One');
+    expect((screen.getByLabelText('Brand') as HTMLInputElement).value).toBe('Acme');
     expect((screen.getByLabelText('Maximum price (GHS)') as HTMLInputElement).value).toBe(
       '1250.00',
     );
     expect(screen.getByText('Average cost: GHS 900.00')).toBeTruthy();
     type('Size (cm)', '9');
+    type('Name', 'Item One Plus');
     click('Save changes');
     expect(await screen.findByText('Changes saved.')).toBeTruthy();
     expect(patch.seen[0].key).toBeTruthy();
     expect(patch.seen[0].body).toMatchObject({
       category_id: 1,
-      dynamic_attributes: { size_cm: 9, model_name: 'M-100', variant: 'beta', grade: 'A' },
+      dynamic_attributes: {
+        name: 'Item One Plus',
+        brand: 'Acme',
+        size_cm: 9,
+        model_name: 'M-100',
+        variant: 'beta',
+        grade: 'A',
+      },
     });
-    // an unchanged range is not sent again, and the name is derived by the server
+    // an unchanged range is not sent again; the title is Brand + the typed Name
     expect(patch.seen[0].body).not.toHaveProperty('max_price');
-    expect(await h1('Category One Type A M-100 P-100')).toBeTruthy();
+    expect(await h1('Acme Item One Plus')).toBeTruthy();
   });
 
   it('activates a Draft and shows the new status', async () => {
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     click('Activate item');
-    expect(await screen.findByText('Item Two is now Active.')).toBeTruthy();
+    expect(await screen.findByText('Acme Item Two is now Active.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Activate item' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Discontinue item' })).toBeTruthy();
   });
@@ -469,7 +487,7 @@ describe('item page: edit, activate, discontinue', () => {
       ),
     );
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     click('Activate item');
     expect(await screen.findByText('This item cannot be activated yet.')).toBeTruthy();
     expect(screen.getByText('Add a picture first.')).toBeTruthy();
@@ -484,9 +502,11 @@ describe('item page: edit, activate, discontinue', () => {
     await screen.findByRole('option', { name: 'Category One' });
     type('Category', '1');
     await screen.findByLabelText('Size (cm)');
+    // Name and Brand are all a Draft needs; the other required attributes wait for activation
+    type('Name', 'Kettle');
+    type('Brand', 'Acme');
     click('Save as Draft');
-    // no attribute value yet: the derived name falls back to the SKU
-    await h1('SKU-000003');
+    await h1('Acme Kettle');
     click('Activate item');
     expect(
       await screen.findByText('Model is needed to activate this item.', { selector: 'li' }),
@@ -506,7 +526,7 @@ describe('item page: edit, activate, discontinue', () => {
     const patch = spy('patch', '/api/v1/items/:id/');
     server.use(patch.handler);
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     await screen.findByLabelText('Size (cm)');
     expect(screen.queryByLabelText('Grade')).toBeNull();
     click('Save changes');
@@ -516,7 +536,7 @@ describe('item page: edit, activate, discontinue', () => {
 
   it('shows the item attributes under their names, from the category', async () => {
     renderApp('/items/1', { as: 'branch_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     expect(await screen.findByText('Part number (MPN)')).toBeTruthy();
     expect(screen.getByText('P-100')).toBeTruthy();
     expect(screen.getByText('Category One')).toBeTruthy();
@@ -524,14 +544,14 @@ describe('item page: edit, activate, discontinue', () => {
 
   it('discontinuing asks first, and Cancel changes nothing', async () => {
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     click('Discontinue item');
     expect(screen.getByText(/cannot be made active again/)).toBeTruthy();
     click('Cancel');
     expect(screen.queryByText(/cannot be made active again/)).toBeNull();
     click('Discontinue item');
     click(/^Discontinue item$/);
-    expect(await screen.findByText('Item One is now Discontinued.')).toBeTruthy();
+    expect(await screen.findByText('Acme Item One is now Discontinued.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Discontinue item' })).toBeNull();
   });
 
@@ -542,7 +562,7 @@ describe('item page: edit, activate, discontinue', () => {
       ),
     );
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     await screen.findByLabelText('Size (cm)');
     click('Save changes');
     expect(await screen.findByText('A discontinued item cannot be edited.')).toBeTruthy();
@@ -550,7 +570,7 @@ describe('item page: edit, activate, discontinue', () => {
 
   it('a user who may only view sees the details and no form, no status buttons, no cost', async () => {
     renderApp('/items/1', { as: 'branch_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Discontinue item' })).toBeNull();
     expect(screen.queryByLabelText('Name')).toBeNull();
@@ -579,7 +599,7 @@ describe('item page: edit, activate, discontinue', () => {
 
   it('has no axe violations on the item page', async () => {
     const { container } = renderApp('/items/2', { as: 'super_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     await screen.findByLabelText('Length (cm)');
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -595,7 +615,7 @@ describe('item picture', () => {
     const put = spy('put', '/api/v1/items/:id/image/');
     server.use(put.handler);
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     choose(picture('notes.pdf', 'application/pdf'));
     expect(
       await screen.findByText('This file type is not allowed. Use a JPEG, PNG or WebP picture.'),
@@ -608,7 +628,7 @@ describe('item picture', () => {
 
   it('says the size is too big before anything is sent', async () => {
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     choose(picture('big.png', 'image/png', 6 * 1024 * 1024));
     expect(
       await screen.findByText('This picture is 6.0 MB. The most allowed is 5 MB.'),
@@ -620,14 +640,14 @@ describe('item picture', () => {
     const put = spy('put', '/api/v1/items/:id/image/');
     server.use(put.handler);
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     expect(screen.getByText('No picture yet.')).toBeTruthy();
     choose(picture('front.png', 'image/png'));
     click('Upload picture');
     expect(await screen.findByText('Picture saved.')).toBeTruthy();
     expect(put.seen[0].key).toBeTruthy();
     expect(put.seen[0].type).toMatch(/^multipart\/form-data/);
-    expect(screen.getByRole('img', { name: 'Item Two' }).getAttribute('src')).toBe(
+    expect(screen.getByRole('img', { name: 'Acme Item Two' }).getAttribute('src')).toBe(
       '/media/items/mock.png',
     );
     expect(screen.getByLabelText('Replace the picture')).toBeTruthy();
@@ -642,7 +662,7 @@ describe('item picture', () => {
       ),
     );
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     choose(picture('fake.png', 'image/png'));
     click('Upload picture');
     expect(await screen.findByText('The file is not a real picture.')).toBeTruthy();
@@ -659,14 +679,14 @@ describe('item picture', () => {
 
   it('a view-only user sees the picture area without the upload control', async () => {
     renderApp('/items/1', { as: 'branch_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     expect(screen.getByText('No picture yet.')).toBeTruthy();
     expect(screen.queryByLabelText('Add a picture')).toBeNull();
   });
 
   it('an upload control is keyboard reachable and 44 px tall by class', async () => {
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     const input = screen.getByLabelText('Add a picture') as HTMLInputElement;
     expect(input.tabIndex).toBeGreaterThanOrEqual(0);
     expect(parseFloat(getComputedStyle(input).minHeight)).toBeGreaterThanOrEqual(44);
@@ -705,7 +725,7 @@ describe('item form: price range (prices.manage only)', () => {
 
   it('is shown with the saved range on edit', async () => {
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     await waitFor(() =>
       expect((screen.getByLabelText('Maximum price (GHS)') as HTMLInputElement).value).toBe(
         '1250.00',

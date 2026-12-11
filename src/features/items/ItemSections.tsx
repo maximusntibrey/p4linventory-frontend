@@ -92,8 +92,8 @@ export function StockSection({ item }: { item: S['Item'] }) {
               ) : (
                 <Box component="ul" sx={{ m: 0, pl: 2 }}>
                   {rows.map((r) => (
-                    <li key={r.branch_id}>
-                      {r.branch_name}
+                    <li key={r.location_id}>
+                      {r.location_name}
                       {r.kind === 'warehouse' ? ' (warehouse)' : ''}: {r.quantity} available.{' '}
                       {listPriceText(r.max_price)}
                     </li>
@@ -210,7 +210,7 @@ export function PriceSection({ item }: { item: S['Item'] }) {
     queryKey: ['branches', 'price', 'active'],
     queryFn: async () =>
       rowsOf(
-        await api('get', '/api/v1/branches/', {
+        await api('get', '/api/v1/locations/', {
           query: { kind: 'branch', is_active: true, page_size: 100 },
         }),
       ),

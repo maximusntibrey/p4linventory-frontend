@@ -49,11 +49,11 @@ function OtherBranches({ itemId }: { itemId: number }) {
             {rows.map((b) => (
               <Box
                 component="li"
-                key={b.branch_id}
+                key={b.location_id}
                 sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}
               >
                 <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                  {b.branch_name}
+                  {b.location_name}
                   {b.kind === 'warehouse' && ' (warehouse)'}
                   <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>
                     {listPriceText(b.max_price)}

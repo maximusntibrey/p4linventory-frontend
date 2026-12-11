@@ -77,7 +77,7 @@ describe('menu comes from the me response', () => {
   it.each([
     [
       'super_admin',
-      ['Home', 'Items', 'Categories', 'Warehouse', 'Branches', 'Users'],
+      ['Home', 'Items', 'Categories', 'Warehouse', 'Branches and warehouses', 'Users'],
       [
         'Shortfalls',
         'Sell',
@@ -88,6 +88,7 @@ describe('menu comes from the me response', () => {
         'Assign to branches',
         'Assignments',
         'Adjust stock',
+        'Branch adjustments',
         'Transfer stock',
         'Price requests',
         'Reports',
@@ -116,13 +117,19 @@ describe('menu comes from the me response', () => {
         'Sales',
         'Customers',
         'Assignments',
+        'Branch adjustments',
         'Transfer stock',
         'Price requests',
         'Reports',
       ],
       true,
     ],
-    ['front_staff', ['Sell', 'Find', 'Stock', 'Receive', 'Sales'], ['Customers'], false],
+    [
+      'front_staff',
+      ['Sell', 'Find', 'Stock', 'Receive', 'Sales'],
+      ['Customers', 'Branch adjustments'],
+      false,
+    ],
   ] as [MockRole, string[], string[], boolean][])(
     '%s mock session',
     async (role, menu, more, audit) => {

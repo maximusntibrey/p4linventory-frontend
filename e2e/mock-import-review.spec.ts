@@ -14,15 +14,20 @@ test('review, fix a row and confirm at 360 px', async ({ page }) => {
   await go(page, '/items/import');
   await expect(page.getByRole('heading', { level: 1, name: 'Import from CSV' })).toBeVisible();
   const csv =
-    'category,sku,opening_quantity,unit_cost\n' +
-    'Category One,,2,10.00\n' +
-    'Category One,,2,10.00\n' +
-    'Category One,,,10.00\n';
+    'category,sku,name,brand,opening_quantity,unit_cost\n' +
+    'Category One,,Kettle,Acme,2,10.00\n' +
+    'Category One,,Kettle,Acme,2,10.00\n' +
+    'Category One,,Lamp,Brightly,,10.00\n';
   await page
     .getByLabel(/CSV file/)
     .setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await page.getByRole('button', { name: 'Check the file' }).click();
   await expect(page.getByRole('heading', { name: 'Left out as duplicates' })).toBeVisible();
+  // Name and Brand are shown in the review tables (B18.1).
+  const ready = page.getByRole('table', { name: 'Rows ready to import' });
+  await expect(ready.getByRole('columnheader', { name: 'Name' })).toBeVisible();
+  await expect(ready.getByRole('cell', { name: 'Kettle' })).toBeVisible();
+  await expect(ready.getByRole('cell', { name: 'Acme' })).toBeVisible();
   await expect(page.getByText('1 row needs fixing. Nothing has been saved yet.')).toBeVisible();
 
   const overflow = await page.evaluate(
@@ -83,8 +88,13 @@ test('unknown and missing columns are reviewed, not refused, at 360 px', async (
   });
   expect(violations).toEqual([]);
 
-  // Keyboard only: type into the fields the file did not have; Confirm turns on once both are filled.
-  await page.getByLabel('Opening quantity, row 2').focus();
+  // Keyboard only: type into the fields the file did not have (Name, Brand, quantity, cost);
+  // Confirm turns on once all four are filled.
+  await page.getByLabel('Name, row 2').focus();
+  await page.keyboard.type('Kettle');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Acme');
+  await page.keyboard.press('Tab');
   await page.keyboard.type('2');
   await expect(confirm).toBeDisabled();
   await page.keyboard.press('Tab');

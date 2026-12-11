@@ -17,9 +17,7 @@ test('Super Admin manages categories with the keyboard; the item form follows; n
   await goTo(page, 'Categories');
   await expect(page.getByRole('heading', { level: 1, name: 'Category Manager' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Categories' })).toBeVisible();
-  await expect(
-    page.getByText('10 attributes: Type, Model, Part number (MPN) and 7 more'),
-  ).toBeVisible();
+  await expect(page.getByText('12 attributes: Name, Brand, Type and 9 more')).toBeVisible();
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
 
   await page.getByRole('button', { name: 'Add a category' }).click();
@@ -37,7 +35,7 @@ test('Super Admin manages categories with the keyboard; the item form follows; n
   await page.getByLabel('Category name').press('Enter');
   await expect(page.getByText('Category saved.')).toBeVisible();
   await expect(page.getByText('Monitor', { exact: true })).toBeVisible();
-  await expect(page.getByText('No attributes')).toBeVisible();
+  await expect(page.getByText('2 attributes: Name, Brand', { exact: true })).toBeVisible();
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
 
   // a duplicate name is a field error from the 409
@@ -72,6 +70,10 @@ test('attribute manager: add a select attribute, reorder with Up and keep focus,
     page.getByRole('heading', { level: 1, name: 'Attributes of Category Three' }),
   ).toBeVisible();
   await expect(page.getByRole('table', { name: 'Attributes' })).toBeVisible();
+  // Name and Brand are built in (B18.1): marked in words, no Edit, no Deactivate.
+  await expect(page.getByText('Built in, locked')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Edit Name' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Deactivate Brand' })).toHaveCount(0);
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
 
   await page.getByRole('button', { name: 'Add an attribute' }).click();

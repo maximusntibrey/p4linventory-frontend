@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowUp,
   ListChecks,
+  Lock,
   Pencil,
   Plus,
   Power,
@@ -318,6 +319,15 @@ function Attributes({ categoryId, name }: { categoryId: number; name: string }) 
           <Box component="span" sx={{ typography: 'body1', color: 'text.secondary' }}>
             {a.internal_key}
           </Box>
+          {a.is_locked && (
+            <Box
+              component="span"
+              sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, typography: 'body1' }}
+            >
+              <Lock aria-hidden="true" size={16} />
+              Built in, locked
+            </Box>
+          )}
         </Box>
       ),
     },
@@ -375,40 +385,51 @@ function Attributes({ categoryId, name }: { categoryId: number; name: string }) 
             >
               Down
             </Button>
-            <Button
-              variant="secondary"
-              icon={Pencil}
-              aria-label={`Edit ${a.name}`}
-              onClick={() => {
-                setNotice(undefined);
-                setForm(a);
-              }}
-            >
-              Edit
-            </Button>
-            {a.is_active ? (
-              <Button
-                variant="danger"
-                icon={PowerOff}
-                aria-label={`Deactivate ${a.name}`}
-                onClick={() => {
-                  toggle.reset();
-                  setNotice(undefined);
-                  setConfirm(a);
-                }}
+            {a.is_locked ? (
+              <Box
+                component="span"
+                sx={{ display: 'inline-flex', minHeight: 44, alignItems: 'center' }}
               >
-                Deactivate
-              </Button>
+                Cannot be edited or removed
+              </Box>
             ) : (
-              <Button
-                variant="secondary"
-                icon={Power}
-                aria-label={`Activate ${a.name}`}
-                disabled={toggle.isPending}
-                onClick={() => toggle.mutate({ attribute: a, activate: true })}
-              >
-                Activate
-              </Button>
+              <>
+                <Button
+                  variant="secondary"
+                  icon={Pencil}
+                  aria-label={`Edit ${a.name}`}
+                  onClick={() => {
+                    setNotice(undefined);
+                    setForm(a);
+                  }}
+                >
+                  Edit
+                </Button>
+                {a.is_active ? (
+                  <Button
+                    variant="danger"
+                    icon={PowerOff}
+                    aria-label={`Deactivate ${a.name}`}
+                    onClick={() => {
+                      toggle.reset();
+                      setNotice(undefined);
+                      setConfirm(a);
+                    }}
+                  >
+                    Deactivate
+                  </Button>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    icon={Power}
+                    aria-label={`Activate ${a.name}`}
+                    disabled={toggle.isPending}
+                    onClick={() => toggle.mutate({ attribute: a, activate: true })}
+                  >
+                    Activate
+                  </Button>
+                )}
+              </>
             )}
           </Box>
         );

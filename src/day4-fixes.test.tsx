@@ -30,7 +30,7 @@ describe('FIX-28 cost never appears for a user without items.view_cost', () => {
       http.put('/api/v1/items/:id/image/', () => leak({ image_url: '/media/x.png' })),
     );
     const { client } = renderApp('/items/2', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Item Two' });
+    await screen.findByRole('heading', { level: 1, name: 'Acme Item Two' });
     await screen.findByLabelText('Length (cm)');
     type('Length (cm)', '65');
     // The item has no Type value yet: the form offers the category's options for it.
@@ -39,7 +39,7 @@ describe('FIX-28 cost never appears for a user without items.view_cost', () => {
     click('Save changes');
     expect(await screen.findByText('Changes saved.')).toBeTruthy();
     click('Activate item');
-    expect(await screen.findByText('Item Two is now Active.')).toBeTruthy();
+    expect(await screen.findByText('Acme Item Two is now Active.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Add a picture'), {
       target: { files: [new File([new ArrayBuffer(5)], 'a.png', { type: 'image/png' })] },
     });

@@ -17,7 +17,7 @@ const fixed = [
 
 /**
  * What the file may contain, generic for any category: the fixed columns, then one column per attribute of the
- * chosen category (read from the API, never listed here). There is no name, brand, condition or selling price column.
+ * chosen category (read from the API, never listed here). `name` and `brand` are built-in attributes of every category, so they come with the attribute columns and are needed for a new item. There is no condition or selling price column.
  */
 export function ImportColumns() {
   const [category, setCategory] = useState('');

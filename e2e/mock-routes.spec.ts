@@ -18,6 +18,7 @@ const ROUTES = [
   '/dispatches/new',
   '/assignments/new',
   '/transfers/new',
+  '/branch-adjustments',
   '/customers',
   '/receive',
   '/receive/1',

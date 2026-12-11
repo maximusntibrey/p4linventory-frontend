@@ -25,8 +25,21 @@ describe('MSW handlers cover the contract', () => {
     expect(contractOperations().length).toBeGreaterThan(40);
   });
 
-  it.each(contractOperations())('has a handler for %s', (op) => {
+  // Contract 1.7.0 to 1.11.0 (services and online store) have no screen yet. Each family gets its mock handlers
+  // with the step that builds its screens, and then leaves this list (the test below keeps the list honest).
+  const notYetMocked = (op: string) =>
+    /\/api\/v1\/(api-keys|cms|online-items|service-customers|service-jobs|service-settings|service-types)\//.test(
+      op,
+    ) || /\/api\/v1\/public\/(branches|categories|content|items\/:id|pages|preview)\//.test(op);
+
+  it.each(contractOperations().filter((op) => !notYetMocked(op)))('has a handler for %s', (op) => {
     expect(have).toContain(op);
+  });
+
+  it('exempts only operations of the contract that still have no handler', () => {
+    const exempt = contractOperations().filter(notYetMocked);
+    expect(exempt.length).toBeGreaterThan(0);
+    expect(exempt.filter((op) => have.includes(op))).toEqual([]);
   });
 
   it('has no handler outside the contract', () => {
@@ -55,13 +68,13 @@ describe('mock server behaviour', () => {
   const K = { 'X-CSRFToken': 't', 'Idempotency-Key': 'k-1' };
   const validItem = {
     category_id: 1,
-    dynamic_attributes: { model_name: 'M', variant: 'alpha' },
+    dynamic_attributes: { name: 'Kettle', brand: 'Acme', model_name: 'M', variant: 'alpha' },
   };
 
   it.each([
     ['POST', '/api/v1/auth/logout/'],
     ['PUT', '/api/v1/working-branch/'],
-    ['PATCH', '/api/v1/branches/2/'],
+    ['PATCH', '/api/v1/locations/2/'],
     ['POST', '/api/v1/auth/login/'],
   ])('rejects %s %s without X-CSRFToken with 403 csrf_failed', async (method, path) => {
     mockSession.loggedIn = true;
@@ -106,7 +119,7 @@ describe('mock server behaviour', () => {
   it('v0.1.2: ?branch= filters branches, users and the dashboard; Front Staff gets 403 on the dashboard', async () => {
     mockSession.loggedIn = true;
     mockSession.role = 'super_admin';
-    expect((await (await send('GET', '/api/v1/branches/?branch=3')).json()).results).toHaveLength(
+    expect((await (await send('GET', '/api/v1/locations/?branch=3')).json()).results).toHaveLength(
       1,
     );
     const users = (await (await send('GET', '/api/v1/users/?branch=2')).json()).results;
@@ -148,10 +161,10 @@ describe('mock server behaviour', () => {
   // Every state-changing operation of the contract except login, logout and password change.
   const keyed: [string, string, unknown?][] = [
     ['PUT', '/api/v1/working-branch/', { branch_id: 2 }],
-    ['POST', '/api/v1/branches/', { code: 'X', name: 'X', branch_type: 'branch' }],
-    ['PATCH', '/api/v1/branches/2/', {}],
-    ['POST', '/api/v1/branches/3/deactivate/'],
-    ['POST', '/api/v1/branches/3/activate/'],
+    ['POST', '/api/v1/locations/', { code: 'X', name: 'X', branch_type: 'branch' }],
+    ['PATCH', '/api/v1/locations/2/', {}],
+    ['POST', '/api/v1/locations/3/deactivate/'],
+    ['POST', '/api/v1/locations/3/activate/'],
     ['POST', '/api/v1/users/', { full_name: 'N', roles: ['front_staff'] }],
     ['PATCH', '/api/v1/users/2/', {}],
     ['POST', '/api/v1/users/2/reset-password/'],
@@ -166,7 +179,7 @@ describe('mock server behaviour', () => {
       { internal_key: 'zz', name: 'ZZ', data_type: 'text' },
     ],
     ['PATCH', '/api/v1/categories/1/attributes/1/', { name: 'Kind' }],
-    ['POST', '/api/v1/categories/3/attributes/reorder/', { ids: [14, 15, 16, 17, 18] }],
+    ['POST', '/api/v1/categories/3/attributes/reorder/', { ids: [1030, 1031, 14, 15, 16, 17, 18] }],
     ['POST', '/api/v1/items/', validItem],
     ['PATCH', '/api/v1/items/1/', {}],
     ['POST', '/api/v1/items/2/status/', { status: 'active' }],
@@ -332,6 +345,8 @@ describe('mock server behaviour', () => {
       expect(bad.status).toBe(400);
       expect((await bad.json()).errors.map((e: { field: string }) => e.field)).toEqual([
         'category_id',
+        'dynamic_attributes.name',
+        'dynamic_attributes.brand',
       ]);
       for (const field of ['name', 'description', 'selling_price', 'key_specs']) {
         const gone = await send('POST', '/api/v1/items/', K, { category_id: 1, [field]: 'x' });
@@ -345,7 +360,9 @@ describe('mock server behaviour', () => {
         id: 3,
         sku: 'SKU-000003',
         status: 'draft',
-        name: 'Category One M alpha',
+        name: 'Kettle',
+        brand: 'Acme',
+        display_name: 'Acme Kettle',
         warnings: [],
       });
       const twin = await (await send('POST', '/api/v1/items/', K, validItem)).json();
@@ -414,7 +431,7 @@ describe('mock server behaviour', () => {
       expect(bad.status).toBe(400);
       expect((await bad.json()).errors[0].field).toBe('brand_id');
       expect(JSON.stringify(await (await send('GET', '/api/v1/items/')).json())).not.toMatch(
-        /brand/,
+        /brand_id/,
       );
     });
   });
@@ -488,7 +505,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
     }
     expect((await call('GET', '/api/v1/categories/1/')).status).toBe(200);
     expect((await call('GET', '/api/v1/categories/99/')).status).toBe(404);
-    expect((await (await call('GET', '/api/v1/categories/3/attributes/')).json()).length).toBe(5);
+    expect((await (await call('GET', '/api/v1/categories/3/attributes/')).json()).length).toBe(7);
   });
 
   it('writes are 403 without items.manage', async () => {
@@ -526,7 +543,10 @@ describe('categories and attributes (contract 0.9.0)', () => {
       internal_key: 'tablet-pc',
       is_active: true,
       display_order: 4,
-      attributes: [],
+      attributes: [
+        expect.objectContaining({ internal_key: 'name', is_locked: true, locked_role: 'name' }),
+        expect.objectContaining({ internal_key: 'brand', is_locked: true, locked_role: 'brand' }),
+      ],
     });
     const clash = await call('POST', '/api/v1/categories/', { name: 'Tablet-PC!' });
     expect(clash.status).toBe(201);
@@ -636,7 +656,9 @@ describe('categories and attributes (contract 0.9.0)', () => {
       options: ['Black', 'Silver'],
       required: true,
       is_active: true,
-      display_order: 11,
+      display_order: 13,
+      is_locked: false,
+      locked_role: null,
     });
     // the same key is fine in another category
     expect(
@@ -686,15 +708,33 @@ describe('categories and attributes (contract 0.9.0)', () => {
         .status,
     ).toBe(400);
     const list = await (
-      await call('POST', '/api/v1/categories/3/attributes/reorder/', { ids: [18, 17, 16, 15, 14] })
+      await call('POST', '/api/v1/categories/3/attributes/reorder/', {
+        ids: [18, 17, 16, 15, 14, 1031, 1030],
+      })
     ).json();
     expect(
       list.map((a: { id: number; display_order: number }) => [a.id, a.display_order])[0],
     ).toEqual([18, 1]);
   });
 
+  it('locked Name and Brand: a weaker change is 400 on that field; a new attribute may not reuse them', async () => {
+    login();
+    const path = '/api/v1/categories/3/attributes/1030/';
+    const weak = await call('PATCH', path, { name: 'Title', required: false, is_active: false });
+    expect(weak.status).toBe(400);
+    expect(await errorFields(weak)).toEqual(['name', 'required', 'is_active']);
+    expect((await call('PATCH', path, { unit: 'x' })).status).toBe(200);
+    const again = await call('POST', '/api/v1/categories/3/attributes/', {
+      internal_key: 'label',
+      name: 'brand',
+      data_type: 'text',
+    });
+    expect(again.status).toBe(409);
+  });
+
   describe('items follow the category attributes', () => {
-    const item = (over: object) => ({ category_id: 1, ...over });
+    const named = { name: 'Kettle', brand: 'Acme' };
+    const item = (over: object) => ({ category_id: 1, dynamic_attributes: named, ...over });
     it('create: unknown, deactivated or mistyped attribute values are 400 on dynamic_attributes.<key>; inactive category is 400', async () => {
       login();
       const bad = await call(
@@ -702,6 +742,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
         '/api/v1/items/',
         item({
           dynamic_attributes: {
+            ...named,
             nope: 1,
             size_cm: 'lots',
             grade: 'Z',
@@ -724,7 +765,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
       const off = await call(
         'POST',
         '/api/v1/items/',
-        item({ dynamic_attributes: { grade: 'A' } }),
+        item({ dynamic_attributes: { ...named, grade: 'A' } }),
       );
       expect(await errorFields(off)).toEqual(['dynamic_attributes.grade']);
       await call('PATCH', '/api/v1/categories/3/', { is_active: false });
@@ -739,6 +780,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
         '/api/v1/items/',
         item({
           dynamic_attributes: {
+            ...named,
             model_name: 'X1',
             mpn: '',
             tags: [],
@@ -752,6 +794,8 @@ describe('categories and attributes (contract 0.9.0)', () => {
       // ports2 is not an attribute, but undefined is dropped by JSON; the rest is stored
       expect(made.status).toBe(201);
       expect((await made.json()).dynamic_attributes).toEqual({
+        name: 'Kettle',
+        brand: 'Acme',
         model_name: 'X1',
         size_cm: 8,
         weight_kg: '15.6',
@@ -764,12 +808,22 @@ describe('categories and attributes (contract 0.9.0)', () => {
       await call('PATCH', '/api/v1/categories/1/attributes/5/', { is_active: false }); // grade, stored 'A'
       const replaced = await (
         await call('PATCH', '/api/v1/items/1/', {
-          dynamic_attributes: { model_name: 'New', size_cm: 16 },
+          dynamic_attributes: { ...named, model_name: 'New', size_cm: 16 },
         })
       ).json();
-      expect(replaced.dynamic_attributes).toEqual({ grade: 'A', model_name: 'New', size_cm: 16 });
+      expect(replaced.dynamic_attributes).toEqual({
+        grade: 'A',
+        ...named,
+        model_name: 'New',
+        size_cm: 16,
+      });
       const row = await (await call('PATCH', '/api/v1/items/1/', {})).json();
-      expect(row.dynamic_attributes).toEqual({ grade: 'A', model_name: 'New', size_cm: 16 });
+      expect(row.dynamic_attributes).toEqual({
+        grade: 'A',
+        ...named,
+        model_name: 'New',
+        size_cm: 16,
+      });
       const moved = await (await call('PATCH', '/api/v1/items/1/', { category_id: 2 })).json();
       expect(moved.dynamic_attributes).toEqual({});
     });
@@ -785,7 +839,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
         'dynamic_attributes.size_cm',
       ]);
       await call('PATCH', `/api/v1/items/${made.id}/`, {
-        dynamic_attributes: { model_name: 'M', variant: 'alpha', size_cm: 8 },
+        dynamic_attributes: { ...named, model_name: 'M', variant: 'alpha', size_cm: 8 },
       });
       const ok = await call('POST', `/api/v1/items/${made.id}/status/`, { status: 'active' });
       expect(ok.status).toBe(200);
@@ -807,6 +861,7 @@ describe('categories and attributes (contract 0.9.0)', () => {
 describe('the base range needs prices.manage (403 permission_denied)', () => {
   const body = {
     category_id: 1,
+    dynamic_attributes: { name: 'Kettle', brand: 'Acme' },
     min_price: '10.00',
     max_price: '20.00',
   };
@@ -824,7 +879,7 @@ describe('the base range needs prices.manage (403 permission_denied)', () => {
   it('POST and PATCH with a price are 403 without the permission, fine with it or without a price', async () => {
     mockSession.loggedIn = true;
     mockSession.role = 'branch_admin';
-    const noPrice = { category_id: 1 };
+    const noPrice = { category_id: 1, dynamic_attributes: { name: 'Kettle', brand: 'Acme' } };
     for (const [m, p] of [
       ['POST', '/api/v1/items/'],
       ['PATCH', '/api/v1/items/1/'],
@@ -858,24 +913,24 @@ describe('branch type and audit log mocks (contract 0.6.0)', () => {
 
   it('lists branch_type and filters on it', async () => {
     signIn();
-    const all = await (await api('GET', '/api/v1/branches/')).json();
+    const all = await (await api('GET', '/api/v1/locations/')).json();
     expect(
       all.results.every((b: { branch_type: string; kind: string }) => b.branch_type === b.kind),
     ).toBe(true);
-    const wh = await (await api('GET', '/api/v1/branches/?branch_type=warehouse')).json();
+    const wh = await (await api('GET', '/api/v1/locations/?branch_type=warehouse')).json();
     expect(wh.results.map((b: { code: string }) => b.code)).toEqual(['WH']);
   });
 
   it('creates a branch of either type; branch_type is required (400 when missing or unknown)', async () => {
     signIn();
-    const made = await api('POST', '/api/v1/branches/', {
+    const made = await api('POST', '/api/v1/locations/', {
       code: 'TMA',
       name: 'Tema',
       branch_type: 'branch',
     });
     expect(made.status).toBe(201);
     expect((await made.json()).branch_type).toBe('branch');
-    const second = await api('POST', '/api/v1/branches/', {
+    const second = await api('POST', '/api/v1/locations/', {
       code: 'W2',
       name: 'Second',
       branch_type: 'warehouse',
@@ -886,7 +941,7 @@ describe('branch type and audit log mocks (contract 0.6.0)', () => {
       { code: 'X', name: 'X' },
       { code: 'X', name: 'X', branch_type: 'shop' },
     ]) {
-      const bad = await api('POST', '/api/v1/branches/', body);
+      const bad = await api('POST', '/api/v1/locations/', body);
       expect(bad.status).toBe(400);
       expect((await bad.json()).errors[0].field).toBe('branch_type');
     }
@@ -894,16 +949,20 @@ describe('branch type and audit log mocks (contract 0.6.0)', () => {
 
   it('edit: a branch may become a warehouse; a used warehouse cannot become a branch', async () => {
     signIn();
-    expect((await api('PATCH', '/api/v1/branches/2/', { branch_type: 'warehouse' })).status).toBe(
+    expect((await api('PATCH', '/api/v1/locations/2/', { branch_type: 'warehouse' })).status).toBe(
       200,
     );
     // Branch 2 holds stock now, so it is "in use" like warehouse 1.
-    expect((await api('PATCH', '/api/v1/branches/2/', { branch_type: 'branch' })).status).toBe(400);
-    expect((await api('PATCH', '/api/v1/branches/1/', { branch_type: 'branch' })).status).toBe(400);
-    expect((await api('PATCH', '/api/v1/branches/1/', { branch_type: 'warehouse' })).status).toBe(
+    expect((await api('PATCH', '/api/v1/locations/2/', { branch_type: 'branch' })).status).toBe(
+      400,
+    );
+    expect((await api('PATCH', '/api/v1/locations/1/', { branch_type: 'branch' })).status).toBe(
+      400,
+    );
+    expect((await api('PATCH', '/api/v1/locations/1/', { branch_type: 'warehouse' })).status).toBe(
       200,
     );
-    expect((await api('PATCH', '/api/v1/branches/1/', { branch_type: 'x' })).status).toBe(400);
+    expect((await api('PATCH', '/api/v1/locations/1/', { branch_type: 'x' })).status).toBe(400);
   });
 
   it('activity log: search, target_type, ordering and paging', async () => {
@@ -949,7 +1008,13 @@ describe('contract 1.2.0 mocks: import confirm and assignment rules', () => {
     mockSession.loggedIn = true;
     mockSession.role = role;
   };
-  const cells = { category: 'Category One', opening_quantity: '4', unit_cost: '10.00' };
+  const cells = {
+    category: 'Category One',
+    name: 'Kettle',
+    brand: 'Acme',
+    opening_quantity: '4',
+    unit_cost: '10.00',
+  };
 
   it('confirm: 400 with no rows; rows still wrong come back and nothing is imported', async () => {
     login('warehouse_admin');

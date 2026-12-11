@@ -82,7 +82,7 @@ describe('Audit Logs screen', () => {
       page: '1',
       page_size: '25',
       user_id: '4',
-      branch_id: '1',
+      location_id: '1',
       action: 'dispatch_created',
       target_type: 'dispatch',
       date_from: '2026-11-23',

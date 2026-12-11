@@ -57,7 +57,7 @@ export function ItemsPage() {
   // The category filter that was applied (not the draft) decides which attribute columns show.
   const shownAttributes = activeAttributes(
     categories.data?.find((c) => String(c.id) === filters.category),
-  ).filter((a) => a.show_in_list);
+  ).filter((a) => a.show_in_list && !a.is_locked);
   const searchable = activeAttributes(
     categories.data?.find((c) => String(c.id) === draft.category),
   ).filter((a) => a.is_searchable);
@@ -114,6 +114,12 @@ export function ItemsPage() {
           )}
         </Box>
       ),
+    },
+    {
+      id: 'brand',
+      header: 'Brand',
+      // An item from before CR18 may have no brand yet.
+      cell: (item) => item.brand ?? 'No brand yet',
     },
     {
       id: 'price',

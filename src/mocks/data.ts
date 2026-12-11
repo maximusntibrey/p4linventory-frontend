@@ -9,6 +9,7 @@ export const warehouse: S['Branch'] = {
   id: 1,
   kind: 'warehouse',
   branch_type: 'warehouse',
+  location_type: 'warehouse',
   code: 'WH',
   name: 'Central Warehouse',
   is_active: true,
@@ -19,6 +20,7 @@ export const branchA: S['Branch'] = {
   id: 2,
   kind: 'branch',
   branch_type: 'branch',
+  location_type: 'branch',
   code: 'ACC',
   name: 'Accra Branch',
   is_active: true,
@@ -29,6 +31,7 @@ export const branchB: S['Branch'] = {
   id: 3,
   kind: 'branch',
   branch_type: 'branch',
+  location_type: 'branch',
   code: 'KUM',
   name: 'Kumasi Branch',
   is_active: true,
@@ -153,7 +156,7 @@ const menus = {
     entry('items', 'Items', '/items'),
     entry('categories', 'Categories', '/categories'),
     entry('warehouse', 'Warehouse', '/warehouse'),
-    entry('branches', 'Branches', '/branches'),
+    entry('branches', 'Branches and warehouses', '/branches'),
     entry('users', 'Users', '/users'),
   ],
   warehouse_admin: [
@@ -254,6 +257,8 @@ export const me: S['Me'] = {
     'transfers.branch_to_branch',
     'customers.view',
     'customers.edit',
+    'adjustments.request',
+    'adjustments.approve',
   ],
   menu: menus.super_admin,
   home_links: homeLinks.super_admin,
@@ -360,6 +365,8 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'dashboard.view',
       'transfers.branch_to_branch',
       'customers.view',
+      'adjustments.request',
+      'adjustments.approve',
     ],
   },
   front_staff: {
@@ -383,6 +390,7 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'receipts.download',
       'find.use',
       'customers.view',
+      'adjustments.request',
     ],
   },
 };
@@ -425,6 +433,8 @@ const ev = (
   user_role: user.roles[0],
   branch_id: branch?.id ?? null,
   branch_name: branch?.name ?? null,
+  location_id: branch?.id ?? null,
+  location_name: branch?.name ?? null,
   action,
   target_type,
   target_ref,
@@ -445,7 +455,7 @@ const attr = (
   internal_key: string,
   name: string,
   data_type: S['AttributeDataType'],
-  extra: { options?: string[]; required?: boolean } = {},
+  extra: { options?: string[]; required?: boolean; locked?: 'name' | 'brand' } = {},
 ): S['Attribute'] => ({
   id: ++attrId,
   internal_key,
@@ -459,7 +469,30 @@ const attr = (
   help_text: '',
   is_searchable: false,
   show_in_list: false,
+  is_locked: extra.locked !== undefined,
+  locked_role: extra.locked ?? null,
 });
+/**
+ * B18.1 (CR18): every category carries the locked, required Name and Brand, first in the list. Their ids sit
+ * in their own range (1000 up) so the ids of the other attributes stay as they were.
+ */
+const builtIn = (categoryId: number): S['Attribute'][] =>
+  (['name', 'brand'] as const).map((role, i) => ({
+    id: 1000 + categoryId * 10 + i,
+    internal_key: role,
+    name: role === 'name' ? 'Name' : 'Brand',
+    data_type: 'text' as const,
+    options: [],
+    required: true,
+    is_active: true,
+    display_order: 0,
+    unit: '',
+    help_text: '',
+    is_searchable: false,
+    show_in_list: false,
+    is_locked: true,
+    locked_role: role,
+  }));
 const variantAttr = () =>
   attr('variant', 'Variant', 'select', {
     options: ['alpha', 'beta', 'gamma'],
@@ -474,6 +507,7 @@ export const categories: S['Category'][] = [
     is_active: true,
     display_order: 1,
     attributes: [
+      ...builtIn(1),
       attr('subtype', 'Type', 'select', { options: ['Type A', 'Type B'] }),
       attr('model_name', 'Model', 'text', { required: true }),
       attr('mpn', 'Part number (MPN)', 'text'),
@@ -493,6 +527,7 @@ export const categories: S['Category'][] = [
     is_active: true,
     display_order: 2,
     attributes: [
+      ...builtIn(2),
       attr('subtype', 'Type', 'select', { options: ['Type C', 'Type D'] }),
       attr('model_name', 'Model', 'text', { required: true }),
       variantAttr(),
@@ -505,6 +540,7 @@ export const categories: S['Category'][] = [
     is_active: true,
     display_order: 3,
     attributes: [
+      ...builtIn(3),
       attr('model_name', 'Model', 'text', { required: true }),
       attr('length_cm', 'Length (cm)', 'number', { required: true }),
       attr('subtype', 'Type', 'select', { options: ['Type E', 'Type F'] }),
@@ -518,10 +554,14 @@ export const items: S['Item'][] = [
     id: 1,
     sku: 'SKU-000001',
     name: 'Item One',
+    brand: 'Acme',
+    display_name: 'Acme Item One',
     category_id: 1,
     unit_of_measure: 'piece',
     status: 'active',
     dynamic_attributes: {
+      name: 'Item One',
+      brand: 'Acme',
       subtype: 'Type A',
       model_name: 'M-100',
       mpn: 'P-100',
@@ -542,10 +582,14 @@ export const items: S['Item'][] = [
     id: 2,
     sku: 'SKU-000002',
     name: 'Item Two',
+    brand: 'Acme',
+    display_name: 'Acme Item Two',
     category_id: 3,
     unit_of_measure: 'piece',
     status: 'draft',
     dynamic_attributes: {
+      name: 'Item Two',
+      brand: 'Acme',
       model_name: 'M-200',
       mpn: 'P-200',
       variant: 'alpha',
@@ -638,6 +682,8 @@ export const availability: S['BranchAvailability'][] = [
   {
     branch_id: branchA.id,
     branch_name: branchA.name,
+    location_id: branchA.id,
+    location_name: branchA.name,
     kind: 'branch',
     quantity: 3,
     max_price: '1250.00',
@@ -645,6 +691,8 @@ export const availability: S['BranchAvailability'][] = [
   {
     branch_id: branchB.id,
     branch_name: branchB.name,
+    location_id: branchB.id,
+    location_name: branchB.name,
     kind: 'branch',
     quantity: 0,
     max_price: '1250.00',

@@ -51,6 +51,8 @@ const itemOne = {
   id: 1,
   sku: 'SKU-000001',
   name: 'Item One',
+  brand: 'Acme',
+  display_name: 'Acme Item One',
   category_id: 1,
   unit_of_measure: 'piece',
   status: 'active',

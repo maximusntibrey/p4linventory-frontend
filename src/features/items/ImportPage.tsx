@@ -76,9 +76,22 @@ function Counts({ rows }: { rows: [string, number][] }) {
   );
 }
 
-const duplicateColumns: Column<S['ImportDuplicateRow']>[] = [
+/** Name and Brand (B18.1) come first in every review table, so a row is recognised by what it is. */
+const nameColumns = <T extends S['ImportReviewRow']>(): Column<T>[] => [
   { id: 'row', header: 'Row', cell: (r) => r.row },
-  { id: 'what', header: 'Item', cell: (r) => r.cells.sku || r.cells.category || '—' },
+  { id: 'name', header: 'Name', cell: (r) => r.cells.name || '—' },
+  { id: 'brand', header: 'Brand', cell: (r) => r.cells.brand || '—' },
+];
+
+const readyColumns: Column<S['ImportReviewRow']>[] = [
+  ...nameColumns<S['ImportReviewRow']>(),
+  { id: 'what', header: 'SKU or category', cell: (r) => r.cells.sku || r.cells.category || '—' },
+  { id: 'qty', header: 'Opening quantity', align: 'right', cell: (r) => r.cells.opening_quantity },
+];
+
+const duplicateColumns: Column<S['ImportDuplicateRow']>[] = [
+  ...nameColumns<S['ImportDuplicateRow']>(),
+  { id: 'what', header: 'SKU or category', cell: (r) => r.cells.sku || r.cells.category || '—' },
   { id: 'reason', header: 'Why left out', cell: (r) => r.reason },
   {
     id: 'same',
@@ -181,7 +194,7 @@ export function ImportPage() {
   const locations = useQuery({
     enabled: chooseLocation,
     queryKey: ['import', 'locations'],
-    queryFn: () => api('get', '/api/v1/branches/', { query: { is_active: true, page_size: 100 } }),
+    queryFn: () => api('get', '/api/v1/locations/', { query: { is_active: true, page_size: 100 } }),
   });
 
   const show = (r: Review) => {
@@ -397,6 +410,20 @@ export function ImportPage() {
               ['Left out as duplicates', review.duplicates.length],
             ]}
           />
+          {review.ready.length > 0 && (
+            <Box component="section" aria-labelledby="ready-h" sx={{ display: 'grid', gap: 1 }}>
+              <Box component="h3" id="ready-h" sx={{ typography: 'h4' }}>
+                Rows ready to import
+              </Box>
+              <DataTable
+                caption="Rows ready to import"
+                columns={readyColumns}
+                rows={review.ready}
+                rowKey={(r) => String(r.row)}
+                stickyHeader={false}
+              />
+            </Box>
+          )}
           {review.duplicates.length > 0 && (
             <Box component="section" aria-labelledby="dup-h" sx={{ display: 'grid', gap: 1 }}>
               <Box component="h3" id="dup-h" sx={{ typography: 'h4' }}>

@@ -19,6 +19,7 @@ const ROUTES = [
   '/price-requests',
   '/assignments',
   '/adjustments',
+  '/branch-adjustments',
   '/sell',
   '/sales',
   '/sales/1',

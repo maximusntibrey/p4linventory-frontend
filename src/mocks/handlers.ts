@@ -205,6 +205,7 @@ export const resetMockStore = () => {
   mockStore.overrides = {};
   mockStore.adjustments = [];
   mockStore.branchAdjustments = [];
+  adjustDeltas.clear();
   mockStore.notifications = [];
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
@@ -392,17 +393,25 @@ const missingRequired = (row: S['Item']): S['Error']['errors'] =>
       field: `dynamic_attributes.${a.internal_key}`,
       message: `${a.name} is needed to activate this item.`,
     }));
-/** The name the server derives: the category plus the values of its attributes, the SKU when there are none. */
-const deriveName = (categoryId: number, values: Record<string, unknown>, sku: string) => {
-  const c = categoryOf(categoryId);
-  const parts = (c?.attributes ?? [])
-    .filter((a) => a.is_active && values[a.internal_key] !== undefined)
-    .slice(0, 3)
-    .map((a) => {
-      const v = values[a.internal_key];
-      return `${Array.isArray(v) ? v.join('/') : String(v)}${a.unit ? ` ${a.unit}` : ''}`;
-    });
-  return c && parts.length ? [c.name, ...parts].join(' ') : sku;
+/**
+ * B18.1 (CR18): Name and Brand are the built-in, required attributes of every category. A write that carries
+ * `dynamic_attributes` must have both (blank is 400 on `dynamic_attributes.name` / `.brand`).
+ */
+const nameBrandErrors = (values: Record<string, unknown>): S['Error']['errors'] =>
+  (['name', 'brand'] as const)
+    .filter((k) => typeof values[k] !== 'string' || (values[k] as string).trim() === '')
+    .map((k) => ({
+      field: `dynamic_attributes.${k}`,
+      message: `${k === 'name' ? 'Name' : 'Brand'} is required.`,
+    }));
+/** The item name is the typed Name; `brand` and `display_name` (Brand + Name, brand not repeated) follow. */
+const nameFields = (values: Record<string, unknown>, sku: string) => {
+  const name = typeof values.name === 'string' && values.name.trim() ? values.name.trim() : sku;
+  const brand =
+    typeof values.brand === 'string' && values.brand.trim() ? values.brand.trim() : null;
+  const display_name =
+    brand && !name.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${name}` : name;
+  return { name, brand, display_name };
 };
 /** Checks the base range of a create or edit: both Money, 0 < min <= max, the pair checked together. */
 const priceErrors = (b: Record<string, unknown>, row?: S['Item']): S['Error']['errors'] => {
@@ -564,6 +573,18 @@ const ownBranchId = () =>
   mockSession.role === 'branch_admin' || mockSession.role === 'front_staff'
     ? (me().working_branch?.id ?? 0)
     : undefined;
+/** Branch adjustment screens: who may read the list, and which requests a caller may see (SA all, BA own branch, FS own). */
+const branchAdjustAllowed = () =>
+  me().permissions.includes('adjustments.request') ||
+  me().permissions.includes('adjustments.approve');
+const inAdjustScope = (r: S['BranchAdjustmentRequest']) =>
+  me().all_branches
+    ? true
+    : me().permissions.includes('adjustments.approve')
+      ? r.branch_id === me().working_branch?.id
+      : r.requested_by === me().user.login_id;
+/** What each approved branch adjustment did to on hand, so an approved reversal can undo it. */
+const adjustDeltas = new Map<number, { item_id: number; delta: number }[]>();
 /** The stock row of an item at a location, made empty on first use (like a first receipt). */
 const stockRow = (locationId: number, item: S['Item']) => {
   let row = mockStore.stock.find((r) => r.location_id === locationId && r.item_id === item.id);
@@ -641,8 +662,7 @@ export const commitCsv = (input: string | Record<string, string>[], locationId: 
         ...mockStore.items[0],
         id,
         sku,
-        // The server derives the name: the category plus the main attribute values, the SKU when there are none.
-        name: deriveName(categoryId, values, sku),
+        ...nameFields(values, sku),
         category_id: categoryId,
         dynamic_attributes: values,
         status: 'draft',
@@ -689,7 +709,9 @@ const activityRows = (request: Request): Response | S['ActivityEvent'][] => {
   if (!me().permissions.includes('activity.view')) return forbidden();
   const p = new URL(request.url).searchParams;
   const own = ownBranchId();
-  if (own !== undefined && p.get('branch_id') && Number(p.get('branch_id')) !== own)
+  // `location_id` is the alias of `branch_id` (B17.6).
+  const askedLocation = p.get('location_id') ?? p.get('branch_id');
+  if (own !== undefined && askedLocation && Number(askedLocation) !== own)
     return err(403, 'wrong_branch', 'That is not your branch.');
   const day = /^\d{4}-\d{2}-\d{2}$/;
   const from = p.get('date_from');
@@ -718,7 +740,7 @@ const activityRows = (request: Request): Response | S['ActivityEvent'][] => {
       (e) =>
         scope(e) &&
         (!p.get('user_id') || e.user_id === Number(p.get('user_id'))) &&
-        (!p.get('branch_id') || e.branch_id === Number(p.get('branch_id'))) &&
+        (!askedLocation || e.branch_id === Number(askedLocation)) &&
         (!p.get('role') || e.user_role === p.get('role')) &&
         (!p.get('action') || e.action === p.get('action')) &&
         (!p.get('target_type') || e.target_type === p.get('target_type')) &&
@@ -769,6 +791,110 @@ const shortfallRows = (): S['Shortfall'][] =>
       ];
     }),
   );
+
+/** The location routes under `/locations/` and, until the old names go (OQ-B17-7), under `/branches/`. */
+const locationHandlers = (base: string): RequestHandler[] => [
+  http.get(
+    `${base}/`,
+    authed(({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const only = params.get('branch');
+      const kind = params.get('kind');
+      const type = params.get('location_type') ?? params.get('branch_type');
+      const active = params.get('is_active');
+      return page(
+        mockStore.branches.filter(
+          (b) =>
+            (!kind || b.kind === kind) &&
+            (!type || b.branch_type === type) &&
+            (!active || String(b.is_active) === active) &&
+            (!only || b.id === Number(only)),
+        ),
+      );
+    }),
+  ),
+  post(
+    `${base}/`,
+    writeAuthed(async ({ request }) => {
+      const b = await readJson(request);
+      // `location_type` is the alias of `branch_type` (B17.6, F17.5).
+      const sent = b.location_type ?? b.branch_type;
+      const typeError = branchTypeError(sent, false);
+      if (typeError) return typeError;
+      const branch_type = sent === 'warehouse' ? 'warehouse' : 'branch';
+      const row = {
+        id: Math.max(0, ...mockStore.branches.map((x) => x.id)) + 1,
+        kind: branch_type,
+        branch_type,
+        location_type: branch_type,
+        code: text(b.code, ''),
+        name: text(b.name, ''),
+        is_active: true,
+        created_at: d.t,
+        updated_at: d.t,
+      } satisfies S['Branch'];
+      mockStore.branches.push(row);
+      return HttpResponse.json(row, { status: 201 });
+    }),
+  ),
+  http.get(`${base}/:id/`, one(mockStore.branches)),
+  patch(
+    `${base}/:id/`,
+    writeAuthed(async ({ params, request }) => {
+      const row = byId(mockStore.branches, params.id);
+      if (!row) return notFound();
+      const b = await readJson(request);
+      const sent = b.location_type ?? b.branch_type;
+      const typeError = branchTypeError(sent, true);
+      if (typeError) return typeError;
+      const type = (sent as S['Branch']['branch_type'] | undefined) ?? row.branch_type;
+      // A warehouse becomes a branch only while no stock, receipt or dispatch references it.
+      if (
+        row.branch_type === 'warehouse' &&
+        type === 'branch' &&
+        (mockStore.stock.some((r) => r.location_id === row.id) ||
+          mockStore.receipts.some((r) => r.location_id === row.id) ||
+          mockStore.dispatches.some((x) => x.origin.id === row.id))
+      )
+        return invalid([
+          { field: 'branch_type', message: 'This warehouse is in use and cannot become a branch.' },
+        ]);
+      Object.assign(row, {
+        code: text(b.code, row.code),
+        name: text(b.name, row.name),
+        branch_type: type,
+        location_type: type,
+        kind: type,
+      });
+      return HttpResponse.json(row);
+    }),
+  ),
+  post(
+    `${base}/:id/deactivate/`,
+    writeAuthed(({ params }) => {
+      const row = byId(mockStore.branches, params.id);
+      if (!row) return notFound();
+      if (
+        row.kind === 'warehouse' &&
+        mockStore.branches.filter((x) => x.kind === 'warehouse' && x.is_active).length < 2
+      ) {
+        return err(
+          409,
+          'invalid_status_transition',
+          'The last active warehouse cannot be deactivated.',
+        );
+      }
+      return HttpResponse.json({ ...row, is_active: false });
+    }),
+  ),
+  post(
+    `${base}/:id/activate/`,
+    writeAuthed(({ params }) => {
+      const row = byId(mockStore.branches, params.id);
+      return row ? HttpResponse.json({ ...row, is_active: true }) : notFound();
+    }),
+  ),
+];
 
 export const handlers: RequestHandler[] = [
   // ---- Contract 0.11.0 additions: assignments list, minimum prices, public catalogue, receipts, reports,
@@ -919,6 +1045,8 @@ export const handlers: RequestHandler[] = [
         image_url: i.image_url ?? null,
         image_urls: i.image_url ? [i.image_url] : [],
         in_stock: inStock(i.id),
+        availability: inStock(i.id) ? 'in_stock' : 'out_of_stock',
+        featured: false,
         max_price: i.max_price as string,
       }));
     return paged(request, rows);
@@ -1331,101 +1459,8 @@ export const handlers: RequestHandler[] = [
     }),
   ),
 
-  http.get(
-    '/api/v1/branches/',
-    authed(({ request }) => {
-      const params = new URL(request.url).searchParams;
-      const only = params.get('branch');
-      const kind = params.get('kind');
-      const type = params.get('branch_type');
-      const active = params.get('is_active');
-      return page(
-        mockStore.branches.filter(
-          (b) =>
-            (!kind || b.kind === kind) &&
-            (!type || b.branch_type === type) &&
-            (!active || String(b.is_active) === active) &&
-            (!only || b.id === Number(only)),
-        ),
-      );
-    }),
-  ),
-  post(
-    '/api/v1/branches/',
-    writeAuthed(async ({ request }) => {
-      const b = await readJson(request);
-      const typeError = branchTypeError(b.branch_type, false);
-      if (typeError) return typeError;
-      const branch_type = b.branch_type === 'warehouse' ? 'warehouse' : 'branch';
-      const row = {
-        id: Math.max(0, ...mockStore.branches.map((x) => x.id)) + 1,
-        kind: branch_type,
-        branch_type,
-        code: text(b.code, ''),
-        name: text(b.name, ''),
-        is_active: true,
-        created_at: d.t,
-        updated_at: d.t,
-      } satisfies S['Branch'];
-      mockStore.branches.push(row);
-      return HttpResponse.json(row, { status: 201 });
-    }),
-  ),
-  http.get('/api/v1/branches/:id/', one(mockStore.branches)),
-  patch(
-    '/api/v1/branches/:id/',
-    writeAuthed(async ({ params, request }) => {
-      const row = byId(mockStore.branches, params.id);
-      if (!row) return notFound();
-      const b = await readJson(request);
-      const typeError = branchTypeError(b.branch_type, true);
-      if (typeError) return typeError;
-      const type = (b.branch_type as S['Branch']['branch_type'] | undefined) ?? row.branch_type;
-      // A warehouse becomes a branch only while no stock, receipt or dispatch references it.
-      if (
-        row.branch_type === 'warehouse' &&
-        type === 'branch' &&
-        (mockStore.stock.some((r) => r.location_id === row.id) ||
-          mockStore.receipts.some((r) => r.location_id === row.id) ||
-          mockStore.dispatches.some((x) => x.origin.id === row.id))
-      )
-        return invalid([
-          { field: 'branch_type', message: 'This warehouse is in use and cannot become a branch.' },
-        ]);
-      Object.assign(row, {
-        code: text(b.code, row.code),
-        name: text(b.name, row.name),
-        branch_type: type,
-        kind: type,
-      });
-      return HttpResponse.json(row);
-    }),
-  ),
-  post(
-    '/api/v1/branches/:id/deactivate/',
-    writeAuthed(({ params }) => {
-      const row = byId(mockStore.branches, params.id);
-      if (!row) return notFound();
-      if (
-        row.kind === 'warehouse' &&
-        mockStore.branches.filter((x) => x.kind === 'warehouse' && x.is_active).length < 2
-      ) {
-        return err(
-          409,
-          'invalid_status_transition',
-          'The last active warehouse cannot be deactivated.',
-        );
-      }
-      return HttpResponse.json({ ...row, is_active: false });
-    }),
-  ),
-  post(
-    '/api/v1/branches/:id/activate/',
-    writeAuthed(({ params }) => {
-      const row = byId(mockStore.branches, params.id);
-      return row ? HttpResponse.json({ ...row, is_active: true }) : notFound();
-    }),
-  ),
+  ...locationHandlers('/api/v1/locations'),
+  ...locationHandlers('/api/v1/branches'),
 
   http.get(
     '/api/v1/users/',
@@ -1640,7 +1675,26 @@ export const handlers: RequestHandler[] = [
           name,
           is_active: true,
           display_order: mockStore.categories.length + 1,
-          attributes: [],
+          // B18.1: every new category starts with the locked, required Name and Brand.
+          attributes: (['name', 'brand'] as const).map((role, i) => ({
+            id:
+              Math.max(0, ...mockStore.categories.flatMap((c) => c.attributes.map((a) => a.id))) +
+              1 +
+              i,
+            internal_key: role,
+            name: role === 'name' ? 'Name' : 'Brand',
+            data_type: 'text' as const,
+            options: [],
+            required: true,
+            is_active: true,
+            display_order: i + 1,
+            unit: '',
+            help_text: '',
+            is_searchable: false,
+            show_in_list: false,
+            is_locked: true,
+            locked_role: role,
+          })),
         };
         mockStore.categories.push(row);
         return HttpResponse.json(row, { status: 201 });
@@ -1724,6 +1778,9 @@ export const handlers: RequestHandler[] = [
         if (!type) errors.push({ field: 'data_type', message: 'Choose a data type.' });
         errors.push(...optionErrors(type, options), ...fieldErrors(b));
         if (errors.length || !type) return invalid(errors);
+        // B18.1: Name and Brand belong to every category already; a user attribute may not take them.
+        if (row.attributes.some((a) => a.is_locked && a.name.toLowerCase() === name.toLowerCase()))
+          return conflict('name', 'Name and Brand are built in and cannot be added again.');
         if (row.attributes.some((a) => a.internal_key === internal_key))
           return conflict('internal_key', 'This key is already used in this category.');
         const made: S['Attribute'] = {
@@ -1740,6 +1797,8 @@ export const handlers: RequestHandler[] = [
           help_text: text(b.help_text, '').trim(),
           is_searchable: flag(b.is_searchable, false),
           show_in_list: flag(b.show_in_list, false),
+          is_locked: false,
+          locked_role: null,
         };
         row.attributes.push(made);
         return HttpResponse.json(made, { status: 201 });
@@ -1778,6 +1837,20 @@ export const handlers: RequestHandler[] = [
           errors.push({ field: 'name', message: 'Enter a name of 1 to 100 characters.' });
         const options = Array.isArray(b.options) ? b.options.map(String) : attr.options;
         errors.push(...optionErrors(attr.data_type, options), ...fieldErrors(b));
+        // B18.1: a locked attribute refuses a change that weakens it (400 on that field).
+        if (attr.is_locked) {
+          if (b.name !== undefined && name !== attr.name)
+            errors.push({ field: 'name', message: 'The label of a built-in attribute is fixed.' });
+          if (b.required === false)
+            errors.push({ field: 'required', message: 'A built-in attribute is always required.' });
+          if (b.is_active === false)
+            errors.push({
+              field: 'is_active',
+              message: 'A built-in attribute cannot be deactivated.',
+            });
+          if (Array.isArray(b.options) && b.options.length > 0)
+            errors.push({ field: 'options', message: 'A built-in attribute has no options.' });
+        }
         if (errors.length) return invalid(errors);
         // An option some item of the category still carries cannot go (409 with the count).
         if (attr.data_type === 'select' || attr.data_type === 'multiselect') {
@@ -1845,6 +1918,8 @@ export const handlers: RequestHandler[] = [
       if (typeof b.category_id === 'number' && !category?.is_active)
         errors.push({ field: 'category_id', message: 'Choose an active category.' });
       const cleaned = cleanAttributes(category?.id ?? 0, b.dynamic_attributes);
+      // B18.1: Name and Brand are required on every create.
+      errors.push(...nameBrandErrors(isObject(b.dynamic_attributes) ? b.dynamic_attributes : {}));
       if ('errors' in cleaned && category) errors.push(...cleaned.errors);
       if (errors.length) return invalid(errors);
       const id = Math.max(0, ...mockStore.items.map((i) => i.id)) + 1;
@@ -1864,7 +1939,7 @@ export const handlers: RequestHandler[] = [
         dynamic_attributes: values,
         created_at: d.t,
       });
-      const row = { ...made, name: deriveName(made.category_id, values, sku) };
+      const row = { ...made, ...nameFields(values, sku) };
       const twin = mockStore.items.find(
         (i) =>
           i.name.toLowerCase() === row.name.toLowerCase() &&
@@ -1928,9 +2003,12 @@ export const handlers: RequestHandler[] = [
                 ),
               ),
             );
+        // B18.1: a PATCH that replaces the attributes must carry Name and Brand too.
+        const missing = nameBrandErrors(cleaned.values);
+        if (missing.length && b.dynamic_attributes !== undefined) return invalid(missing);
         next.dynamic_attributes = { ...kept, ...cleaned.values };
       }
-      next.name = deriveName(next.category_id, next.dynamic_attributes, next.sku);
+      Object.assign(next, nameFields(next.dynamic_attributes, next.sku));
       return HttpResponse.json({
         ...saveItem(next),
         warnings: [],
@@ -2440,6 +2518,8 @@ export const handlers: RequestHandler[] = [
         user_role: me().active_role,
         branch_id: me().working_branch?.id ?? null,
         branch_name: me().working_branch?.name ?? null,
+        location_id: me().working_branch?.id ?? null,
+        location_name: me().working_branch?.name ?? null,
         action: 'shortfall_resolved',
         target_type: 'dispatch_line',
         target_ref: row.dispatch_reference,
@@ -3242,25 +3322,85 @@ export const handlers: RequestHandler[] = [
     }),
   ),
 
-  // ---- Branch adjustment requests (contract 1.1.0). Minimal: the screens are F18.1; a decision posts no stock here. ----
+  // ---- Branch adjustment requests (contract 1.1.0, B16.1; screens F18.1). Filing changes no stock; approval posts it. ----
   http.get(
     '/api/v1/branch-adjustments/',
     authed(({ request }) => {
-      if (mockSession.role === 'warehouse_admin' || mockSession.role === 'central_warehouse')
-        return forbidden();
+      if (!branchAdjustAllowed()) return forbidden();
       const status = new URL(request.url).searchParams.get('status');
-      return page(
-        [...mockStore.branchAdjustments].reverse().filter((r) => !status || r.status === status),
+      return paged(
+        request,
+        [...mockStore.branchAdjustments]
+          .reverse()
+          .filter(inAdjustScope)
+          .filter((r) => !status || r.status === status),
       );
     }),
   ),
   post(
     '/api/v1/branch-adjustments/',
     writeAuthed(async ({ request }) => {
-      if (mockSession.role === 'warehouse_admin' || mockSession.role === 'central_warehouse')
-        return forbidden();
+      if (!me().permissions.includes('adjustments.request')) return forbidden();
       const b = await readJson(request);
-      const branch = d.branches.find((x) => x.id === (me().working_branch?.id ?? d.branchA.id))!;
+      const errors: S['Error']['errors'] = [];
+      const kinds = ['damage', 'loss', 'found', 'count_correction', 'reversal'];
+      if (!kinds.includes(String(b.reason_type)))
+        errors.push({ field: 'reason_type', message: 'Choose a reason type.' });
+      const reason = text(b.reason, '').trim();
+      if (!reason) errors.push({ field: 'reason', message: 'Give a reason.' });
+      // A reversal takes its branch from the adjustment it reverses.
+      const reversed = byId(mockStore.branchAdjustments, b.reverses_id);
+      const branch =
+        b.reason_type === 'reversal' && reversed && me().all_branches
+          ? mockStore.branches.find((x) => x.id === reversed.branch_id)
+          : me().all_branches
+            ? mockStore.branches.find((x) => x.id === b.branch_id && x.kind === 'branch')
+            : mockStore.branches.find((x) => x.id === me().working_branch?.id);
+      if (!branch) errors.push({ field: 'branch_id', message: 'Choose a branch.' });
+      const reversal = b.reason_type === 'reversal';
+      const lines: S['BranchAdjustmentRequest']['lines'] = [];
+      let original: S['BranchAdjustmentRequest'] | undefined;
+      if (reversal) {
+        original = byId(mockStore.branchAdjustments, b.reverses_id);
+        if (!original || (branch && original.branch_id !== branch.id))
+          errors.push({ field: 'reverses_id', message: 'Choose an adjustment to reverse.' });
+        else if (original.status !== 'approved' || original.reason_type === 'reversal')
+          return err(
+            409,
+            'conflict',
+            'Only an approved adjustment can be reversed, and a reversal cannot.',
+          );
+        else if (
+          mockStore.branchAdjustments.some(
+            (r) => r.reverses_id === original!.id && r.status !== 'rejected',
+          )
+        )
+          return err(409, 'conflict', 'This adjustment already has a reversal.');
+      } else {
+        const sent = (Array.isArray(b.lines) ? b.lines : []) as Record<string, unknown>[];
+        if (sent.length === 0) errors.push({ field: 'lines', message: 'Add at least one item.' });
+        const count = b.reason_type === 'count_correction';
+        sent.forEach((l, i) => {
+          const item = byId(mockStore.items, l.item_id);
+          const q = count ? l.counted_quantity : l.quantity;
+          if (!item) errors.push({ field: `lines.${i}.item_id`, message: 'Choose an item.' });
+          else if (!Number.isInteger(q) || (q as number) < (count ? 0 : 1))
+            errors.push({
+              field: `lines.${i}.${count ? 'counted_quantity' : 'quantity'}`,
+              message: 'Enter a whole number.',
+            });
+          else
+            lines.push({
+              id: i + 1,
+              item_id: item.id,
+              sku: item.sku,
+              item_name: item.name,
+              quantity: count ? null : (q as number),
+              counted_quantity: count ? (q as number) : null,
+            });
+        });
+      }
+      if (errors.length || !branch) return invalid(errors);
       const id = mockStore.branchAdjustments.length + 1;
       const row: S['BranchAdjustmentRequest'] = {
         id,
@@ -3268,11 +3408,11 @@ export const handlers: RequestHandler[] = [
         branch_id: branch.id,
         branch_name: branch.name,
         reason_type: b.reason_type as S['BranchAdjustmentRequest']['reason_type'],
-        reason: text(b.reason, ''),
+        reason,
         status: 'pending',
-        reverses_id: typeof b.reverses_id === 'number' ? b.reverses_id : null,
-        reverses_reference: null,
-        lines: [],
+        reverses_id: original?.id ?? null,
+        reverses_reference: original?.reference ?? null,
+        lines,
         requested_by: me().user.login_id,
         requested_role: mockSession.role,
         created_at: d.t,
@@ -3285,34 +3425,74 @@ export const handlers: RequestHandler[] = [
   http.get(
     '/api/v1/branch-adjustments/:id/',
     authed(({ params }) => {
-      if (mockSession.role === 'warehouse_admin' || mockSession.role === 'central_warehouse')
-        return forbidden();
+      if (!branchAdjustAllowed()) return forbidden();
       const row = byId(mockStore.branchAdjustments, params.id);
-      return row ? HttpResponse.json(row) : notFound();
+      return row && inAdjustScope(row) ? HttpResponse.json(row) : notFound();
     }),
   ),
   post(
     '/api/v1/branch-adjustments/:id/decision/',
     writeAuthed(async ({ params, request }) => {
-      if (mockSession.role !== 'super_admin' && mockSession.role !== 'branch_admin')
-        return forbidden();
+      if (!me().permissions.includes('adjustments.approve')) return forbidden();
       const row = byId(mockStore.branchAdjustments, params.id);
-      if (!row) return notFound();
+      if (!row || !inAdjustScope(row)) return notFound();
+      const self = row.requested_by === me().user.login_id;
+      if (self && !me().all_branches)
+        return err(403, 'forbidden', 'You cannot decide your own request.');
       if (row.status !== 'pending')
         return err(409, 'conflict', 'This request was already decided.');
       const b = await readJson(request);
       if (b.decision !== 'approved' && b.decision !== 'rejected')
         return invalid([{ field: 'decision', message: 'Choose approved or rejected.' }]);
+      const note = text(b.note, '').trim();
+      if (b.decision === 'rejected' && !note)
+        return invalid([{ field: 'note', message: 'Give a reason for rejecting.' }]);
+      let posted: { item_id: number; delta: number }[] = [];
+      if (b.decision === 'approved') {
+        const original = row.reverses_id
+          ? byId(mockStore.branchAdjustments, row.reverses_id)
+          : undefined;
+        posted = original
+          ? (adjustDeltas.get(original.id) ?? []).map((x) => ({ ...x, delta: -x.delta }))
+          : row.lines.map((l) => {
+              const on = stockRow(row.branch_id, byId(mockStore.items, l.item_id)!).on_hand;
+              const delta =
+                row.reason_type === 'count_correction'
+                  ? (l.counted_quantity ?? 0) - on
+                  : row.reason_type === 'found'
+                    ? (l.quantity ?? 0)
+                    : -(l.quantity ?? 0);
+              return { item_id: l.item_id, delta };
+            });
+        const short = posted.findIndex((x) => {
+          const sr = stockRow(row.branch_id, byId(mockStore.items, x.item_id)!);
+          return sr.on_hand + x.delta < sr.reserved;
+        });
+        if (short >= 0)
+          return err(409, 'insufficient_stock', 'Stock cannot go below what is reserved.', [
+            {
+              field: `lines.${short}.quantity`,
+              message: 'Stock cannot go below what is reserved.',
+            },
+          ]);
+        posted.forEach((x) => {
+          const sr = stockRow(row.branch_id, byId(mockStore.items, x.item_id)!);
+          sr.on_hand += x.delta;
+          sr.available = sr.on_hand - sr.reserved;
+        });
+        adjustDeltas.set(row.id, posted);
+      }
       row.status = b.decision;
       row.decision = {
         decision: b.decision,
-        note: text(b.note, ''),
+        note,
         decided_by: me().user.login_id,
         decided_role: mockSession.role,
         decided_at: d.t,
-        is_self_approval: row.requested_by === me().user.login_id,
-        adjustment_id: null,
-        adjustment_reference: null,
+        is_self_approval: self,
+        adjustment_id: b.decision === 'approved' ? 900 + row.id : null,
+        adjustment_reference:
+          b.decision === 'approved' ? `ADJ-${String(900 + row.id).padStart(6, '0')}` : null,
       };
       return HttpResponse.json(row);
     }),

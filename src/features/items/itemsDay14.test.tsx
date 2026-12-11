@@ -47,13 +47,15 @@ describe('item form (F13.8, F13.9)', () => {
     expect(sent.seen).toHaveLength(0);
   });
 
-  it('creates the Draft with only category, attributes and range, then shows the derived name', async () => {
+  it('creates the Draft with only category, attributes and range, then shows the display name', async () => {
     const sent = capture('post', '/api/v1/items/', () => HttpResponse.json({}, { status: 500 }));
     server.use(sent.handler);
     renderApp('/items/new', { as: 'super_admin' });
     await screen.findByRole('option', { name: 'Category One' });
     type('Category', '1');
     await screen.findByLabelText('Model');
+    type('Name', 'Lamp');
+    type('Brand', 'Brightly');
     type('Model', 'X-9');
     type('Size (cm)', '12');
     type('Variant', 'beta');
@@ -63,24 +65,32 @@ describe('item form (F13.8, F13.9)', () => {
     await waitFor(() => expect(sent.seen).toHaveLength(1));
     expect(sent.seen[0].body).toEqual({
       category_id: 1,
-      dynamic_attributes: { model_name: 'X-9', size_cm: 12, variant: 'beta' },
+      dynamic_attributes: {
+        name: 'Lamp',
+        brand: 'Brightly',
+        model_name: 'X-9',
+        size_cm: 12,
+        variant: 'beta',
+      },
       min_price: '1200.50',
       max_price: '1500.00',
     });
   });
 
-  it('saves for real in the mock: the name is derived and shown on the item page, with the add-a-picture prompt', async () => {
+  it('saves for real in the mock: the typed Name and Brand are shown on the item page, with the add-a-picture prompt', async () => {
     renderApp('/items/new', { as: 'super_admin' });
     await screen.findByRole('option', { name: 'Category One' });
     type('Category', '1');
     await screen.findByLabelText('Model');
+    type('Name', 'Lamp');
+    type('Brand', 'Brightly');
     type('Model', 'X-9');
     type('Size (cm)', '12');
     type('Variant', 'beta');
     click('Save as Draft');
-    expect(await h1('Category One X-9 beta 12')).toBeTruthy();
+    expect(await h1('Brightly Lamp')).toBeTruthy();
     expect(where()).toMatch(/^\/items\/\d+$/);
-    expect(screen.getByText('Category One X-9 beta 12 was saved as a Draft.')).toBeTruthy();
+    expect(screen.getByText('Brightly Lamp was saved as a Draft.')).toBeTruthy();
     expect(screen.getByText(/Add a picture to activate this item/)).toBeTruthy();
     expect(screen.getByText('No price yet')).toBeTruthy();
   });
@@ -131,7 +141,7 @@ describe('items list and set-minimum flag (F14.15)', () => {
     const sent = capture('patch', '/api/v1/items/1/', () => HttpResponse.json({}, { status: 500 }));
     server.use(sent.handler);
     renderApp('/items/1', { as: 'warehouse_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     expect(await screen.findByText(/has a price but no minimum/)).toBeTruthy();
     // saving the details with the minimum still empty is allowed (the server decides)
     click('Save changes');
@@ -143,7 +153,7 @@ describe('items list and set-minimum flag (F14.15)', () => {
 describe('item detail (F14.5) and price by branch (F14.6)', () => {
   it('shows specs, stock per branch, other locations, history and the price section to a price manager; axe clean', async () => {
     const { container } = renderApp('/items/1', { as: 'super_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     expect((await screen.findAllByText('Type A')).length).toBeGreaterThan(0);
     expect(await screen.findByRole('table', { name: 'Stock of this item' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Stock by location' })).toBeTruthy();
@@ -162,7 +172,7 @@ describe('item detail (F14.5) and price by branch (F14.6)', () => {
     );
     server.use(sent.handler);
     renderApp('/items/1', { as: 'super_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     await screen.findByText('No branch has its own price.');
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Kumasi Branch' }));
     click('Save branch prices');
@@ -195,7 +205,7 @@ describe('item detail (F14.5) and price by branch (F14.6)', () => {
     );
     server.use(sent.handler);
     renderApp('/items/1', { as: 'warehouse_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Accra Branch' }));
     type('Reason for the different price', 'Local');
     click('Save branch prices');
@@ -205,7 +215,7 @@ describe('item detail (F14.5) and price by branch (F14.6)', () => {
 
   it('a Branch Admin sees only the own-branch range: minimum and list price, no branch table, no form', async () => {
     renderApp('/items/1', { as: 'branch_admin' });
-    await h1('Item One');
+    await h1('Acme Item One');
     expect(await screen.findByRole('heading', { level: 2, name: 'Price' })).toBeTruthy();
     expect(
       screen.getAllByText(/List price GHS 1250.00 · Minimum GHS 1000.00/).length,
@@ -217,7 +227,7 @@ describe('item detail (F14.5) and price by branch (F14.6)', () => {
 
   it('Front Staff see the list price and never a minimum', async () => {
     renderApp('/items/1', { as: 'front_staff' });
-    await h1('Item One');
+    await h1('Acme Item One');
     await screen.findByRole('heading', { level: 2, name: 'Price' });
     expect(screen.getAllByText('List price GHS 1250.00').length).toBeGreaterThan(0);
     expect(screen.queryByText(/Minimum/)).toBeNull();
@@ -226,13 +236,13 @@ describe('item detail (F14.5) and price by branch (F14.6)', () => {
 
   it('a draft item without a picture carries the add-a-picture prompt; an active one does not', async () => {
     renderApp('/items/2', { as: 'super_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     expect(await screen.findByText(/Add a picture to activate this item/)).toBeTruthy();
   });
 
   it('the item picture upload stays on the detail page', async () => {
     renderApp('/items/2', { as: 'warehouse_admin' });
-    await h1('Item Two');
+    await h1('Acme Item Two');
     expect(await screen.findByLabelText('Add a picture')).toBeTruthy();
   });
 });

@@ -9,6 +9,7 @@ const stockBranch = {
   id: 2,
   kind: 'branch',
   branch_type: 'branch',
+  location_type: 'branch',
   code: 'ACC',
   name: 'Accra Branch',
   is_active: true,
@@ -70,6 +71,8 @@ async function setup(page: Page, permissions: S['Me']['permissions'] = ['find.us
         {
           branch_id: 3,
           branch_name: 'Kumasi Branch',
+          location_id: 3,
+          location_name: 'Kumasi Branch',
           kind: 'branch',
           quantity: 5,
           max_price: '1250.00',
@@ -77,6 +80,8 @@ async function setup(page: Page, permissions: S['Me']['permissions'] = ['find.us
         {
           branch_id: 4,
           branch_name: 'Takoradi Branch With A Rather Long Name',
+          location_id: 4,
+          location_name: 'Takoradi Branch With A Rather Long Name',
           kind: 'branch',
           quantity: 0,
           max_price: '1250.00',

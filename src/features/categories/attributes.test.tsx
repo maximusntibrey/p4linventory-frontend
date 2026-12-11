@@ -33,7 +33,15 @@ describe('Attribute manager', () => {
     const { container } = renderApp(PATH, { as: 'super_admin' });
     await h1();
     await screen.findByText('Length (cm)');
-    expect(names()).toEqual(['Model', 'Length (cm)', 'Type', 'Part number (MPN)', 'Variant']);
+    expect(names()).toEqual([
+      'Name',
+      'Brand',
+      'Model',
+      'Length (cm)',
+      'Type',
+      'Part number (MPN)',
+      'Variant',
+    ]);
     const type_ = rowOf('Type');
     expect(within(type_).getByText('Choose one')).toBeTruthy();
     expect(within(type_).getByText('Type E, Type F')).toBeTruthy();
@@ -43,6 +51,22 @@ describe('Attribute manager', () => {
     expect(within(type_).getByText('Edit')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to categories' })).toBeTruthy();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('Name and Brand are built in: shown as locked, with no Edit and no Deactivate; others keep them', async () => {
+    renderApp(PATH, { as: 'super_admin' });
+    await h1();
+    await screen.findByText('Length (cm)');
+    for (const locked of ['Name', 'Brand']) {
+      const row = rowOf(locked);
+      expect(within(row).getByText('Built in, locked')).toBeTruthy();
+      expect(within(row).getByText('Cannot be edited or removed')).toBeTruthy();
+      expect(within(row).queryByRole('button', { name: `Edit ${locked}` })).toBeNull();
+      expect(within(row).queryByRole('button', { name: `Deactivate ${locked}` })).toBeNull();
+      expect(within(row).getByRole('button', { name: `Move ${locked} down` })).toBeTruthy();
+    }
+    expect(within(rowOf('Model')).getByRole('button', { name: 'Edit Model' })).toBeTruthy();
+    expect(within(rowOf('Model')).getByRole('button', { name: 'Deactivate Model' })).toBeTruthy();
   });
 
   it('Warehouse Admin can open it; Branch Admin and Front Staff get the 403 page and no controls', async () => {
@@ -225,7 +249,7 @@ describe('Attribute manager', () => {
     renderApp(PATH, { as: 'super_admin' });
     await screen.findByText('Length (cm)');
     expect(
-      (screen.getByRole('button', { name: 'Move Model up' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'Move Name up' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(
       (screen.getByRole('button', { name: 'Move Variant down' }) as HTMLButtonElement).disabled,
@@ -233,14 +257,26 @@ describe('Attribute manager', () => {
     const i = ids();
     click('Move Variant up');
     await waitFor(() =>
-      expect(names()).toEqual(['Model', 'Length (cm)', 'Type', 'Variant', 'Part number (MPN)']),
+      expect(names()).toEqual([
+        'Name',
+        'Brand',
+        'Model',
+        'Length (cm)',
+        'Type',
+        'Variant',
+        'Part number (MPN)',
+      ]),
     );
-    expect(seen).toEqual([{ ids: [i.model, i.length_cm, i.type, i.variant, i.mpn] }]);
-    await waitFor(() => expect(announced()).toBe('Variant moved up to position 4 of 5.'));
+    expect(seen).toEqual([
+      { ids: [i.name, i.brand, i.model, i.length_cm, i.type, i.variant, i.mpn] },
+    ]);
+    await waitFor(() => expect(announced()).toBe('Variant moved up to position 6 of 7.'));
     click('Move Model down');
-    await waitFor(() => expect(names()[0]).toBe('Length (cm)'));
-    expect(seen[1]).toEqual({ ids: [i.length_cm, i.model, i.type, i.variant, i.mpn] });
-    await waitFor(() => expect(announced()).toBe('Model moved down to position 2 of 5.'));
+    await waitFor(() => expect(names()[2]).toBe('Length (cm)'));
+    expect(seen[1]).toEqual({
+      ids: [i.name, i.brand, i.length_cm, i.model, i.type, i.variant, i.mpn],
+    });
+    await waitFor(() => expect(announced()).toBe('Model moved down to position 4 of 7.'));
     // the row moved in the DOM; focus is put back on the same button for the next press
     await waitFor(() =>
       expect(document.activeElement?.getAttribute('data-move')).toBe(`${i.model}-down`),
@@ -319,5 +355,5 @@ describe('Attribute manager', () => {
 
 /** The mock's attribute ids for the Category Three category (they follow the seed order in mocks/data.ts). */
 function ids() {
-  return { model: 14, length_cm: 15, type: 16, mpn: 17, variant: 18 };
+  return { name: 1030, brand: 1031, model: 14, length_cm: 15, type: 16, mpn: 17, variant: 18 };
 }

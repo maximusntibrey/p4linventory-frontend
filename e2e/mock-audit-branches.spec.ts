@@ -28,7 +28,7 @@ test('a Normal Branch and a second Warehouse can both be created; the type is re
   page,
 }) => {
   await signIn(page, LOGINS.super_admin);
-  await goTo(page, 'Branches');
+  await goTo(page, 'Branches and warehouses');
   await expect(
     page.getByRole('heading', { level: 1, name: 'Branches and warehouses' }),
   ).toBeVisible();
