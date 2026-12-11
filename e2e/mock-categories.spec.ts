@@ -70,10 +70,20 @@ test('attribute manager: add a select attribute, reorder with Up and keep focus,
     page.getByRole('heading', { level: 1, name: 'Attributes of Category Three' }),
   ).toBeVisible();
   await expect(page.getByRole('table', { name: 'Attributes' })).toBeVisible();
-  // Name and Brand are built in (B18.1): marked in words, no Edit, no Deactivate.
+  // Name and Brand are built in (B18.1): marked in words, Edit but no Deactivate (owner 2026-12-11).
   await expect(page.getByText('Built in, locked')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Edit Name' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Deactivate Brand' })).toHaveCount(0);
+  await tall(page, 'Edit Name');
+  await page.getByRole('button', { name: 'Edit Name' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Edit Name' })).toBeVisible();
+  await expect(page.getByLabel('Attribute name')).toBeDisabled();
+  await expect(page.getByLabel('Needed to activate an item')).toBeDisabled();
+  expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
+  await page.getByLabel('Unit').fill('chars');
+  await page.getByRole('button', { name: 'Save attribute' }).click();
+  await expect(page.getByText('Attribute saved.')).toBeVisible();
+  await expect(page.getByRole('row', { name: /Name/ }).first()).toContainText('chars');
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
 
   await page.getByRole('button', { name: 'Add an attribute' }).click();

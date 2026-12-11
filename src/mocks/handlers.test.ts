@@ -723,7 +723,23 @@ describe('categories and attributes (contract 0.9.0)', () => {
     const weak = await call('PATCH', path, { name: 'Title', required: false, is_active: false });
     expect(weak.status).toBe(400);
     expect(await errorFields(weak)).toEqual(['name', 'required', 'is_active']);
-    expect((await call('PATCH', path, { unit: 'x' })).status).toBe(200);
+    const ok = await call('PATCH', path, {
+      unit: 'x',
+      help_text: 'h',
+      is_searchable: true,
+      show_in_list: true,
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({
+      unit: 'x',
+      help_text: 'h',
+      is_searchable: true,
+      show_in_list: true,
+      is_locked: true,
+      required: true,
+      is_active: true,
+    });
+    expect((await call('PATCH', path, { data_type: 'number' })).status).toBe(400);
     const again = await call('POST', '/api/v1/categories/3/attributes/', {
       internal_key: 'label',
       name: 'brand',

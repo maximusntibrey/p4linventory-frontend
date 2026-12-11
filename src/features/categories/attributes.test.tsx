@@ -53,20 +53,66 @@ describe('Attribute manager', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('Name and Brand are built in: shown as locked, with no Edit and no Deactivate; others keep them', async () => {
+  it('Name and Brand are built in: shown as locked, with Edit but no Deactivate; others keep both', async () => {
     renderApp(PATH, { as: 'super_admin' });
     await h1();
     await screen.findByText('Length (cm)');
     for (const locked of ['Name', 'Brand']) {
       const row = rowOf(locked);
       expect(within(row).getByText('Built in, locked')).toBeTruthy();
-      expect(within(row).getByText('Cannot be edited or removed')).toBeTruthy();
-      expect(within(row).queryByRole('button', { name: `Edit ${locked}` })).toBeNull();
+      expect(within(row).getByRole('button', { name: `Edit ${locked}` })).toBeTruthy();
       expect(within(row).queryByRole('button', { name: `Deactivate ${locked}` })).toBeNull();
+      expect(within(row).queryByRole('button', { name: `Activate ${locked}` })).toBeNull();
       expect(within(row).getByRole('button', { name: `Move ${locked} down` })).toBeTruthy();
     }
     expect(within(rowOf('Model')).getByRole('button', { name: 'Edit Model' })).toBeTruthy();
     expect(within(rowOf('Model')).getByRole('button', { name: 'Deactivate Model' })).toBeTruthy();
+  });
+
+  it('editing a locked attribute: name, required and active stay disabled with the reason; only the allowed fields are saved; axe clean', async () => {
+    const { container } = renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Length (cm)');
+    const sent = capture('patch', '/api/v1/categories/:id/attributes/:attrId/', () =>
+      HttpResponse.json(attr({ internal_key: 'name', name: 'Name', is_locked: true })),
+    );
+    server.use(sent.handler);
+    click('Edit Name');
+    await screen.findByRole('heading', { name: 'Edit Name' });
+    const name = screen.getByLabelText('Attribute name') as HTMLInputElement;
+    expect(name.disabled).toBe(true);
+    expect((screen.getByLabelText('Needed to activate an item') as HTMLInputElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getAllByText(/Built in, locked/).length).toBeGreaterThan(1);
+    expect(screen.queryByLabelText('Options')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Deactivate Name' })).toBeNull();
+    for (const label of ['Unit', 'Help text', 'Searchable', 'Show in the items list']) {
+      expect((screen.getByLabelText(label) as HTMLInputElement).disabled).toBe(false);
+    }
+    expect(await axe(container)).toHaveNoViolations();
+    type('Unit', 'chars');
+    type('Help text', 'The item name.');
+    fireEvent.click(screen.getByLabelText('Searchable'));
+    click('Save attribute');
+    await waitFor(() => expect(sent.seen).toHaveLength(1));
+    const body = sent.seen[0].body as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(
+      ['help_text', 'is_searchable', 'show_in_list', 'unit'].sort(),
+    );
+    expect(body).toMatchObject({ unit: 'chars', help_text: 'The item name.' });
+    expect(await screen.findByText('Attribute saved.')).toBeTruthy();
+  });
+
+  it('the locked-attribute dialog works by keyboard: the Edit button is a tab stop and Cancel closes it', async () => {
+    renderApp(PATH, { as: 'super_admin' });
+    await screen.findByText('Length (cm)');
+    const edit = within(rowOf('Brand')).getByRole('button', { name: 'Edit Brand' });
+    edit.focus();
+    expect(document.activeElement).toBe(edit);
+    fireEvent.click(edit);
+    await screen.findByRole('heading', { name: 'Edit Brand' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('heading', { name: 'Edit Brand' })).toBeNull();
   });
 
   it('Warehouse Admin can open it; Branch Admin and Front Staff get the 403 page and no controls', async () => {
