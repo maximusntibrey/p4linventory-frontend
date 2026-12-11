@@ -76,6 +76,7 @@ describe('role menu (F13.2)', () => {
           'Assign to branches',
           'Assignments',
           'Adjust stock',
+          'Branch adjustments',
           'Transfer stock',
           'Price requests',
           'Reports',

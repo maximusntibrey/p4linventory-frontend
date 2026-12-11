@@ -104,6 +104,11 @@ const UsersPage = lazy(() =>
 const StockPage = lazy(() =>
   import('./features/stock/StockPage').then((m) => ({ default: m.StockPage })),
 );
+const BranchAdjustmentsPage = lazy(() =>
+  import('./features/branchAdjustments/BranchAdjustmentsPage').then((m) => ({
+    default: m.BranchAdjustmentsPage,
+  })),
+);
 const AdjustmentsPage = lazy(() =>
   import('./features/warehouse/AdjustmentsPage').then((m) => ({ default: m.AdjustmentsPage })),
 );
@@ -282,6 +287,14 @@ export function AppRoutes() {
               element={
                 <RequirePermission permission="warehouse.adjust">
                   <AdjustmentsPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="branch-adjustments"
+              element={
+                <RequirePermission permission={['adjustments.request', 'adjustments.approve']}>
+                  <BranchAdjustmentsPage />
                 </RequirePermission>
               }
             />

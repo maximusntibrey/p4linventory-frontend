@@ -41,6 +41,14 @@ const actionEntries: { permission: Me['permissions'][number]; entry: Entry }[] =
     entry: { key: 'adjust', label: 'Adjust stock', path: '/adjustments' },
   },
   {
+    permission: 'adjustments.request',
+    entry: { key: 'branch_adjust', label: 'Branch adjustments', path: '/branch-adjustments' },
+  },
+  {
+    permission: 'adjustments.approve',
+    entry: { key: 'branch_adjust', label: 'Branch adjustments', path: '/branch-adjustments' },
+  },
+  {
     permission: 'transfers.branch_to_branch',
     entry: { key: 'transfer', label: 'Transfer stock', path: '/transfers/new' },
   },
@@ -73,6 +81,7 @@ const sectionOf: Record<string, Section> = {
   find: 'Stock',
   receive: 'Stock',
   adjust: 'Stock',
+  branch_adjust: 'Stock',
   transfer: 'Stock',
   shortfalls: 'Stock',
   sell: 'Sales',
