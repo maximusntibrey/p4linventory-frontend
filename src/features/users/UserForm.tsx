@@ -56,7 +56,7 @@ export function UserForm({ user, pending, error, onSubmit, submitLabel }: Props)
   });
   const locations = useQuery({
     queryKey: ['branches', 'locations'],
-    queryFn: () => api('get', '/api/v1/branches/', { query: { is_active: true, page_size: 100 } }),
+    queryFn: () => api('get', '/api/v1/locations/', { query: { is_active: true, page_size: 100 } }),
   });
   const rulesQuery = useAssignmentRules();
   const rules = rulesQuery.data;
@@ -75,7 +75,7 @@ export function UserForm({ user, pending, error, onSubmit, submitLabel }: Props)
   const mustHaveLocation = !!rules && locationRequired(rules, picked);
   const allLocations = locations.data ? rowsOf(locations.data) : [];
   const shownLocations =
-    kinds && kinds.size > 0 ? allLocations.filter((l) => kinds.has(l.branch_type)) : allLocations;
+    kinds && kinds.size > 0 ? allLocations.filter((l) => kinds.has(l.location_type)) : allLocations;
   const kindWords = kinds && kinds.size > 0 ? [...kinds].join(' or ') : '';
   const server = error instanceof ApiError ? error : undefined;
   const roleError =

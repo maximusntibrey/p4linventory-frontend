@@ -19,7 +19,7 @@ export function GoodsReceiptList() {
   const warehouses = useQuery({
     queryKey: ['goods-receipts', 'warehouses'],
     queryFn: () =>
-      api('get', '/api/v1/branches/', { query: { kind: 'warehouse', page_size: 100 } }),
+      api('get', '/api/v1/locations/', { query: { kind: 'warehouse', page_size: 100 } }),
   });
   const list = useQuery({
     placeholderData: (prev) => prev,

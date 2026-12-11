@@ -27,9 +27,9 @@ import { Forbidden } from '../../pages/Forbidden';
 import { BranchTypeBadge, BRANCH_TYPE_OPTIONS } from './BranchType';
 
 type Branch = components['schemas']['Branch'];
-type BranchType = Branch['branch_type'];
+type BranchType = Branch['location_type'];
 type TypeFilter = BranchType | 'all';
-type Values = { code: string; name: string; branch_type: BranchType | '' };
+type Values = { code: string; name: string; location_type: BranchType | '' };
 
 function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boolean) => void }) {
   const qc = useQueryClient();
@@ -44,17 +44,17 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
     defaultValues: {
       code: branch?.code ?? '',
       name: branch?.name ?? '',
-      branch_type: branch?.branch_type ?? '',
+      location_type: branch?.location_type ?? '',
     },
   });
   const save = useMutation({
     mutationFn: (v: Values) => {
       // The type is required in the form, so a value is always chosen here.
-      const body = { code: v.code, name: v.name, branch_type: v.branch_type as BranchType };
+      const body = { code: v.code, name: v.name, location_type: v.location_type as BranchType };
       const idempotencyKey = keys.forAction(`${branch?.id ?? 'new'}:${JSON.stringify(body)}`);
       return branch
-        ? api('patch', '/api/v1/branches/{id}/', { path: { id: branch.id }, body, idempotencyKey })
-        : api('post', '/api/v1/branches/', { body, idempotencyKey });
+        ? api('patch', '/api/v1/locations/{id}/', { path: { id: branch.id }, body, idempotencyKey })
+        : api('post', '/api/v1/locations/', { body, idempotencyKey });
     },
     onSuccess: async () => {
       keys.done();
@@ -90,7 +90,7 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
         />
         <Controller
           control={control}
-          name="branch_type"
+          name="location_type"
           rules={{ required: 'Choose a location type.' }}
           render={({ field }) => (
             <SegmentedControl<BranchType | ''>
@@ -101,7 +101,11 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
               value={field.value}
               onValueChange={field.onChange}
               options={BRANCH_TYPE_OPTIONS}
-              error={errors.branch_type?.message ?? server?.fieldError('branch_type')}
+              error={
+                errors.location_type?.message ??
+                server?.fieldError('location_type') ??
+                server?.fieldError('branch_type')
+              }
             />
           )}
         />
@@ -136,19 +140,19 @@ export function BranchesPage() {
   const list = useQuery({
     queryKey: ['branches', 'list', page, type],
     queryFn: () =>
-      api('get', '/api/v1/branches/', {
-        query: { page, branch_type: type === 'all' ? undefined : type },
+      api('get', '/api/v1/locations/', {
+        query: { page, location_type: type === 'all' ? undefined : type },
       }),
   });
   const toggle = useMutation({
     mutationFn: ({ branch, activate }: { branch: Branch; activate: boolean }) => {
       const idempotencyKey = keys.forAction(`${activate}:${branch.id}`);
       return activate
-        ? api('post', '/api/v1/branches/{id}/activate/', {
+        ? api('post', '/api/v1/locations/{id}/activate/', {
             path: { id: branch.id },
             idempotencyKey,
           })
-        : api('post', '/api/v1/branches/{id}/deactivate/', {
+        : api('post', '/api/v1/locations/{id}/deactivate/', {
             path: { id: branch.id },
             idempotencyKey,
           });
@@ -172,7 +176,7 @@ export function BranchesPage() {
       ),
     },
     { id: 'code', header: 'Code', cell: (b) => b.code },
-    { id: 'type', header: 'Type', cell: (b) => <BranchTypeBadge type={b.branch_type} /> },
+    { id: 'type', header: 'Type', cell: (b) => <BranchTypeBadge type={b.location_type} /> },
     {
       id: 'status',
       header: 'Status',

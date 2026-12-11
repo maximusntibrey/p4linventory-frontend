@@ -28,7 +28,7 @@ const menu = [
   { key: 'home', label: 'Home', path: '/' },
   { key: 'items', label: 'Items', path: '/items' },
   { key: 'warehouse', label: 'Warehouse', path: '/warehouse' },
-  { key: 'branches', label: 'Branches', path: '/branches' },
+  { key: 'branches', label: 'Branches and warehouses', path: '/branches' },
   { key: 'users', label: 'Users', path: '/users' },
 ] satisfies S['Me']['menu'];
 const fsMenu = [
@@ -41,6 +41,7 @@ export const branches = [
     id: 1,
     kind: 'warehouse',
     branch_type: 'warehouse',
+    location_type: 'warehouse',
     code: 'WH',
     name: 'Central Warehouse',
     is_active: true,
@@ -49,6 +50,7 @@ export const branches = [
     id: 2,
     kind: 'branch',
     branch_type: 'branch',
+    location_type: 'branch',
     code: 'ACC',
     name: 'Accra Branch',
     is_active: true,
@@ -57,6 +59,7 @@ export const branches = [
     id: 3,
     kind: 'branch',
     branch_type: 'branch',
+    location_type: 'branch',
     code: 'KUM',
     name: 'Kumasi Branch',
     is_active: true,
@@ -195,7 +198,7 @@ export async function stubData(page: Page) {
     recent_activity: [],
   } satisfies S['Dashboard'];
   await page.route('**/api/v1/dashboard/', (route) => route.fulfill({ json: dashboard }));
-  await page.route('**/api/v1/branches/**', (route) => {
+  await page.route('**/api/v1/locations/**', (route) => {
     const url = new URL(route.request().url());
     const kind = url.searchParams.get('kind');
     return route.fulfill({

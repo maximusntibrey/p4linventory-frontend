@@ -20,7 +20,7 @@ describe('api client', () => {
 
   it('sends path params and query', async () => {
     mockSession.loggedIn = true;
-    const b = await api('get', '/api/v1/branches/{id}/', { path: { id: 2 } });
+    const b = await api('get', '/api/v1/locations/{id}/', { path: { id: 2 } });
     expect(b.name).toBe('Accra Branch');
     let seen = '';
     server.use(
@@ -295,7 +295,7 @@ describe('api client', () => {
 describe('Idempotency-Key (contract v0.1.1)', () => {
   it('is sent on keyed calls and the mock accepts them', async () => {
     mockSession.loggedIn = true;
-    const branch = await api('post', '/api/v1/branches/', {
+    const branch = await api('post', '/api/v1/locations/', {
       body: { code: 'TMA', name: 'Tema Branch', branch_type: 'branch' },
       idempotencyKey: newIdempotencyKey(),
     });
@@ -306,7 +306,7 @@ describe('Idempotency-Key (contract v0.1.1)', () => {
     mockSession.loggedIn = true;
     const err = await catchError(
       // @ts-expect-error the type demands idempotencyKey on this operation
-      api('post', '/api/v1/branches/', {
+      api('post', '/api/v1/locations/', {
         body: { code: 'TMA', name: 'Tema Branch', branch_type: 'branch' },
       }),
     );

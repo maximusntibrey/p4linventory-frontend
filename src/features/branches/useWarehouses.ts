@@ -7,7 +7,7 @@ export function useWarehouses() {
     queryKey: ['warehouses', 'active'],
     queryFn: async () =>
       rowsOf(
-        await api('get', '/api/v1/branches/', {
+        await api('get', '/api/v1/locations/', {
           query: { kind: 'warehouse', is_active: true, page_size: 100 },
         }),
       ).filter((b) => b.kind === 'warehouse' && b.is_active),

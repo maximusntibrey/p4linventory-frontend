@@ -3,7 +3,7 @@ import type { components } from '../../api';
 import { StatusBadge } from '../../components/ui';
 import type { SegmentOption } from '../../components/ui';
 
-type BranchType = components['schemas']['Branch']['branch_type'];
+type BranchType = components['schemas']['Branch']['location_type'];
 
 export const BRANCH_TYPE_LABEL: Record<BranchType, string> = {
   branch: 'Branch',

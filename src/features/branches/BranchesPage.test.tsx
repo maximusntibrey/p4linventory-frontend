@@ -37,7 +37,7 @@ describe('branches list', () => {
   });
 
   it('when the API answers 403 the 403 page is shown', async () => {
-    server.use(http.get('/api/v1/branches/', () => apiError(403, 'permission_denied', 'No.')));
+    server.use(http.get('/api/v1/locations/', () => apiError(403, 'permission_denied', 'No.')));
     renderApp('/branches', { as: 'super_admin' });
     expect(await screen.findByRole('heading', { level: 1, name: '403: Not allowed' })).toBeTruthy();
   });
@@ -46,7 +46,7 @@ describe('branches list', () => {
     // The top-bar branch filter also reads /branches/ (with kind=branch); only fail the page's own list.
     let failed = false;
     server.use(
-      http.get('/api/v1/branches/', ({ request }) => {
+      http.get('/api/v1/locations/', ({ request }) => {
         if (failed || new URL(request.url).searchParams.has('kind')) return undefined;
         failed = true;
         return HttpResponse.error();
@@ -63,7 +63,7 @@ describe('branches list', () => {
 
 describe('add and edit a branch', () => {
   it('creates a branch with an Idempotency-Key and says it was saved', async () => {
-    const post = capture('post', '/api/v1/branches/', () =>
+    const post = capture('post', '/api/v1/locations/', () =>
       HttpResponse.json({ ...branchA, id: 9, code: 'TAM', name: 'Tamale Branch' }, { status: 201 }),
     );
     server.use(post.handler);
@@ -81,13 +81,15 @@ describe('add and edit a branch', () => {
     expect(post.seen[0].body).toEqual({
       code: 'TAM',
       name: 'Tamale Branch',
-      branch_type: 'branch',
+      location_type: 'branch',
     });
     expect(post.seen[0].key).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('checks required fields before sending', async () => {
-    const post = capture('post', '/api/v1/branches/', () => HttpResponse.json({}, { status: 201 }));
+    const post = capture('post', '/api/v1/locations/', () =>
+      HttpResponse.json({}, { status: 201 }),
+    );
     server.use(post.handler);
     renderApp('/branches', { as: 'super_admin' });
     await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
@@ -102,7 +104,7 @@ describe('add and edit a branch', () => {
 
   it('shows the API field error next to the field, keeps the form, and a retry resends the same key', async () => {
     let n = 0;
-    const post = capture('post', '/api/v1/branches/', () => {
+    const post = capture('post', '/api/v1/locations/', () => {
       n += 1;
       return apiError(400, 'validation_error', 'Check the highlighted fields.', [
         { field: 'code', message: 'A branch with this code exists.' },
@@ -132,7 +134,7 @@ describe('add and edit a branch', () => {
 
   it('a 403 on save is reported in plain words', async () => {
     server.use(
-      capture('post', '/api/v1/branches/', () =>
+      capture('post', '/api/v1/locations/', () =>
         apiError(403, 'permission_denied', 'You cannot add branches.'),
       ).handler,
     );
@@ -148,7 +150,7 @@ describe('add and edit a branch', () => {
   });
 
   it('edits a branch: form is pre-filled and PATCH carries a key', async () => {
-    const patch = capture('patch', '/api/v1/branches/2/', () =>
+    const patch = capture('patch', '/api/v1/locations/2/', () =>
       HttpResponse.json({ ...branchA, name: 'Accra Central' }),
     );
     server.use(patch.handler);
@@ -163,7 +165,7 @@ describe('add and edit a branch', () => {
     expect(patch.seen[0].body).toEqual({
       code: 'ACC',
       name: 'Accra Central',
-      branch_type: 'branch',
+      location_type: 'branch',
     });
     expect(patch.seen[0].key).toBeTruthy();
   });
@@ -171,7 +173,7 @@ describe('add and edit a branch', () => {
 
 describe('deactivate with a confirm step', () => {
   it('nothing is sent until the user confirms, Cancel backs out', async () => {
-    const post = capture('post', '/api/v1/branches/2/deactivate/', () =>
+    const post = capture('post', '/api/v1/locations/2/deactivate/', () =>
       HttpResponse.json({ ...branchA, is_active: false }),
     );
     server.use(post.handler);
@@ -213,7 +215,7 @@ describe('deactivate with a confirm step', () => {
 
   it('a deactivated branch shows Deactivated and an Activate button', async () => {
     server.use(
-      http.get('/api/v1/branches/', () =>
+      http.get('/api/v1/locations/', () =>
         HttpResponse.json({
           count: 1,
           page: 1,

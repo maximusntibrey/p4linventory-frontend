@@ -68,7 +68,7 @@ export function AppShell() {
   const home = useQuery({
     enabled: profile && homeId !== null && !sameAsWorking,
     queryKey: ['branches', 'home', homeId],
-    queryFn: () => api('get', '/api/v1/branches/{id}/', { path: { id: homeId as number } }),
+    queryFn: () => api('get', '/api/v1/locations/{id}/', { path: { id: homeId as number } }),
   });
   const location =
     homeId === null

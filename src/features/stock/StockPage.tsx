@@ -52,7 +52,7 @@ export function StockPage() {
   const locations = useQuery({
     enabled: canPickLocation,
     queryKey: ['stock', 'locations'],
-    queryFn: () => api('get', '/api/v1/branches/', { query: { is_active: true, page_size: 100 } }),
+    queryFn: () => api('get', '/api/v1/locations/', { query: { is_active: true, page_size: 100 } }),
   });
   const list = useQuery({
     placeholderData: (prev) => prev,

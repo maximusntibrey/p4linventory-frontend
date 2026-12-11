@@ -202,7 +202,9 @@ describe('create a user: one-time password shown once', () => {
   it('leaving the screen without Done also drops it', async () => {
     await fillAndSubmit();
     await screen.findByText(OTP_CREATE);
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByText('Branches'));
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByText('Branches and warehouses'),
+    );
     await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
     expect(screen.queryByText(OTP_CREATE)).toBeNull();
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByText('Users'));
@@ -595,7 +597,7 @@ describe('role assignment rules (F17.4, CR14)', () => {
     const post = capture('post', '/api/v1/users/', () => apiError(400, 'validation_error', 'x'));
     server.use(
       post.handler,
-      http.get('/api/v1/branches/', async () => {
+      http.get('/api/v1/locations/', async () => {
         await new Promise((r) => setTimeout(r, 400));
         return HttpResponse.json({
           count: 0,

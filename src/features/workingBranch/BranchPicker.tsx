@@ -25,7 +25,7 @@ export function BranchPicker({ onCancel, onDone }: Props) {
   const list = useQuery({
     queryKey: ['branches', 'pick'],
     queryFn: () =>
-      api('get', '/api/v1/branches/', {
+      api('get', '/api/v1/locations/', {
         query: { kind: 'branch', is_active: true, page_size: 100 },
       }),
   });

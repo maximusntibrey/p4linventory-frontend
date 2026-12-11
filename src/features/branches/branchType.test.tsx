@@ -34,11 +34,11 @@ describe('branch type (contract 0.6.0)', () => {
     expect(within(rowOf('Central Warehouse')).queryByText('Branch')).toBeNull();
   });
 
-  it('filters by type through the branch_type query', async () => {
+  it('filters by type through the location_type query', async () => {
     const seen: (string | null)[] = [];
     server.use(
-      http.get('/api/v1/branches/', ({ request }) => {
-        seen.push(new URL(request.url).searchParams.get('branch_type'));
+      http.get('/api/v1/locations/', ({ request }) => {
+        seen.push(new URL(request.url).searchParams.get('location_type'));
         return undefined;
       }),
     );
@@ -51,7 +51,9 @@ describe('branch type (contract 0.6.0)', () => {
   });
 
   it('the type is required: both types are offered with a description, and saving without one is refused', async () => {
-    const post = capture('post', '/api/v1/branches/', () => HttpResponse.json({}, { status: 201 }));
+    const post = capture('post', '/api/v1/locations/', () =>
+      HttpResponse.json({}, { status: 201 }),
+    );
     server.use(post.handler);
     const { container } = renderApp('/branches', { as: 'super_admin' });
     await screen.findByRole('heading', { level: 1, name: 'Branches and warehouses' });
@@ -69,7 +71,7 @@ describe('branch type (contract 0.6.0)', () => {
   });
 
   it('sends warehouse in the body and shows the server 400 on the Location type field', async () => {
-    const post = capture('post', '/api/v1/branches/', () =>
+    const post = capture('post', '/api/v1/locations/', () =>
       apiError(400, 'validation_error', 'Check the highlighted fields.', [
         { field: 'branch_type', message: 'A warehouse already exists.' },
       ]),
@@ -87,7 +89,7 @@ describe('branch type (contract 0.6.0)', () => {
     expect(post.seen[0].body).toEqual({
       code: 'W2',
       name: 'Second warehouse',
-      branch_type: 'warehouse',
+      location_type: 'warehouse',
     });
     const group = screen.getByRole('radiogroup', { name: 'Location type' });
     expect(group.getAttribute('aria-invalid')).toBe('true');
@@ -110,7 +112,7 @@ describe('branch type (contract 0.6.0)', () => {
   });
 
   it('edit shows the current type and sends it back', async () => {
-    const patch = capture('patch', '/api/v1/branches/1/', () => HttpResponse.json(warehouse));
+    const patch = capture('patch', '/api/v1/locations/1/', () => HttpResponse.json(warehouse));
     server.use(patch.handler);
     renderApp('/branches', { as: 'super_admin' });
     await screen.findByRole('cell', { name: 'Central Warehouse' });
@@ -124,6 +126,6 @@ describe('branch type (contract 0.6.0)', () => {
     ).toBe(true);
     click('Save location');
     await waitFor(() => expect(patch.seen).toHaveLength(1));
-    expect(patch.seen[0].body).toMatchObject({ branch_type: 'warehouse' });
+    expect(patch.seen[0].body).toMatchObject({ location_type: 'warehouse' });
   });
 });

@@ -101,7 +101,7 @@ const columns: Column<Event>[] = [
         component="span"
         sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }}
       >
-        <span>{e.branch_name ?? 'No location'}</span>
+        <span>{e.location_name ?? 'No location'}</span>
         {e.is_self_approval && <StatusBadge tone="warning">Self-approved</StatusBadge>}
       </Box>
     ),
@@ -134,7 +134,7 @@ export function AuditLogsPage() {
   const places = useQuery({
     enabled: perms.includes('branches.view'),
     queryKey: ['branches', 'activity-filter'],
-    queryFn: () => api('get', '/api/v1/branches/', { query: { page_size: 100 } }),
+    queryFn: () => api('get', '/api/v1/locations/', { query: { page_size: 100 } }),
   });
   const people = useQuery({
     enabled: perms.includes('users.view'),
@@ -144,7 +144,7 @@ export function AuditLogsPage() {
   const filters = {
     role: (applied.role || undefined) as Role | undefined,
     user_id: applied.user_id ? Number(applied.user_id) : undefined,
-    branch_id: applied.branch_id ? Number(applied.branch_id) : undefined,
+    location_id: applied.branch_id ? Number(applied.branch_id) : undefined,
     action: applied.action.trim() || undefined,
     target_type: applied.target_type.trim() || undefined,
     date_from: applied.date_from || undefined,

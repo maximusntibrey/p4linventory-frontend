@@ -152,7 +152,7 @@ describe('FIX-24 the branch-list query only runs in the all-branches view', () =
   it('as Front Staff nothing asks for /branches/?kind=branch before the picker opens', async () => {
     const seen: string[] = [];
     server.use(
-      http.get('/api/v1/branches/', ({ request }) => {
+      http.get('/api/v1/locations/', ({ request }) => {
         seen.push(new URL(request.url).search);
         return undefined;
       }),

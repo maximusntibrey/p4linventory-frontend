@@ -46,7 +46,7 @@ export function TransferNew() {
   const [done, setDone] = useState<S['Dispatch'] | null>(null);
   const places = useQuery({
     queryKey: ['transfer', 'places'],
-    queryFn: () => api('get', '/api/v1/branches/', { query: { is_active: true, page_size: 100 } }),
+    queryFn: () => api('get', '/api/v1/locations/', { query: { is_active: true, page_size: 100 } }),
   });
   const create = useMutation({
     mutationFn: (b: S['TransferCreate']) =>

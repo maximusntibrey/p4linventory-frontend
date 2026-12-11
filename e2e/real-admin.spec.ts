@@ -18,7 +18,7 @@ async function findRow(page: import('@playwright/test').Page, text: string | Reg
       .first();
     if (!(await next.isVisible()) || (await next.isDisabled())) break;
     const loaded = page.waitForResponse(
-      (r) => r.url().includes('/api/v1/branches/') && r.request().method() === 'GET',
+      (r) => r.url().includes('/api/v1/locations/') && r.request().method() === 'GET',
     );
     await next.click();
     await loaded;
@@ -117,7 +117,7 @@ test('Super Admin: branches list, filter, create both types, edit', async ({ pag
     await page.locator('form').getByText(type, { exact: true }).click();
     await expect(page.locator('form').getByRole('radio', { name: type })).toBeChecked();
     const saved = page.waitForResponse(
-      (r) => r.url().includes('/api/v1/branches/') && r.request().method() === 'POST',
+      (r) => r.url().includes('/api/v1/locations/') && r.request().method() === 'POST',
     );
     await page.getByRole('button', { name: 'Save location' }).click();
     expect((await saved).status()).toBe(201);
@@ -127,7 +127,7 @@ test('Super Admin: branches list, filter, create both types, edit', async ({ pag
   await page.getByRole('button', { name: `Edit E2E Branch ${tag}` }).click();
   await page.getByLabel('Name', { exact: true }).fill(`E2E Branch ${tag} renamed`);
   const patched = page.waitForResponse(
-    (r) => r.url().includes('/api/v1/branches/') && r.request().method() === 'PATCH',
+    (r) => r.url().includes('/api/v1/locations/') && r.request().method() === 'PATCH',
   );
   await page.getByRole('button', { name: 'Save location' }).click();
   expect((await patched).status()).toBe(200);
