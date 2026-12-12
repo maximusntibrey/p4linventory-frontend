@@ -6,38 +6,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Bell, Check } from 'components/icons';
 import { api, rowsOf } from '../../api';
-import type { components } from '../../api';
 import { newIdempotencyKey } from '../../api/client';
 import { Button } from '../../components/ui';
 import { formatAccra } from '../../lib/time';
+import { badgeCount, describeNotification } from './notificationWords';
 
-type N = components['schemas']['Notification'];
-
-const words: Record<string, { text: string; to?: string }> = {
-  assignment_created: { text: 'Stock was assigned to your branch', to: '/receive' },
-  dispatch_incoming: { text: 'A delivery is on its way to your branch', to: '/receive' },
-  assignment_approved: { text: 'A branch approved an assignment', to: '/assignments' },
-  assignment_rejected: { text: 'A branch rejected an assignment', to: '/assignments' },
-  transfer_incoming: { text: 'A transfer is on its way to your location', to: '/receive' },
-};
-const humanise = (t: string) => {
-  const s = t.replace(/_/g, ' ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
-};
-const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
-
-/** One notification in words. The kind is open-ended on the server, so an unknown kind still reads as its own name. */
-export function describeNotification(n: N): { title: string; detail?: string; to?: string } {
-  const known = words[n.type];
-  const ref = text(n.payload.reference) ?? text(n.payload.dispatch_reference);
-  return {
-    title: known?.text ?? humanise(n.type),
-    detail: [ref, text(n.payload.message) ?? text(n.payload.note) ?? text(n.payload.reason)]
-      .filter(Boolean)
-      .join(': '),
-    to: known?.to,
-  };
-}
+export { describeNotification };
 
 /**
  * The header bell on the single notification system: a badge with the unread count, a list of the caller's own
@@ -78,14 +52,14 @@ export default function NotificationBell() {
     <Box sx={{ flexShrink: 0, ml: 0.75 }}>
       <Button
         variant="secondary"
-        aria-label={`Notifications, ${count} unread`}
+        aria-label={`Notifications, ${badgeCount(count)} unread`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={(e) => setAnchor(e.currentTarget)}
         icon={Bell}
         sx={{ minWidth: 44 }}
       >
-        {`${count} unread`}
+        {`${badgeCount(count)} unread`}
       </Button>
       <Popover
         open={open}
@@ -116,6 +90,20 @@ export default function NotificationBell() {
             >
               Mark all as read
             </Button>
+          </Box>
+          <Box
+            component={Link}
+            to="/notifications"
+            onClick={() => setAnchor(null)}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              minHeight: 44,
+              color: 'primary.main',
+              textDecoration: 'underline',
+            }}
+          >
+            See all notifications
           </Box>
           {list.isPending && <Typography role="status">Loading…</Typography>}
           {list.isError && (
