@@ -8,6 +8,7 @@ import { PublicReceiptPage } from './pages/PublicReceiptPage';
 import { RequireAuth, RequirePermission } from './auth/guards';
 import { AppShell } from './components/AppShell';
 import { RouteBoundary } from './components/ErrorBoundary';
+import { ServicesRoute } from './features/services/useServices';
 
 // Every screen is its own chunk: the first load carries only the shell and the screen being opened.
 const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })));
@@ -111,6 +112,22 @@ const BranchAdjustmentsPage = lazy(() =>
 );
 const AdjustmentsPage = lazy(() =>
   import('./features/warehouse/AdjustmentsPage').then((m) => ({ default: m.AdjustmentsPage })),
+);
+const NotificationsPage = lazy(() =>
+  import('./features/notifications/NotificationsPage').then((m) => ({
+    default: m.NotificationsPage,
+  })),
+);
+const ServicesOverview = lazy(() =>
+  import('./features/services/ServicesOverview').then((m) => ({ default: m.ServicesOverview })),
+);
+const ServiceCustomersPage = lazy(() =>
+  import('./features/services/ServiceCustomersPage').then((m) => ({
+    default: m.ServiceCustomersPage,
+  })),
+);
+const NewJobWizard = lazy(() =>
+  import('./features/services/NewJobWizard').then((m) => ({ default: m.NewJobWizard })),
 );
 const WarehousePage = lazy(() =>
   import('./features/warehouse/WarehousePage').then((m) => ({ default: m.WarehousePage })),
@@ -320,6 +337,39 @@ export function AppRoutes() {
                 <RequirePermission permission="customers.view">
                   <CustomerDetail />
                 </RequirePermission>
+              }
+            />
+            <Route
+              path="notifications"
+              element={
+                <RequirePermission permission="notifications.view">
+                  <NotificationsPage />
+                </RequirePermission>
+              }
+            />
+            {/* Services (CR16): behind the SERVICES_ENABLED flag the settings endpoint reports; flag off is a not-found page. */}
+            <Route
+              path="services"
+              element={
+                <ServicesRoute>
+                  <ServicesOverview />
+                </ServicesRoute>
+              }
+            />
+            <Route
+              path="services/customers"
+              element={
+                <ServicesRoute>
+                  <ServiceCustomersPage />
+                </ServicesRoute>
+              }
+            />
+            <Route
+              path="services/jobs/new"
+              element={
+                <ServicesRoute permission="services.manage">
+                  <NewJobWizard />
+                </ServicesRoute>
               }
             />
             <Route

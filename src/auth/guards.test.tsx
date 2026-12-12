@@ -135,8 +135,10 @@ describe('menu comes from the me response', () => {
     async (role, menu, more, audit) => {
       const { container } = renderApp(role === 'front_staff' ? '/stock' : '/', { as: role });
       await screen.findByRole('navigation', { name: 'Main' });
+      // Notifications (notifications.view) and Services (services.view while the module is on) are added by permission.
+      await screen.findByRole('link', { name: 'Services' });
       // Every user also has a Home, added by the app when the server menu omits it.
-      const all = [...menu, ...more, ...(audit ? ['Audit Logs'] : [])];
+      const all = [...menu, ...more, 'Notifications', 'Services', ...(audit ? ['Audit Logs'] : [])];
       // CR12: the links are grouped by area, so the order changes; the set of links per role does not.
       expect([...menuLabels()].sort()).toEqual(
         [...(menu.includes('Home') ? all : ['Home', ...all])].sort(),

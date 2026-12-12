@@ -55,4 +55,46 @@ describe('navGroups', () => {
     });
     expect(groups.flatMap((g) => g.items).map((i) => i.label)).toEqual(['Audit Logs']);
   });
+
+  describe('Services and notifications entries (FSV1.1, F19.1)', () => {
+    const base = { menu: [entry('home', 'Home', '/')], home_links: [] };
+    it('adds Services only when the flag option is on and services.view is held, never by role', () => {
+      const withPermission = { ...base, permissions: ['services.view' as const] };
+      const keys = (o?: { services?: boolean }) =>
+        navGroups(withPermission, o)
+          .flatMap((g) => g.items)
+          .map((i) => i.key);
+      expect(keys()).not.toContain('services');
+      expect(keys({ services: false })).not.toContain('services');
+      expect(keys({ services: true })).toContain('services');
+      const without = navGroups({ ...base, permissions: [] }, { services: true }).flatMap(
+        (g) => g.items,
+      );
+      expect(without.map((i) => i.key)).not.toContain('services');
+    });
+    it('puts Services in its own section after Sales', () => {
+      const groups = navGroups(
+        {
+          menu: [entry('sell', 'Sell', '/sell'), entry('items', 'Items', '/items')],
+          home_links: [],
+          permissions: ['services.view'],
+        },
+        { services: true },
+      );
+      expect(groups.map((g) => g.label)).toEqual(['Stock', 'Sales', 'Services']);
+      expect(groups.at(-1)?.items).toEqual([
+        { key: 'services', to: '/services', label: 'Services' },
+      ]);
+    });
+    it('adds Notifications for a holder of notifications.view', () => {
+      const items = navGroups({ ...base, permissions: ['notifications.view'] }).flatMap(
+        (g) => g.items,
+      );
+      expect(items).toContainEqual({
+        key: 'notifications',
+        to: '/notifications',
+        label: 'Notifications',
+      });
+    });
+  });
 });

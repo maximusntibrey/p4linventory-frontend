@@ -58,13 +58,21 @@ const actionEntries: { permission: Me['permissions'][number]; entry: Entry }[] =
   },
   { permission: 'reports.sales', entry: { key: 'reports', label: 'Reports', path: '/reports' } },
   { permission: 'reports.stock', entry: { key: 'reports', label: 'Reports', path: '/reports' } },
+  {
+    permission: 'notifications.view',
+    entry: { key: 'notifications', label: 'Notifications', path: '/notifications' },
+  },
 ];
+
+/** Services (CR16) joins the menu only while the API says the module is on, and only for a holder of services.view. */
+const servicesEntry: Entry = { key: 'services', label: 'Services', path: '/services' };
 
 /** Section order in the drawer. Which entries exist still comes only from /me; this only decides where an entry sits. */
 const SECTIONS = [
   'Overview',
   'Stock',
   'Sales',
+  'Services',
   'Warehouse',
   'Reports',
   'People and settings',
@@ -88,6 +96,7 @@ const sectionOf: Record<string, Section> = {
   sales: 'Sales',
   customers: 'Sales',
   price_requests: 'Sales',
+  services: 'Services',
   warehouse: 'Warehouse',
   receive_stock: 'Warehouse',
   dispatch: 'Warehouse',
@@ -101,6 +110,7 @@ const sectionOf: Record<string, Section> = {
 
 export function navGroups(
   me: Pick<Me, 'menu' | 'home_links'> & Partial<Pick<Me, 'permissions'>>,
+  options: { services?: boolean } = {},
 ): NavGroupModel[] {
   // The entry is the server's signal; the action must be listed too, so a stale entry never exposes the log.
   const hasAudit =
@@ -110,7 +120,10 @@ export function navGroups(
   const menu = me.menu.filter((e) => e.key !== AUDIT_KEY);
   const linked = me.home_links.filter((e) => e.key !== AUDIT_KEY && !menuPaths.has(e.path));
   const seen = new Set([...menuPaths, ...linked.map((e) => e.path)]);
-  const actions = actionEntries
+  const actions = [
+    ...actionEntries,
+    ...(options.services ? [{ permission: 'services.view' as const, entry: servicesEntry }] : []),
+  ]
     .filter((a) => me.permissions?.includes(a.permission) && !seen.has(a.entry.path))
     .map((a) => a.entry)
     .filter((e, i, all) => all.findIndex((x) => x.path === e.path) === i); // one entry for two permissions

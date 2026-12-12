@@ -25,12 +25,13 @@ describe('MSW handlers cover the contract', () => {
     expect(contractOperations().length).toBeGreaterThan(40);
   });
 
-  // Contract 1.7.0 to 1.11.0 (services and online store) have no screen yet. Each family gets its mock handlers
+  // Contract 1.8.0 to 1.11.0 (online store, CMS, API keys) have no screen yet; the services paths are mocked with FSV1.1. Each family gets its mock handlers
   // with the step that builds its screens, and then leaves this list (the test below keeps the list honest).
   const notYetMocked = (op: string) =>
-    /\/api\/v1\/(api-keys|cms|online-items|service-customers|service-jobs|service-settings|service-types)\//.test(
-      op,
-    ) || /\/api\/v1\/public\/(branches|categories|content|items\/:id|pages|preview)\//.test(op);
+    /\/api\/v1\/(api-keys|cms|online-items|store-settings)\//.test(op) ||
+    // Contract 1.15.0: service job quotes, parts and events have no screen yet.
+    /\/api\/v1\/service-jobs\/:id\/(quotes|parts|events)\//.test(op) ||
+    /\/api\/v1\/public\/(branches|categories|content|items\/:id|pages|preview)\//.test(op);
 
   it.each(contractOperations().filter((op) => !notYetMocked(op)))('has a handler for %s', (op) => {
     expect(have).toContain(op);

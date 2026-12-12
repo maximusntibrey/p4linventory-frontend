@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { items, meByRole, stock } from './mocks/data';
+import { items, meByRole, serviceSettings, stock } from './mocks/data';
 import { server } from './mocks/server';
 import { apiError, click, type } from './test/helpers';
 import { renderApp } from './test/renderApp';
@@ -148,7 +148,10 @@ describe('FIX-31 a sign-in that does not hold', () => {
         }
         return apiError(500, 'server_error', 'Boom.');
       }),
-      // The login handler above does not start the mock session, so the header bell is answered here.
+      // The login handler above does not start the mock session, so the header bell and the Services flag are answered here.
+      http.get('/api/v1/service-settings/', () =>
+        HttpResponse.json({ ...serviceSettings, enabled: false }),
+      ),
       http.get('/api/v1/notifications/', () =>
         HttpResponse.json({
           count: 0,

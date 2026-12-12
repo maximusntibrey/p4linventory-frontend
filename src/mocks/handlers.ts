@@ -153,6 +153,14 @@ const resolveWarehouse = (sent: unknown): S['Branch'] | Response => {
   return w;
 };
 
+const freshServices = () => ({
+  enabled: true,
+  settings: structuredClone(d.serviceSettings),
+  types: structuredClone(d.serviceTypes),
+  customers: structuredClone(d.serviceCustomers),
+  jobs: structuredClone(d.serviceJobs),
+});
+
 /** Items made or changed during this mock session. Tests reset it after each test. */
 export const mockStore = {
   items: structuredClone(d.costedItems),
@@ -186,6 +194,8 @@ export const mockStore = {
   reportHistory: structuredClone(d.reportHistory),
   /** Pictures per item id, in order. */
   images: {} as Record<number, S['ItemImage'][]>,
+  /** Services (contract 1.11.0). `enabled` is the SERVICES_ENABLED flag; mock mode starts with it on. */
+  services: freshServices(),
 };
 /** A share as the list shows it: never the secret token. */
 const stripToken = (x: S['ReceiptShare'] & { token: string }): S['ReceiptShare'] =>
@@ -207,6 +217,7 @@ export const resetMockStore = () => {
   mockStore.branchAdjustments = [];
   adjustDeltas.clear();
   mockStore.notifications = [];
+  mockStore.services = freshServices();
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
   mockStore.imports = 0;
@@ -896,7 +907,471 @@ const locationHandlers = (base: string): RequestHandler[] => [
   ),
 ];
 
+// ---- Services (contract 1.11.0, CR16). While the flag is off every operation but the settings read is 404. ----
+const CLOSED_JOB: S['ServiceJobStatus'][] = [
+  'collected',
+  'declined',
+  'cancelled',
+  'abandoned',
+  'unrepairable',
+];
+/** The moves the mock offers (plan section 4); the real server decides per role and guard at the moment of the call. */
+const NEXT_JOB: Record<S['ServiceJobStatus'], S['ServiceJobStatus'][]> = {
+  received: ['diagnosing', 'cancelled'],
+  diagnosing: ['quoted', 'cancelled'],
+  quoted: ['approved', 'declined', 'cancelled'],
+  approved: ['in_progress', 'at_vendor', 'cancelled'],
+  in_progress: ['quoted', 'ready', 'unrepairable', 'cancelled'],
+  at_vendor: ['quoted', 'ready', 'unrepairable', 'cancelled'],
+  ready: ['collected', 'abandoned', 'cancelled'],
+  collected: [],
+  declined: [],
+  cancelled: [],
+  abandoned: [],
+  unrepairable: [],
+};
+const NEEDS_REASON = ['declined', 'cancelled', 'unrepairable', 'abandoned'];
+const jobView = (j: S['ServiceJobDetail']): S['ServiceJobDetail'] => ({
+  ...j,
+  allowed_transitions: NEXT_JOB[j.status],
+});
+const jobRow = (j: S['ServiceJobDetail']): S['ServiceJob'] => {
+  const { timeline: _timeline, ...row } = jobView(j);
+  void _timeline;
+  return row;
+};
+const customerView = (c: d.MockServiceCustomer): S['ServiceCustomer'] => {
+  const { branch_ids: _branches, ...row } = c;
+  void _branches;
+  return row;
+};
+const canPhone = (v: string) => v.replace(/[\s-]/g, '');
+const phoneOk = (v: string) => canonicalPhone(v) !== null;
+const emailOk = (v: string) => v === '' || /^\S+@\S+\.\S+$/.test(v);
+const svcCan = (a: S['Me']['permissions'][number]) => me().permissions.includes(a);
+/** Flag off: 404 for everything but the settings read. Then the permission, then the work. */
+const svc =
+  (permission: S['Me']['permissions'][number], fn: Resolver): Resolver =>
+  (info) =>
+    !mockStore.services.enabled ? notFound() : svcCan(permission) ? fn(info) : forbidden();
+const svcRead = (fn: Resolver) => authed(svc('services.view', fn));
+const svcWrite = (permission: S['Me']['permissions'][number], fn: Resolver) =>
+  writeAuthed(svc(permission, fn));
+const customerInScope = (c: d.MockServiceCustomer) => {
+  const own = ownBranchId();
+  return own === undefined || c.branch_ids.includes(own);
+};
+const jobInScope = (j: S['ServiceJobDetail']) => {
+  const own = ownBranchId();
+  return own === undefined || j.location_id === own;
+};
+const nextRef = (rows: { id: number }[]) => Math.max(0, ...rows.map((r) => r.id)) + 1;
+const timelineEntry = (
+  kind: S['ServiceTimelineEntry']['kind'],
+  from: string,
+  to: string,
+  reason: string,
+  data: Record<string, unknown> = {},
+): S['ServiceTimelineEntry'] => ({
+  id: Date.now() + Math.floor(Math.random() * 1000),
+  kind,
+  from_status: from,
+  to_status: to,
+  reason,
+  data,
+  actor_name: me().user.full_name,
+  actor_role: mockSession.role,
+  created_at: d.t,
+});
+const money = (v: unknown) => typeof v === 'string' && moneyText.test(v);
+
+const serviceHandlers: RequestHandler[] = [
+  http.get(
+    '/api/v1/service-settings/',
+    authed(() =>
+      svcCan('services.view')
+        ? HttpResponse.json({
+            ...mockStore.services.settings,
+            enabled: mockStore.services.enabled,
+          } satisfies S['ServiceSettings'])
+        : forbidden(),
+    ),
+  ),
+  patch(
+    '/api/v1/service-settings/',
+    svcWrite('services.settings.manage', async ({ request }) => {
+      const b = await readJson(request);
+      const keys = [
+        'tolerance_percent',
+        'tax_enabled',
+        'tax_rate',
+        'quote_validity_days',
+        'verbal_approval_threshold',
+        'abandoned_days',
+      ];
+      const sent = keys.filter((k) => b[k] !== undefined);
+      if (sent.length === 0) return invalid([{ field: null, message: 'Send at least one field.' }]);
+      const errors: S['Error']['errors'] = [];
+      for (const k of ['tolerance_percent', 'tax_rate', 'verbal_approval_threshold'])
+        if (b[k] !== undefined && !money(b[k]))
+          errors.push({ field: k, message: 'Enter an amount with two decimals, like 10.00.' });
+      if (errors.length) return invalid(errors);
+      Object.assign(mockStore.services.settings, Object.fromEntries(sent.map((k) => [k, b[k]])), {
+        updated_at: d.t,
+      });
+      return HttpResponse.json({
+        ...mockStore.services.settings,
+        enabled: mockStore.services.enabled,
+      });
+    }),
+  ),
+
+  // Customers: SA and WA see all, BA and FS those registered or served at their branch.
+  http.get(
+    '/api/v1/service-customers/',
+    svcRead(({ request }) => {
+      const p = new URL(request.url).searchParams;
+      const q = (p.get('search') ?? '').trim().toLowerCase();
+      const archived = p.get('archived') ?? 'false';
+      const rows = mockStore.services.customers
+        .filter(customerInScope)
+        .filter((c) => archived === 'all' || c.archived === (archived === 'true'))
+        .filter(
+          (c) =>
+            !q ||
+            c.name.toLowerCase().includes(q) ||
+            c.reference.toLowerCase().includes(q) ||
+            canPhone(c.phone).includes(canPhone(q)),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(customerView);
+      return paged(request, rows);
+    }),
+  ),
+  post(
+    '/api/v1/service-customers/',
+    svcWrite('services.manage', async ({ request }) => {
+      const b = await readJson(request);
+      const name = text(b.name, '').trim();
+      const phone = text(b.phone, '').trim();
+      const email = text(b.email, '').trim();
+      const errors: S['Error']['errors'] = [];
+      if (!name) errors.push({ field: 'name', message: 'Enter the customer name.' });
+      if (!phone || !phoneOk(phone))
+        errors.push({ field: 'phone', message: 'Enter a valid phone number.' });
+      if (!emailOk(email)) errors.push({ field: 'email', message: 'Enter a valid email address.' });
+      if (errors.length) return invalid(errors);
+      const known = mockStore.services.customers.find(
+        (c) => canonicalPhone(c.phone) === canonicalPhone(phone),
+      );
+      if (known) {
+        if (known.archived)
+          return err(
+            409,
+            'customer_archived',
+            `${known.reference} is archived and cannot be used.`,
+          );
+        if (b.use_existing !== true)
+          return err(
+            409,
+            'duplicate_phone',
+            `This phone number is already registered as ${known.reference}.`,
+          );
+        const own = ownBranchId();
+        if (own !== undefined && !known.branch_ids.includes(own)) known.branch_ids.push(own);
+        return HttpResponse.json(customerView(known));
+      }
+      const id = nextRef(mockStore.services.customers);
+      const own = ownBranchId();
+      const row: d.MockServiceCustomer = {
+        id,
+        reference: `CUS-${String(id).padStart(6, '0')}`,
+        name,
+        phone: canonicalPhone(phone) ?? phone,
+        email,
+        address: text(b.address, '').trim(),
+        notes: text(b.notes, '').trim(),
+        archived: false,
+        created_at: d.t,
+        updated_at: d.t,
+        branch_ids: own === undefined ? [] : [own],
+      };
+      mockStore.services.customers.push(row);
+      return HttpResponse.json(customerView(row), { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/service-customers/:id/',
+    svcRead(({ params }) => {
+      const row = byId(mockStore.services.customers, params.id);
+      return row && customerInScope(row) ? HttpResponse.json(customerView(row)) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/service-customers/:id/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const row = byId(mockStore.services.customers, params.id);
+      if (!row || !customerInScope(row)) return notFound();
+      const b = await readJson(request);
+      if (b.phone !== undefined)
+        return invalid([{ field: 'phone', message: 'The phone number cannot be changed.' }]);
+      const protectedField = ['name', 'email', 'archived'].some((k) => b[k] !== undefined);
+      if (protectedField && !svcCan('customers.edit')) return forbidden();
+      const errors: S['Error']['errors'] = [];
+      if (b.name !== undefined && !text(b.name, '').trim())
+        errors.push({ field: 'name', message: 'Enter the customer name.' });
+      if (b.email !== undefined && !emailOk(text(b.email, '').trim()))
+        errors.push({ field: 'email', message: 'Enter a valid email address.' });
+      if (errors.length) return invalid(errors);
+      row.name = text(b.name, row.name).trim();
+      row.email = text(b.email, row.email).trim();
+      row.address = text(b.address, row.address).trim();
+      row.notes = text(b.notes, row.notes).trim();
+      row.archived = flag(b.archived, row.archived);
+      row.updated_at = d.t;
+      return HttpResponse.json(customerView(row));
+    }),
+  ),
+
+  // Service types (catalogue): everyone with services.view reads; services.catalog.manage writes.
+  http.get(
+    '/api/v1/service-types/',
+    svcRead(({ request }) => {
+      const active = new URL(request.url).searchParams.get('active');
+      return paged(
+        request,
+        mockStore.services.types.filter(
+          (t) => active === null || t.is_active === (active === 'true'),
+        ),
+      );
+    }),
+  ),
+  post(
+    '/api/v1/service-types/',
+    svcWrite('services.catalog.manage', async ({ request }) => {
+      const b = await readJson(request);
+      const name = text(b.name, '').trim();
+      if (!name) return invalid([{ field: 'name', message: 'Enter the service type name.' }]);
+      if (mockStore.services.types.some((t) => t.name.toLowerCase() === name.toLowerCase()))
+        return err(409, 'duplicate_name', 'A service type with that name already exists.');
+      const row: S['ServiceType'] = {
+        id: nextRef(mockStore.services.types),
+        name,
+        description: text(b.description, ''),
+        default_warranty_days:
+          typeof b.default_warranty_days === 'number' ? b.default_warranty_days : 0,
+        is_active: flag(b.is_active, true),
+        suggested_min: typeof b.suggested_min === 'string' ? b.suggested_min : null,
+        suggested_max: typeof b.suggested_max === 'string' ? b.suggested_max : null,
+        taxable: flag(b.taxable, false),
+        min_deposit_percent: text(b.min_deposit_percent, '0.00'),
+      };
+      mockStore.services.types.push(row);
+      return HttpResponse.json(row, { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/service-types/:id/',
+    svcRead(({ params }) => {
+      const row = byId(mockStore.services.types, params.id);
+      return row ? HttpResponse.json(row) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/service-types/:id/',
+    svcWrite('services.catalog.manage', async ({ params, request }) => {
+      const row = byId(mockStore.services.types, params.id);
+      if (!row) return notFound();
+      const b = await readJson(request);
+      const name = text(b.name, row.name).trim();
+      if (!name) return invalid([{ field: 'name', message: 'Enter the service type name.' }]);
+      if (
+        mockStore.services.types.some(
+          (t) => t.id !== row.id && t.name.toLowerCase() === name.toLowerCase(),
+        )
+      )
+        return err(409, 'duplicate_name', 'A service type with that name already exists.');
+      Object.assign(row, {
+        name,
+        description: text(b.description, row.description),
+        is_active: flag(b.is_active, row.is_active),
+        taxable: flag(b.taxable, row.taxable),
+      });
+      return HttpResponse.json(row);
+    }),
+  ),
+
+  // Jobs: branch staff see their branch; a job elsewhere is 404.
+  http.get(
+    '/api/v1/service-jobs/',
+    svcRead(({ request }) => {
+      const p = new URL(request.url).searchParams;
+      const status = p.get('status');
+      if (status && !(status in NEXT_JOB))
+        return invalid([{ field: 'status', message: 'Choose a valid status.' }]);
+      const q = (p.get('search') ?? '').trim().toLowerCase();
+      const rows = [...mockStore.services.jobs]
+        .reverse()
+        .filter(jobInScope)
+        .filter(
+          (j) =>
+            (!status || j.status === status) &&
+            (!p.get('provider_type') || j.provider_type === p.get('provider_type')) &&
+            (!p.get('priority') || j.priority === p.get('priority')) &&
+            (!p.get('customer_id') || j.customer.id === Number(p.get('customer_id'))) &&
+            (!p.get('vendor_id') || j.vendor_id === Number(p.get('vendor_id'))) &&
+            (!p.get('location_id') || j.location_id === Number(p.get('location_id'))) &&
+            (p.get('open') !== 'true' || !CLOSED_JOB.includes(j.status)) &&
+            (!q ||
+              [j.reference, j.device_description, j.customer.name, j.customer.phone].some((v) =>
+                v.toLowerCase().includes(q),
+              )),
+        )
+        .map(jobRow);
+      return paged(request, rows);
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/',
+    svcWrite('services.manage', async ({ request }) => {
+      const b = await readJson(request);
+      const own = ownBranchId();
+      const errors: S['Error']['errors'] = [];
+      const customer = byId(mockStore.services.customers, b.customer_id);
+      if (!customer || !customerInScope(customer))
+        errors.push({ field: 'customer_id', message: 'Choose a customer you can see.' });
+      const type = byId(mockStore.services.types, b.service_type_id);
+      if (!type || !type.is_active)
+        errors.push({ field: 'service_type_id', message: 'Choose a service type.' });
+      if (!text(b.device_description, '').trim())
+        errors.push({ field: 'device_description', message: 'Enter the device.' });
+      if (!text(b.fault_reported, '').trim())
+        errors.push({ field: 'fault_reported', message: 'Describe the fault.' });
+      const asked = typeof b.location_id === 'number' ? b.location_id : undefined;
+      if (own !== undefined && asked !== undefined && asked !== own)
+        return err(403, 'wrong_branch', 'You can only work in your own branch.');
+      const where = byId(mockStore.branches, own ?? asked);
+      if (!where) errors.push({ field: 'location_id', message: 'Choose a branch.' });
+      if (errors.length) return invalid(errors);
+      if (
+        ['provider_type', 'technician_id', 'vendor_id'].some((k) => b[k]) &&
+        !svcCan('services.assign')
+      )
+        return forbidden();
+      const id = nextRef(mockStore.services.jobs);
+      const row: S['ServiceJobDetail'] = {
+        ...structuredClone(d.serviceJobs[0]),
+        id,
+        reference: `SJ-${String(id).padStart(4, '0')}`,
+        location_id: where!.id,
+        location_name: where!.name,
+        customer: {
+          id: customer!.id,
+          reference: customer!.reference,
+          name: customer!.name,
+          phone: customer!.phone,
+        },
+        service_type_id: type!.id,
+        service_type_name: type!.name,
+        device_description: text(b.device_description, '').trim(),
+        device_brand: text(b.device_brand, '').trim(),
+        device_model: text(b.device_model, '').trim(),
+        accessories: text(b.accessories, '').trim(),
+        intake_condition: text(b.intake_condition, '').trim(),
+        password_held: flag(b.password_held, false),
+        fault_reported: text(b.fault_reported, '').trim(),
+        diagnosis: text(b.diagnosis, '').trim(),
+        priority: b.priority === 'urgent' ? 'urgent' : 'normal',
+        expected_ready_date:
+          typeof b.expected_ready_date === 'string' ? b.expected_ready_date : null,
+        status: 'received',
+        version: 1,
+        timeline: [timelineEntry('created', '', 'received', '')],
+      };
+      mockStore.services.jobs.push(row);
+      return HttpResponse.json(jobView(row), { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/service-jobs/:id/',
+    svcRead(({ params }) => {
+      const row = byId(mockStore.services.jobs, params.id);
+      return row && jobInScope(row) ? HttpResponse.json(jobView(row)) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/service-jobs/:id/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const row = byId(mockStore.services.jobs, params.id);
+      if (!row || !jobInScope(row)) return notFound();
+      const b = await readJson(request);
+      if (typeof b.version !== 'number')
+        return invalid([{ field: 'version', message: 'Send the version of the job you saw.' }]);
+      if (b.version !== row.version)
+        return err(409, 'version_conflict', 'Someone changed this job. Reload it and try again.');
+      if (CLOSED_JOB.includes(row.status))
+        return err(409, 'job_closed', 'This job is closed and cannot be edited.');
+      const provider = ['provider_type', 'technician_id', 'vendor_id'].some(
+        (k) => b[k] !== undefined,
+      );
+      if (provider && !svcCan('services.assign')) return forbidden();
+      const fields = [
+        'device_description',
+        'device_brand',
+        'device_model',
+        'accessories',
+        'intake_condition',
+        'fault_reported',
+        'diagnosis',
+      ] as const;
+      const changed: string[] = [];
+      for (const k of fields)
+        if (typeof b[k] === 'string') {
+          row[k] = b[k];
+          changed.push(k);
+        }
+      if (b.priority === 'normal' || b.priority === 'urgent') row.priority = b.priority;
+      if (typeof b.password_held === 'boolean') row.password_held = b.password_held;
+      if (b.expected_ready_date !== undefined)
+        row.expected_ready_date =
+          typeof b.expected_ready_date === 'string' ? b.expected_ready_date : null;
+      row.version += 1;
+      row.updated_at = d.t;
+      row.timeline.push(timelineEntry('edit', row.status, row.status, '', { fields: changed }));
+      return HttpResponse.json(jobView(row));
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/transition/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const row = byId(mockStore.services.jobs, params.id);
+      if (!row || !jobInScope(row)) return notFound();
+      const b = await readJson(request);
+      if (typeof b.version !== 'number')
+        return invalid([{ field: 'version', message: 'Send the version of the job you saw.' }]);
+      if (b.version !== row.version)
+        return err(409, 'version_conflict', 'Someone changed this job. Reload it and try again.');
+      const target = b.target as S['ServiceJobStatus'];
+      if (!NEXT_JOB[row.status].includes(target))
+        return err(
+          409,
+          'invalid_status_transition',
+          'This job cannot move to that status from where it is.',
+        );
+      const reason = text(b.reason, '').trim();
+      if (NEEDS_REASON.includes(target) && !reason)
+        return invalid([{ field: 'reason', message: 'Give a reason.' }]);
+      row.timeline.push(timelineEntry('status', row.status, target, reason));
+      row.status = target;
+      row.version += 1;
+      row.updated_at = d.t;
+      return HttpResponse.json(jobView(row));
+    }),
+  ),
+];
+
 export const handlers: RequestHandler[] = [
+  ...serviceHandlers,
   // ---- Contract 0.11.0 additions: assignments list, minimum prices, public catalogue, receipts, reports,
   // reconciliation and the warehouse summary. ----
   http.get(

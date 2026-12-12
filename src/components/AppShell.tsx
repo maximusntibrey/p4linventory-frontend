@@ -17,6 +17,7 @@ import { roleLabels } from '../features/users/labels';
 import DashboardLayout from '../layout/Dashboard';
 import { ShellContext } from '../layout/Dashboard/shellContext';
 import { buildMenu, setMenu } from '../menu-items';
+import { useServicesEnabled } from '../features/services/useServices';
 
 /** The signed-in frame: the Mantis drawer and header built from /me, the branch controls, the profile menu and the routed page. */
 export function AppShell() {
@@ -55,8 +56,11 @@ export function AppShell() {
       setViewError(e instanceof Error ? e.message : 'The branch could not be switched.');
     }
   };
-  const menu = useMemo(() => buildMenu(me), [me]);
-  setMenu(menu); // the drawer, the breadcrumbs and the header search read the shared menu object
+  // The Services menu entry exists only while the API says the module is on (the settings answer, SERVICES_ENABLED).
+  const servicesOn = useServicesEnabled(me.permissions.includes('services.view'));
+  // The drawer, the breadcrumbs and the header search read the shared menu object while they render (children render
+  // after this component), so it is published here, once per change of its inputs, not on every render.
+  useMemo(() => setMenu(buildMenu(me, { services: servicesOn })), [me, servicesOn]);
   // Super Admin works across all branches: the page filters scope a view, they never change the working branch.
   const viewed = branchList.data ? rowsOf(branchList.data).find((b) => b.id === filter) : undefined;
   const branchName = allBranches

@@ -8,6 +8,7 @@ import DashboardOutlined from '@ant-design/icons/DashboardOutlined';
 import DatabaseOutlined from '@ant-design/icons/DatabaseOutlined';
 import FileDoneOutlined from '@ant-design/icons/FileDoneOutlined';
 import InboxOutlined from '@ant-design/icons/InboxOutlined';
+import ToolOutlined from '@ant-design/icons/ToolOutlined';
 import SearchOutlined from '@ant-design/icons/SearchOutlined';
 import ShopOutlined from '@ant-design/icons/ShopOutlined';
 import ShoppingCartOutlined from '@ant-design/icons/ShoppingCartOutlined';
@@ -41,6 +42,8 @@ const byKey: Record<string, ComponentType> = {
   transfer: CarOutlined,
   reports: BarChartOutlined,
   price_requests: TagsOutlined,
+  services: ToolOutlined,
+  notifications: AppstoreOutlined,
 };
 
 export type MenuItem = {
@@ -61,8 +64,9 @@ const menuItem: { items: MenuGroup[] } = { items: [] };
 
 export function buildMenu(
   me: Pick<Me, 'menu' | 'home_links'> & Partial<Pick<Me, 'permissions'>>,
+  options: { services?: boolean } = {},
 ): MenuGroup[] {
-  const groups: MenuGroup[] = navGroups(me).map((g) => ({
+  const groups: MenuGroup[] = navGroups(me, options).map((g) => ({
     id: `group-${g.label.toLowerCase().replace(/\s+/g, '-')}`,
     title: g.label,
     type: 'group',
