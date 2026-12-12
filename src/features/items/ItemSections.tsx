@@ -39,6 +39,8 @@ export const movementWords: Record<S['MovementType'], string> = {
   adjustment_found: 'Adjustment: found',
   adjustment_count: 'Adjustment: count',
   adjustment_reversal: 'Adjustment: reversed',
+  service_job_issue: 'Part issued to a service job',
+  service_job_return: 'Part returned from a service job',
 };
 
 /** Stock of this item in the places the caller may see, and what other locations have available. */

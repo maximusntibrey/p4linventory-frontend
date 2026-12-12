@@ -2669,6 +2669,266 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store-settings/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the global store settings
+         * @description BST1.3 (CR17). Reservation window for unpaid online orders, the cash-on-pickup rules and the store's contact details. With no row yet the defaults are shown and nothing is written.
+         */
+        get: operations["storeSettingsRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the global store settings
+         * @description BST1.3 (CR17). Send at least one field. Every change is audited with the old and new values (`store_setting_changed`); a change that changes nothing writes no audit row.
+         */
+        patch: operations["storeSettingsUpdate"];
+        trace?: never;
+    };
+    "/api/v1/store-settings/branches/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pickup settings of every active branch
+         * @description BST1.3 (CR17). Warehouses and inactive branches are not listed. A branch with no saved row shows pickup off and no hours.
+         */
+        get: operations["branchStoreSettingsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store-settings/branches/{location_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pickup settings of one branch
+         * @description BST1.3 (CR17). 404 for a warehouse, an inactive branch or an unknown id.
+         */
+        get: operations["branchStoreSettingsRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change pickup and opening hours of one branch
+         * @description BST1.3 (CR17). Pickup can be switched on only while the branch has opening hours, and the hours cannot be emptied while pickup is on (400). Hours are kept in day order. Audited as `branch_store_setting_changed` in that branch.
+         */
+        patch: operations["branchStoreSettingsUpdate"];
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quote revisions of a job, newest first
+         * @description BSV1.4 (CR16). Every revision with its lines, state and approval record. `is_current` marks the one the job is waiting on or working under; `expired` is true for an issued revision past its validity date. Out-of-scope job is 404. 404 while the module is off.
+         */
+        get: operations["serviceQuotesList"];
+        put?: never;
+        /**
+         * Start a quote revision (a draft)
+         * @description BSV1.4 (CR16). Only while the job is diagnosing or quoted, and only one draft at a time (409 `draft_exists`). Revision 1 is numbered SQ-<job>-1; a later revision needs a `reason` and, unless `lines` are sent, copies the latest revision's lines. Lines are customer prices (labour, part, vendor fee pass-through, other); a negative price only on a discount line with a reason. Never carries cost.
+         */
+        post: operations["serviceQuoteCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/{revision}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One quote revision
+         * @description BSV1.4 (CR16). 404 for an unknown revision or an out-of-scope job.
+         */
+        get: operations["serviceQuoteRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a draft revision
+         * @description BSV1.4 (CR16). Draft only: `lines` replaces every line, and totals are recomputed (tax on taxable lines while tax is on in Services settings, rounded half up to the cent). An issued revision is frozen: 409 `quote_frozen`; write a new revision instead.
+         */
+        patch: operations["serviceQuoteUpdate"];
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/{revision}/issue/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a revision
+         * @description BSV1.4 (CR16). Freezes the revision and stores its totals as a snapshot. Needs at least one line; a zero total needs `no_charge` with a reason and every line at 0.00 (400). Validity defaults to today plus the quote validity days setting (Africa/Accra). Earlier issued or approved revisions become superseded. Audited as `service_quote_issued` and `service_quote_superseded`.
+         */
+        post: operations["serviceQuoteIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/{revision}/approve/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the customer''s approval of a revision
+         * @description BSV1.4 (CR16). Staff record who approved, how and when on the customer's behalf. Only the current issued revision of a quoted job; an expired one is 409 `quote_expired` (issue a new revision). `walk_in_verbal` needs a `note` and a total at or under the verbal approval threshold in Services settings (0 = off): 409 `verbal_not_allowed`. The audit row names the staff user and the method, never the customer's name. The job then moves with the transition endpoint.
+         */
+        post: operations["serviceQuoteApprove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/{revision}/decline/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that the customer declined a revision
+         * @description BSV1.4 (CR16). Current issued revision only; `reason` required. The job is then declined, or given a new revision, through its own endpoints.
+         */
+        post: operations["serviceQuoteDecline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/parts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Parts issued to a job
+         * @description BSV1.6 (CR16). Each part with its returns. `unit_cost` (the average cost when it was issued) and `line_cost` (the cost of what stayed on the job) are present for Super Admin, Warehouse Admin and Branch Admin only; for Front Staff the keys are absent.
+         */
+        get: operations["serviceJobPartsList"];
+        put?: never;
+        /**
+         * Issue a part from stock to a job
+         * @description BSV1.6 (CR16). Takes the quantity from the job's own branch through the stock service (movement `service_job_issue`, ledger and audit rows in one transaction). Short stock is 409 `insufficient_stock` and nothing is written; stock never goes negative. Only while the job is diagnosing, quoted, approved, in progress or at a vendor (409 `parts_not_allowed`). The cost is a snapshot of the average cost at issue.
+         */
+        post: operations["serviceJobPartIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/parts/{part_id}/return/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return an unused part to stock
+         * @description BSV1.6 (CR16). Puts the quantity back at the branch it came from (movement `service_job_return`, linked to the issue row). Never more than is still on the job: 409 `return_exceeds_issue`. A written-off part is 409 `part_written_off`; a collected job is 409 `job_closed`. A part can come back in several steps.
+         */
+        post: operations["serviceJobPartReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/parts/{part_id}/write-off/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write off what is left of a part
+         * @description BSV1.6 (CR16). Admin roles only, with a reason. The stock already left on issue, so nothing moves; the cost stays on the job and the part no longer blocks cancelling. 409 `nothing_to_write_off` when all of it was returned or written off.
+         */
+        post: operations["serviceJobPartWriteOff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/events/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The audit trail of one job
+         * @description BSV1.7 (CR16). The job's own events (created, status changed, edited, provider, parts), its quotes' events and the stock postings of its parts, newest first. Metadata only (who, role, what, when): never before or after values, cost or customer details. Needs the audit right as well as services: Front Staff, Central Warehouse and Website Admin get 403. Out-of-scope job is 404.
+         */
+        get: operations["serviceJobEventsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3186,7 +3446,7 @@ export interface components {
             max_price: components["schemas"]["Money"] | null;
         };
         /** @enum {string} */
-        MovementType: "supplier_receipt" | "opening_balance" | "dispatch" | "dispatch_receipt" | "resolution_return" | "resolution_loss" | "resolution_damage" | "sale" | "sale_cancellation" | "dispatch_return" | "adjustment_damage" | "adjustment_loss" | "adjustment_found" | "adjustment_count" | "adjustment_reversal";
+        MovementType: "supplier_receipt" | "opening_balance" | "dispatch" | "dispatch_receipt" | "resolution_return" | "resolution_loss" | "resolution_damage" | "sale" | "sale_cancellation" | "dispatch_return" | "adjustment_damage" | "adjustment_loss" | "adjustment_found" | "adjustment_count" | "adjustment_reversal" | "service_job_issue" | "service_job_return";
         StockMovement: {
             id: number;
             /** Format: date-time */
@@ -3203,7 +3463,7 @@ export interface components {
             balance_after: number;
             movement_type: components["schemas"]["MovementType"];
             /** @enum {string} */
-            source_type: "goods_receipt" | "dispatch" | "dispatch_resolution" | "sale" | "sale_cancellation" | "csv_import" | "stock_adjustment";
+            source_type: "goods_receipt" | "dispatch" | "dispatch_resolution" | "sale" | "sale_cancellation" | "csv_import" | "stock_adjustment" | "service_job";
             /** @description Public reference of the source, e.g. GRN-000001. May be empty. */
             source_ref: string;
             /** @description Empty for system postings. */
@@ -4247,7 +4507,7 @@ export interface components {
         ServiceTimelineEntry: {
             id: number;
             /** @enum {string} */
-            kind: "created" | "status" | "provider" | "edit" | "note";
+            kind: "created" | "status" | "provider" | "edit" | "note" | "quote" | "part";
             from_status: string;
             to_status: string;
             reason: string;
@@ -4317,6 +4577,8 @@ export interface components {
         };
         ServiceJobDetail: components["schemas"]["ServiceJob"] & {
             timeline: components["schemas"]["ServiceTimelineEntry"][];
+            /** @description Absent for Front Staff and every role without cost rights. `other_costs` (job cost lines) is Super Admin and Warehouse Admin only. */
+            cost?: components["schemas"]["ServiceJobCost"];
         };
         ServiceJobCreate: {
             customer_id: number;
@@ -4485,6 +4747,200 @@ export interface components {
             collections: components["schemas"]["PublicCmsBlock"][];
             /** @description Without their body: read a page at /public/pages/{slug}/. */
             pages: components["schemas"]["PublicCmsBlock"][];
+        };
+        StoreSettings: {
+            /** @description How long an unpaid online-payment order holds stock (default 120). */
+            unpaid_hold_minutes: number;
+            cash_requires_verified_account: boolean;
+            /** @description Open cash-on-pickup orders one customer may have (default 2). */
+            cash_max_open_orders: number;
+            /** @description No-shows after which cash on pickup is removed for a customer (default 3; open question OQ-BST1-3). */
+            cash_no_show_strike_limit: number;
+            contact_phone: string;
+            contact_email: string;
+            contact_address: string;
+            /** Format: date-time */
+            updated_at: string | null;
+        };
+        StoreSettingsUpdate: {
+            unpaid_hold_minutes?: number;
+            cash_requires_verified_account?: boolean;
+            cash_max_open_orders?: number;
+            cash_no_show_strike_limit?: number;
+            contact_phone?: string;
+            /** Format: email */
+            contact_email?: string;
+            contact_address?: string;
+        };
+        OpeningHoursEntry: {
+            /** @description 0 Monday to 6 Sunday. */
+            day: number;
+            /**
+             * @description HH:MM, 24 hours, Africa/Accra.
+             * @example 09:00
+             */
+            opens: string;
+            /**
+             * @description Later than `opens`.
+             * @example 18:00
+             */
+            closes: string;
+        };
+        BranchStoreSettings: {
+            location_id: number;
+            location_name: string;
+            pickup_enabled: boolean;
+            /** @description One entry per open day; a day without an entry is closed. */
+            opening_hours: components["schemas"]["OpeningHoursEntry"][];
+            /** Format: date-time */
+            updated_at: string | null;
+        };
+        BranchStoreSettingsUpdate: {
+            pickup_enabled?: boolean;
+            opening_hours?: components["schemas"]["OpeningHoursEntry"][];
+        };
+        ServiceQuoteLineInput: {
+            /** @enum {string} */
+            line_type: "labour" | "part" | "vendor_fee_passthrough" | "other";
+            description: string;
+            quantity: number;
+            /**
+             * @description Up to 9 digits, 2 decimals. Negative only when `is_discount` is true.
+             * @example 400.00
+             */
+            unit_price: string;
+            /** @description Optional stock item for a part line. */
+            item_id?: number | null;
+            /** @default true */
+            taxable: boolean;
+            /** @default false */
+            is_discount: boolean;
+            /** @description Required on a discount line. */
+            discount_reason?: string;
+        };
+        ServiceQuoteLine: {
+            id: number;
+            /** @enum {string} */
+            line_type: "labour" | "part" | "vendor_fee_passthrough" | "other";
+            description: string;
+            quantity: number;
+            /** @example 400.00 */
+            unit_price: string;
+            /** @example 400.00 */
+            line_total: string;
+            item_id: number | null;
+            taxable: boolean;
+            is_discount: boolean;
+            discount_reason: string;
+        };
+        ServiceQuoteCreate: {
+            /** @description Required from revision 2; for a no-charge quote, why. */
+            reason?: string;
+            /** Format: date */
+            valid_until?: string | null;
+            no_charge?: boolean;
+            lines?: components["schemas"]["ServiceQuoteLineInput"][];
+        };
+        ServiceQuoteUpdate: {
+            reason?: string;
+            /** Format: date */
+            valid_until?: string | null;
+            no_charge?: boolean;
+            lines?: components["schemas"]["ServiceQuoteLineInput"][];
+        };
+        ServiceQuoteApprove: {
+            approved_by_name: string;
+            /** @enum {string} */
+            method: "in_person" | "phone" | "message" | "written" | "walk_in_verbal";
+            note?: string;
+        };
+        ServiceQuoteDecline: {
+            reason: string;
+        };
+        ServiceQuote: {
+            id: number;
+            /** @example SQ-0001-1 */
+            number: string;
+            job_id: number;
+            revision: number;
+            state: components["schemas"]["ServiceQuoteState"];
+            is_current: boolean;
+            expired: boolean;
+            reason: string;
+            no_charge: boolean;
+            subtotal: components["schemas"]["Money"];
+            tax: components["schemas"]["Money"];
+            total: components["schemas"]["Money"];
+            /** Format: date */
+            valid_until: string | null;
+            created_by_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            issued_at: string | null;
+            approved_by_name: string;
+            /** @enum {string} */
+            approval_method: "" | "in_person" | "phone" | "message" | "written" | "walk_in_verbal";
+            approval_recorded_by_name: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            approval_note: string;
+            lines: components["schemas"]["ServiceQuoteLine"][];
+        };
+        ServiceJobPartIssue: {
+            item_id: number;
+            quantity: number;
+        };
+        ServiceJobPartReturnInput: {
+            quantity: number;
+            reason?: string;
+        };
+        ServiceJobPartWriteOff: {
+            reason: string;
+        };
+        ServiceJobPartReturn: {
+            id: number;
+            quantity: number;
+            reason: string;
+            returned_by_name: string;
+            /** Format: date-time */
+            returned_at: string;
+        };
+        ServiceJobPart: {
+            id: number;
+            job_id: number;
+            item_id: number;
+            sku: string;
+            item_name: string;
+            location_id: number;
+            location_name: string;
+            /** @description Issued quantity. */
+            quantity: number;
+            returned_quantity: number;
+            /** @description Still on the job (0 once written off). */
+            outstanding_quantity: number;
+            written_off: boolean;
+            written_off_reason: string;
+            issued_by_name: string;
+            /** Format: date-time */
+            issued_at: string;
+            returns: components["schemas"]["ServiceJobPartReturn"][];
+            unit_cost?: components["schemas"]["Money"];
+            line_cost?: components["schemas"]["Money"];
+            /** @description False when the item had no cost row at issue: unit_cost and line_cost 0.00 are then a placeholder, not a real cost. Present with unit_cost and line_cost only. */
+            cost_known?: boolean;
+        };
+        /** @description Cost and margin of a job: margin = charge - parts cost - vendor fees - job cost lines. Labour has no cost (plan decision 5). Present only for Super Admin, Warehouse Admin and Branch Admin (own-branch jobs). */
+        ServiceJobCost: {
+            parts_cost: components["schemas"]["Money"];
+            vendor_fee: components["schemas"]["Money"];
+            other_costs?: components["schemas"]["Money"];
+            total_cost: components["schemas"]["Money"];
+            /**
+             * @description Charge minus total cost; may be negative (a warranty return is negative by design).
+             * @example 638.78
+             */
+            margin: string;
         };
     };
     responses: {
@@ -9545,6 +10001,555 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    storeSettingsRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    storeSettingsUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description The settings after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreSettings"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    branchStoreSettingsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of branches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["BranchStoreSettings"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    branchStoreSettingsRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                location_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The branch's settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchStoreSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    branchStoreSettingsUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                location_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchStoreSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description The branch's settings after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchStoreSettings"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuotesList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of revisions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ServiceQuote"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceQuoteCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ServiceQuoteCreate"];
+            };
+        };
+        responses: {
+            /** @description The new draft. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuoteRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceQuoteUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceQuoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description The draft after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuoteIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The issued revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuoteApprove: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceQuoteApprove"];
+            };
+        };
+        responses: {
+            /** @description The approved revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuoteDecline: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceQuoteDecline"];
+            };
+        };
+        responses: {
+            /** @description The declined revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPartsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of parts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ServiceJobPart"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobPartIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceJobPartIssue"];
+            };
+        };
+        responses: {
+            /** @description The part on the job. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobPart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPartReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                part_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceJobPartReturnInput"];
+            };
+        };
+        responses: {
+            /** @description The part after the return. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobPart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPartWriteOff: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                part_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceJobPartWriteOff"];
+            };
+        };
+        responses: {
+            /** @description The written-off part. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobPart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobEventsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ActivityEvent"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }
