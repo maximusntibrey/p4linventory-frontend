@@ -56,7 +56,7 @@ export function DispatchNew() {
   const [done, setDone] = useState<S['Dispatch'] | null>(null);
   const places = useQuery({
     queryKey: ['dispatch', 'places'],
-    queryFn: () => api('get', '/api/v1/branches/', { query: { is_active: true, page_size: 100 } }),
+    queryFn: () => api('get', '/api/v1/locations/', { query: { is_active: true, page_size: 100 } }),
   });
 
   const create = useMutation({

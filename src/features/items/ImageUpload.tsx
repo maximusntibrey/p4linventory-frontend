@@ -79,7 +79,7 @@ export function ImageUpload({
         <Box
           component="img"
           src={item.image_url}
-          alt={item.name}
+          alt={item.display_name}
           onError={() => setBroken(true)}
           sx={{
             alignSelf: 'flex-start',

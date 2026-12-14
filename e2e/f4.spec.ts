@@ -10,6 +10,8 @@ const itemOne = {
   id: 1,
   sku: 'SKU-000001',
   name: 'Item One',
+  brand: 'Acme',
+  display_name: 'Acme Item One',
   category_id: 1,
   unit_of_measure: 'piece',
   status: 'active',
@@ -44,6 +46,8 @@ const attr = (
   help_text: '',
   is_searchable: false,
   show_in_list: false,
+  is_locked: false,
+  locked_role: null,
 });
 const page1 = <T>(results: T[]) => ({
   count: results.length,
@@ -91,6 +95,9 @@ async function stubItems(page: Page) {
         id: 2,
         sku: 'SKU-000002',
         name: `Category One ${String((b.dynamic_attributes ?? {}).model_name ?? '')}`.trim(),
+        brand: null,
+        display_name:
+          `Category One ${String((b.dynamic_attributes ?? {}).model_name ?? '')}`.trim(),
         status: 'draft',
         average_cost: null,
         selling_price: null,
@@ -140,6 +147,7 @@ async function stubItems(page: Page) {
   await page.route('**/api/v1/stock/movements/**', (r) => r.fulfill({ json: page1([]) }));
   await page.route('**/api/v1/items/*/branch-availability/**', (r) => r.fulfill({ json: [] }));
   await page.route('**/api/v1/items/*/price-overrides/**', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/v1/items/*/images/**', (r) => r.fulfill({ json: [] }));
 }
 
 async function setup(page: Page) {
@@ -264,7 +272,7 @@ test('Front Staff with no branch signs in and gets the branch picker, not the da
   await stubAuth(page, { frontStaff: true });
   await stubData(page);
   await page.goto('/login');
-  await page.getByLabel('Login ID').fill('USR-0001');
+  await page.getByLabel('Login ID').fill('WA-0001');
   await page.getByLabel('Password').fill('a-good-password');
   await page.getByLabel('Password').press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Choose your branch' })).toBeVisible();

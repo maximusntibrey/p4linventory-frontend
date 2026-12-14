@@ -77,7 +77,7 @@ describe('menu comes from the me response', () => {
   it.each([
     [
       'super_admin',
-      ['Home', 'Items', 'Categories', 'Warehouse', 'Branches', 'Users'],
+      ['Home', 'Items', 'Categories', 'Warehouse', 'Branches and warehouses', 'Users'],
       [
         'Shortfalls',
         'Sell',
@@ -86,31 +86,71 @@ describe('menu comes from the me response', () => {
         'Sales',
         'Customers',
         'Assign to branches',
+        'Assignments',
+        'Adjust stock',
+        'Branch adjustments',
         'Transfer stock',
+        'Price requests',
+        'Reports',
       ],
       true,
     ],
     [
       'warehouse_admin',
       ['Home', 'Items', 'Categories', 'Receive stock', 'Dispatch', 'Find'],
-      ['Shortfalls', 'Customers', 'Assign to branches'],
+      [
+        'Shortfalls',
+        'Customers',
+        'Assign to branches',
+        'Assignments',
+        'Adjust stock',
+        'Price requests',
+        'Reports',
+      ],
       true,
     ],
     [
       'branch_admin',
       ['Home', 'Sell', 'Find', 'Stock', 'Receive'],
-      ['Shortfalls', 'Sales', 'Customers', 'Transfer stock'],
+      [
+        'Shortfalls',
+        'Sales',
+        'Customers',
+        'Assignments',
+        'Branch adjustments',
+        'Transfer stock',
+        'Price requests',
+        'Reports',
+      ],
       true,
     ],
-    ['front_staff', ['Sell', 'Find', 'Stock', 'Receive', 'Sales'], ['Customers'], false],
+    [
+      'front_staff',
+      ['Sell', 'Find', 'Stock', 'Receive', 'Sales'],
+      ['Customers', 'Branch adjustments'],
+      false,
+    ],
   ] as [MockRole, string[], string[], boolean][])(
     '%s mock session',
     async (role, menu, more, audit) => {
       const { container } = renderApp(role === 'front_staff' ? '/stock' : '/', { as: role });
       await screen.findByRole('navigation', { name: 'Main' });
+      // Notifications (notifications.view) and Services (services.view while the module is on) are added by permission.
+      await screen.findByRole('link', { name: 'Services' });
       // Every user also has a Home, added by the app when the server menu omits it.
-      const all = [...menu, ...more, ...(audit ? ['Audit Logs'] : [])];
-      expect(menuLabels()).toEqual(menu.includes('Home') ? all : ['Home', ...all]);
+      // Store (shop.content.manage) is Super Admin's only: Website Admin has its own test in store.test.tsx.
+      const all = [
+        ...menu,
+        ...more,
+        'Notifications',
+        'Services',
+        ...(role === 'super_admin' ? ['Store'] : []),
+        ...(audit ? ['Audit Logs'] : []),
+      ];
+      // CR12: the links are grouped by area, so the order changes; the set of links per role does not.
+      expect([...menuLabels()].sort()).toEqual(
+        [...(menu.includes('Home') ? all : ['Home', ...all])].sort(),
+      );
       expect(meByRole[role].menu.map((m) => m.label)).toEqual(menu);
       expect(await axe(container)).toHaveNoViolations();
     },
@@ -153,7 +193,7 @@ describe('menu comes from the me response', () => {
     await screen.findByRole('navigation', { name: 'Main' });
     expect(menuLabels()).toHaveLength(8); // seven server entries plus Home
     expect(
-      within(screen.getByRole('navigation', { name: 'Main' })).getByText('Menu'),
+      within(screen.getByRole('navigation', { name: 'Main' })).getByText('Overview'),
     ).toBeInTheDocument();
   });
 

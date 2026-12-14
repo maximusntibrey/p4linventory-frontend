@@ -17,15 +17,16 @@ describe('find screen', () => {
     expect(within(card).getByText('3 available')).toBeTruthy();
     expect(within(card).getByText('Low')).toBeTruthy();
     expect(within(card).queryByText('Kumasi Branch')).toBeNull();
-    const btn = within(card).getByRole('button', { name: /other branches for Item One/ });
+    const btn = within(card).getByRole('button', { name: /other locations for Item One/ });
     expect(btn.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(btn);
     expect(await within(card).findByText('Kumasi Branch')).toBeTruthy();
     expect(within(card).getByText(/0 available/)).toBeTruthy();
     expect(btn.getAttribute('aria-expanded')).toBe('true');
-    // the own branch is not repeated as "other"; no price or cost anywhere
+    // the own branch is not repeated as "other"; only the list price, no cost anywhere
     expect(within(card).getAllByText(/Accra Branch/)).toHaveLength(1);
-    expect(screen.queryByText(/cost|price|GHS/i)).toBeNull();
+    // CR6 (F15.2): an other branch shows its list (maximum) price only, never a cost or a minimum.
+    expect(screen.queryByText(/cost|minimum|range/i)).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
     fireEvent.click(btn);
     expect(within(card).queryByText('Kumasi Branch')).toBeNull();
@@ -54,7 +55,7 @@ describe('find screen', () => {
     );
     renderApp('/find', { as: 'front_staff' });
     const card = (await screen.findByText('Item One')).closest('tr')!;
-    fireEvent.click(within(card).getByRole('button', { name: /other branches/ }));
+    fireEvent.click(within(card).getByRole('button', { name: /other locations/ }));
     expect(await within(card).findByText('Your account is not allowed to see this.')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Find' })).toBeTruthy();
   });

@@ -8,6 +8,7 @@ import type { components } from '../../api';
 import { QueryGate } from '../../components/QueryGate';
 import { describeError } from '../../components/ErrorSummary';
 import { Forbidden } from '../../pages/Forbidden';
+import { listPriceText } from '../items/labels';
 import {
   Button,
   DataTable,
@@ -31,7 +32,7 @@ function OtherBranches({ itemId }: { itemId: number }) {
       {(rows) =>
         rows.length === 0 ? (
           <Box component="p" sx={{ m: 0, color: 'text.secondary' }}>
-            No other branches.
+            No other locations.
           </Box>
         ) : (
           <Box
@@ -48,12 +49,15 @@ function OtherBranches({ itemId }: { itemId: number }) {
             {rows.map((b) => (
               <Box
                 component="li"
-                key={b.branch_id}
+                key={b.location_id}
                 sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}
               >
                 <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                  {b.branch_name}
+                  {b.location_name}
                   {b.kind === 'warehouse' && ' (warehouse)'}
+                  <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>
+                    {listPriceText(b.max_price)}
+                  </Box>
                 </Box>
                 <Box component="span" sx={{ fontWeight: 600 }}>
                   {b.quantity} available
@@ -72,7 +76,7 @@ function OtherBranches({ itemId }: { itemId: number }) {
   );
 }
 
-/** Find an item: stock the API shows for me, and on request the other branches' available quantity. No price, no cost. */
+/** Find an item: stock the API shows for me, and on request the other branches' available quantity. The list (maximum) price of each other branch only; never a minimum or a cost. */
 export function FindPage() {
   const [draft, setDraft] = useState('');
   const [q, setQ] = useState('');
@@ -132,7 +136,7 @@ export function FindPage() {
     },
     {
       id: 'others',
-      header: 'Other branches',
+      header: 'Other locations',
       cell: (r) => {
         const key = `${r.location_id}-${r.item_id}`;
         const shown = open.has(key);
@@ -142,10 +146,10 @@ export function FindPage() {
               variant="secondary"
               icon={MapPin}
               aria-expanded={shown}
-              aria-label={`${shown ? 'Hide' : 'Show'} other branches for ${r.item_name}`}
+              aria-label={`${shown ? 'Hide' : 'Show'} other locations for ${r.item_name}`}
               onClick={() => toggle(key)}
             >
-              {shown ? 'Hide other branches' : 'Other branches'}
+              {shown ? 'Hide other locations' : 'Other locations'}
             </Button>
             {shown && <OtherBranches itemId={r.item_id} />}
           </Box>

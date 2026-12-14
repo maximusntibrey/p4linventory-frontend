@@ -12,6 +12,7 @@ import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { SuccessNotice } from '../../components/focus';
 import { QueryGate } from '../../components/QueryGate';
 import { ImageUpload } from './ImageUpload';
+import { ItemImages } from './ItemImages';
 import { HistorySection, PriceSection, StockSection } from './ItemSections';
 import { ItemForm } from './ItemForm';
 import { attributeText, categoriesKey, listCategories } from '../categories/categoryApi';
@@ -108,7 +109,7 @@ function Detail({
       statusKeys.done();
       setConfirm(false);
       setWarnings([]);
-      setNotice(`${row.name} is now ${itemStatusBadge[row.status].label}.`);
+      setNotice(`${row.display_name} is now ${itemStatusBadge[row.status].label}.`);
       remember(row);
     },
   });
@@ -124,7 +125,7 @@ function Detail({
   return (
     <>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <PageHeader title={item.name} />
+        <PageHeader title={item.display_name} />
         <Box
           component="p"
           sx={{
@@ -200,6 +201,12 @@ function Detail({
         )}
         <ImageUpload item={item} canManage={canManage} onUploaded={remember} />
       </Card>
+      <Card sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        <Box component="h2" sx={{ typography: 'h4' }}>
+          Gallery
+        </Box>
+        <ItemImages itemId={item.id} canManage={canManage} />
+      </Card>
       <PriceSection item={item} />
       <StockSection item={item} />
       <HistorySection item={item} />
@@ -230,7 +237,7 @@ function Detail({
             <ApiProblem error={move.error} at={move.submittedAt} />
             {confirm ? (
               <ConfirmPanel
-                title={`Discontinue ${item.name}? A discontinued item cannot be made active again.`}
+                title={`Discontinue ${item.display_name}? A discontinued item cannot be made active again.`}
                 confirmLabel="Discontinue item"
                 pending={move.isPending}
                 onConfirm={() => move.mutate('discontinued')}

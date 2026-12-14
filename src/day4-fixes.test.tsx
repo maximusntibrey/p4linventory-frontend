@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { items, meByRole, stock } from './mocks/data';
+import { items, meByRole, serviceSettings, stock } from './mocks/data';
 import { server } from './mocks/server';
 import { apiError, click, type } from './test/helpers';
 import { renderApp } from './test/renderApp';
@@ -30,7 +30,7 @@ describe('FIX-28 cost never appears for a user without items.view_cost', () => {
       http.put('/api/v1/items/:id/image/', () => leak({ image_url: '/media/x.png' })),
     );
     const { client } = renderApp('/items/2', { as: 'super_admin' });
-    await screen.findByRole('heading', { level: 1, name: 'Item Two' });
+    await screen.findByRole('heading', { level: 1, name: 'Acme Item Two' });
     await screen.findByLabelText('Length (cm)');
     type('Length (cm)', '65');
     // The item has no Type value yet: the form offers the category's options for it.
@@ -39,7 +39,7 @@ describe('FIX-28 cost never appears for a user without items.view_cost', () => {
     click('Save changes');
     expect(await screen.findByText('Changes saved.')).toBeTruthy();
     click('Activate item');
-    expect(await screen.findByText('Item Two is now Active.')).toBeTruthy();
+    expect(await screen.findByText('Acme Item Two is now Active.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Add a picture'), {
       target: { files: [new File([new ArrayBuffer(5)], 'a.png', { type: 'image/png' })] },
     });
@@ -148,6 +148,20 @@ describe('FIX-31 a sign-in that does not hold', () => {
         }
         return apiError(500, 'server_error', 'Boom.');
       }),
+      // The login handler above does not start the mock session, so the header bell and the Services flag are answered here.
+      http.get('/api/v1/service-settings/', () =>
+        HttpResponse.json({ ...serviceSettings, enabled: false }),
+      ),
+      http.get('/api/v1/notifications/', () =>
+        HttpResponse.json({
+          count: 0,
+          page: 1,
+          page_size: 1,
+          next: null,
+          previous: null,
+          results: [],
+        }),
+      ),
     );
     await signIn();
     expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeTruthy();

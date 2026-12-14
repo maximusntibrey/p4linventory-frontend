@@ -1,6 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { components } from '../api/schema';
-import { checkCsv, parseCsv } from './csvReport';
+import { checkCsv, csvReviewRows, parseCsv, reviewRows } from './csvReport';
+import type { ReviewRow } from './csvReport';
 import * as d from './data';
 
 type S = components['schemas'];
@@ -69,6 +70,38 @@ const err = (
 ) => HttpResponse.json({ code, message, errors } satisfies S['Error'], { status, headers });
 const invalid = (errors: S['Error']['errors']) =>
   err(400, 'validation_error', 'Check the highlighted fields.', errors);
+/** CR14 server rules for a role set: the location kind it takes and the permissions it offers. */
+const assignmentErrors = (
+  roles: S['RoleCode'][],
+  locationId: number | null | undefined,
+  permissions?: S['PersonPermission'][],
+) => {
+  const rules = d.assignmentRules.filter((r) => roles.includes(r.role));
+  const errors: S['Error']['errors'] = [];
+  const kinds = new Set(rules.map((r) => r.location_kind).filter((k) => k !== 'none'));
+  const loc = d.branches.find((b) => b.id === locationId);
+  if (locationId != null && kinds.size === 0)
+    errors.push({
+      field: 'permanent_location_id',
+      message: 'This role takes no permanent location.',
+    });
+  else if (locationId != null && !kinds.has(loc?.branch_type ?? ('none' as never)))
+    errors.push({
+      field: 'permanent_location_id',
+      message: `This role needs a ${[...kinds].join(' or ')}.`,
+    });
+  else if (locationId == null && rules.some((r) => r.location_required))
+    errors.push({
+      field: 'permanent_location_id',
+      message: 'Choose a permanent location for this role.',
+    });
+  const allowed = new Set(rules.flatMap((r) => r.permissions));
+  (permissions ?? []).forEach((p) => {
+    if (!allowed.has(p))
+      errors.push({ field: 'permissions', message: `This role cannot be given ${p}.` });
+  });
+  return errors;
+};
 const unauthorized = () => err(401, 'not_authenticated', 'Log in to continue.');
 const forbidden = () => err(403, 'forbidden', 'You cannot do this.');
 const notFound = () => err(404, 'not_found', 'No such record.');
@@ -99,7 +132,7 @@ export const paged = <T>(request: Request, rows: T[]) => {
 const branchTypeError = (sent: unknown, optional: boolean) =>
   (sent === undefined && optional) || sent === 'branch' || sent === 'warehouse'
     ? null
-    : invalid([{ field: 'branch_type', message: 'Choose Normal Branch or Warehouse.' }]);
+    : invalid([{ field: 'branch_type', message: 'Choose Branch or Warehouse.' }]);
 const byId = <T extends { id: number }>(rows: T[], id: unknown) =>
   rows.find((r) => r.id === Number(id));
 
@@ -120,6 +153,114 @@ const resolveWarehouse = (sent: unknown): S['Branch'] | Response => {
   return w;
 };
 
+const freshServices = () => ({
+  enabled: true,
+  settings: structuredClone(d.serviceSettings),
+  types: structuredClone(d.serviceTypes),
+  customers: structuredClone(d.serviceCustomers),
+  jobs: structuredClone(d.serviceJobs),
+});
+
+type CmsContent = Pick<
+  S['CmsBlock'],
+  | 'slug'
+  | 'title'
+  | 'subtitle'
+  | 'body'
+  | 'link_url'
+  | 'button_label'
+  | 'seo_title'
+  | 'seo_description'
+  | 'position'
+  | 'item_ids'
+>;
+type CmsRow = S['CmsBlock'] & {
+  /** What each version held, so a rollback can restore it. */
+  history: { revision: S['CmsRevision']; content: CmsContent }[];
+};
+const cmsContent = (b: S['CmsBlock']): CmsContent => ({
+  slug: b.slug,
+  title: b.title,
+  subtitle: b.subtitle,
+  body: b.body,
+  link_url: b.link_url,
+  button_label: b.button_label,
+  seo_title: b.seo_title,
+  seo_description: b.seo_description,
+  position: b.position,
+  item_ids: [...b.item_ids],
+});
+const cmsRow = (b: Partial<S['CmsBlock']> & Pick<S['CmsBlock'], 'id' | 'kind'>): CmsRow => {
+  const row: S['CmsBlock'] = {
+    slug: '',
+    title: '',
+    subtitle: '',
+    body: '',
+    link_url: '',
+    button_label: '',
+    image_url: null,
+    alt_text: '',
+    seo_title: '',
+    seo_description: '',
+    position: 0,
+    status: 'draft',
+    live_state: 'draft',
+    starts_at: null,
+    ends_at: null,
+    version: 1,
+    item_ids: [],
+    updated_at: d.t,
+    ...b,
+  };
+  return {
+    ...row,
+    history: [
+      {
+        revision: {
+          version: row.version,
+          reason: 'Created',
+          actor_name: 'Yaw Adjei',
+          created_at: d.t,
+        },
+        content: cmsContent(row),
+      },
+    ],
+  };
+};
+const freshCms = () => ({
+  counter: 10,
+  blocks: [
+    cmsRow({
+      id: 1,
+      kind: 'banner',
+      title: 'Back to school laptops',
+      subtitle: 'Student prices all month',
+      link_url: '/laptops',
+      button_label: 'Shop laptops',
+      image_url: '/media/cms/mock-1.png',
+      alt_text: 'A student carrying a laptop',
+      status: 'published',
+      live_state: 'live',
+    }),
+    cmsRow({ id: 2, kind: 'announcement', title: 'Free delivery in Accra this week', position: 1 }),
+    cmsRow({
+      id: 3,
+      kind: 'page',
+      slug: 'returns',
+      title: 'Returns',
+      body: 'Return a laptop within 7 days.',
+    }),
+    cmsRow({
+      id: 4,
+      kind: 'promo',
+      title: 'Black Friday',
+      status: 'published',
+      live_state: 'scheduled',
+      starts_at: '2099-11-27T08:00:00Z',
+    }),
+  ],
+});
+
 /** Items made or changed during this mock session. Tests reset it after each test. */
 export const mockStore = {
   items: structuredClone(d.costedItems),
@@ -137,13 +278,30 @@ export const mockStore = {
   notifications: [] as S['Notification'][],
   /** Warehouse stock adjustments (contract 0.10.0), newest last. */
   adjustments: [] as S['StockAdjustment'][],
+  /** Branch adjustment requests (contract 1.1.0). Minimal until the screens (F18.1) exist. */
+  branchAdjustments: [] as S['BranchAdjustmentRequest'][],
   /** Branch price ranges by item id (contract 0.10.0 price-overrides). */
   overrides: {} as Record<number, S['BranchOverride'][]>,
   /** Resolutions per dispatch line id (the shortfall id). */
   resolutions: {} as Record<number, S['Shortfall']['resolutions']>,
   resolutionCount: 0,
   imports: 0,
+  /** Receipt shares by receipt number; the token is kept apart (the API shows it once). */
+  shares: {} as Record<string, (S['ReceiptShare'] & { token: string })[]>,
+  priceRequests: [] as S['PriceRequest'][],
+  /** Dated promotions per item id (contract 1.0.0 price-windows; the screen is a later step). */
+  priceWindows: {} as Record<number, S['PriceWindow'][]>,
+  reportHistory: structuredClone(d.reportHistory),
+  /** Pictures per item id, in order. */
+  images: {} as Record<number, S['ItemImage'][]>,
+  /** Services (contract 1.11.0). `enabled` is the SERVICES_ENABLED flag; mock mode starts with it on. */
+  services: freshServices(),
+  /** Store content blocks (contract 1.11.0, CMS editors FST5.1). */
+  cms: freshCms(),
 };
+/** A share as the list shows it: never the secret token. */
+const stripToken = (x: S['ReceiptShare'] & { token: string }): S['ReceiptShare'] =>
+  Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'token')) as S['ReceiptShare'];
 export const resetMockStore = () => {
   replays.clear();
   mockStore.items = structuredClone(d.costedItems);
@@ -158,10 +316,19 @@ export const resetMockStore = () => {
   mockStore.customers = structuredClone(d.customers);
   mockStore.overrides = {};
   mockStore.adjustments = [];
+  mockStore.branchAdjustments = [];
+  adjustDeltas.clear();
   mockStore.notifications = [];
+  mockStore.services = freshServices();
+  mockStore.cms = freshCms();
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
   mockStore.imports = 0;
+  mockStore.shares = {};
+  mockStore.priceRequests = [];
+  mockStore.priceWindows = {};
+  mockStore.reportHistory = structuredClone(d.reportHistory);
+  mockStore.images = {};
 };
 /**
  * A fresh install: no categories, items, stock, movements, receipts, dispatches or sales (branches and
@@ -225,6 +392,28 @@ const retiredFields = [
   'selling_price',
   'brand_id',
 ];
+/**
+ * Attribute filters (B13.13): `attr[key]=value` (text equals in any case, number, decimal, date, boolean, select;
+ * a multiselect holds the value) and `attr[key][min]` / `[max]` for number, decimal and date.
+ */
+const attrMatches = (item: S['ItemWithCost'], p: URLSearchParams) => {
+  for (const [name, wanted] of p.entries()) {
+    const m = /^attr\[([^\]]+)\](?:\[(min|max)\])?$/.exec(name);
+    if (!m) continue;
+    const [, key, bound] = m;
+    const have = item.dynamic_attributes[key];
+    if (have === undefined || have === null) return false;
+    if (bound) {
+      const [x, y] = [String(have), wanted];
+      const numeric = !Number.isNaN(Number(x)) && !Number.isNaN(Number(y));
+      const [a, b] = numeric ? [Number(x), Number(y)] : [x, y];
+      if (bound === 'min' ? a < b : a > b) return false;
+    } else if (Array.isArray(have)) {
+      if (!have.map(String).includes(wanted)) return false;
+    } else if (String(have).toLowerCase() !== wanted.toLowerCase()) return false;
+  }
+  return true;
+};
 const matchItems = (rows: S['ItemWithCost'][], request: Request) => {
   const p = new URL(request.url).searchParams;
   const q = (p.get('q') ?? '').toLowerCase();
@@ -235,7 +424,8 @@ const matchItems = (rows: S['ItemWithCost'][], request: Request) => {
           v.toLowerCase().includes(q),
         )) &&
       (!p.get('status') || r.status === p.get('status')) &&
-      (!p.get('category_id') || r.category_id === Number(p.get('category_id'))),
+      (!p.get('category_id') || r.category_id === Number(p.get('category_id'))) &&
+      attrMatches(r, p),
   );
 };
 const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback);
@@ -317,17 +507,25 @@ const missingRequired = (row: S['Item']): S['Error']['errors'] =>
       field: `dynamic_attributes.${a.internal_key}`,
       message: `${a.name} is needed to activate this item.`,
     }));
-/** The name the server derives: the category plus the values of its attributes, the SKU when there are none. */
-const deriveName = (categoryId: number, values: Record<string, unknown>, sku: string) => {
-  const c = categoryOf(categoryId);
-  const parts = (c?.attributes ?? [])
-    .filter((a) => a.is_active && values[a.internal_key] !== undefined)
-    .slice(0, 3)
-    .map((a) => {
-      const v = values[a.internal_key];
-      return `${Array.isArray(v) ? v.join('/') : String(v)}${a.unit ? ` ${a.unit}` : ''}`;
-    });
-  return c && parts.length ? [c.name, ...parts].join(' ') : sku;
+/**
+ * B18.1 (CR18): Name and Brand are the built-in, required attributes of every category. A write that carries
+ * `dynamic_attributes` must have both (blank is 400 on `dynamic_attributes.name` / `.brand`).
+ */
+const nameBrandErrors = (values: Record<string, unknown>): S['Error']['errors'] =>
+  (['name', 'brand'] as const)
+    .filter((k) => typeof values[k] !== 'string' || (values[k] as string).trim() === '')
+    .map((k) => ({
+      field: `dynamic_attributes.${k}`,
+      message: `${k === 'name' ? 'Name' : 'Brand'} is required.`,
+    }));
+/** The item name is the typed Name; `brand` and `display_name` (Brand + Name, brand not repeated) follow. */
+const nameFields = (values: Record<string, unknown>, sku: string) => {
+  const name = typeof values.name === 'string' && values.name.trim() ? values.name.trim() : sku;
+  const brand =
+    typeof values.brand === 'string' && values.brand.trim() ? values.brand.trim() : null;
+  const display_name =
+    brand && !name.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${name}` : name;
+  return { name, brand, display_name };
 };
 /** Checks the base range of a create or edit: both Money, 0 < min <= max, the pair checked together. */
 const priceErrors = (b: Record<string, unknown>, row?: S['Item']): S['Error']['errors'] => {
@@ -489,6 +687,18 @@ const ownBranchId = () =>
   mockSession.role === 'branch_admin' || mockSession.role === 'front_staff'
     ? (me().working_branch?.id ?? 0)
     : undefined;
+/** Branch adjustment screens: who may read the list, and which requests a caller may see (SA all, BA own branch, FS own). */
+const branchAdjustAllowed = () =>
+  me().permissions.includes('adjustments.request') ||
+  me().permissions.includes('adjustments.approve');
+const inAdjustScope = (r: S['BranchAdjustmentRequest']) =>
+  me().all_branches
+    ? true
+    : me().permissions.includes('adjustments.approve')
+      ? r.branch_id === me().working_branch?.id
+      : r.requested_by === me().user.login_id;
+/** What each approved branch adjustment did to on hand, so an approved reversal can undo it. */
+const adjustDeltas = new Map<number, { item_id: number; delta: number }[]>();
 /** The stock row of an item at a location, made empty on first use (like a first receipt). */
 const stockRow = (locationId: number, item: S['Item']) => {
   let row = mockStore.stock.find((r) => r.location_id === locationId && r.item_id === item.id);
@@ -538,17 +748,37 @@ const withSaleCost = (sale: S['Sale']): S['CostedSale'] => ({
  * (a re-import adds again); a new SKU becomes a Draft item with no price, then gets its quantity.
  * Exported so the tests can run it without a multipart upload.
  */
-export const commitCsv = (text: string, locationId: number) => {
-  for (const row of parseCsv(text)) {
+export const commitCsv = (input: string | Record<string, string>[], locationId: number) => {
+  for (const row of typeof input === 'string' ? parseCsv(input) : input) {
     let item = mockStore.items.find((i) => row.sku && i.sku === row.sku);
     if (!item) {
       const id = Math.max(0, ...mockStore.items.map((i) => i.id)) + 1;
+      const sku = row.sku || `SKU-${String(id).padStart(6, '0')}`;
+      const category = mockStore.categories.find((c) => c.name === row.category);
+      const categoryId = category?.id ?? mockStore.items[0].category_id;
+      const values = Object.fromEntries(
+        Object.entries(row).filter(
+          ([k, v]) =>
+            v &&
+            ![
+              'sku',
+              'category',
+              'opening_quantity',
+              'unit_cost',
+              'min_price',
+              'max_price',
+              'reorder_level',
+              'bin_label',
+            ].includes(k),
+        ),
+      );
       item = saveItem({
         ...mockStore.items[0],
         id,
-        sku: row.sku || `SKU-${String(id).padStart(6, '0')}`,
-        name: row.name,
-        dynamic_attributes: row.condition ? { condition: row.condition } : {},
+        sku,
+        ...nameFields(values, sku),
+        category_id: categoryId,
+        dynamic_attributes: values,
         status: 'draft',
         min_price: null,
         max_price: null,
@@ -564,6 +794,12 @@ export const commitCsv = (text: string, locationId: number) => {
     stock.available += qty;
   }
 };
+
+const importCategories = () =>
+  mockStore.categories.map((c) => ({
+    name: c.name,
+    keys: (c.attributes ?? []).map((a) => a.internal_key),
+  }));
 
 /** Customers the caller may see: SA and WA all; BA and FS those with a sale (any status) at their own branch. */
 const customersInScope = (): S['Customer'][] => {
@@ -587,7 +823,9 @@ const activityRows = (request: Request): Response | S['ActivityEvent'][] => {
   if (!me().permissions.includes('activity.view')) return forbidden();
   const p = new URL(request.url).searchParams;
   const own = ownBranchId();
-  if (own !== undefined && p.get('branch_id') && Number(p.get('branch_id')) !== own)
+  // `location_id` is the alias of `branch_id` (B17.6).
+  const askedLocation = p.get('location_id') ?? p.get('branch_id');
+  if (own !== undefined && askedLocation && Number(askedLocation) !== own)
     return err(403, 'wrong_branch', 'That is not your branch.');
   const day = /^\d{4}-\d{2}-\d{2}$/;
   const from = p.get('date_from');
@@ -616,7 +854,7 @@ const activityRows = (request: Request): Response | S['ActivityEvent'][] => {
       (e) =>
         scope(e) &&
         (!p.get('user_id') || e.user_id === Number(p.get('user_id'))) &&
-        (!p.get('branch_id') || e.branch_id === Number(p.get('branch_id'))) &&
+        (!askedLocation || e.branch_id === Number(askedLocation)) &&
         (!p.get('role') || e.user_role === p.get('role')) &&
         (!p.get('action') || e.action === p.get('action')) &&
         (!p.get('target_type') || e.target_type === p.get('target_type')) &&
@@ -668,7 +906,897 @@ const shortfallRows = (): S['Shortfall'][] =>
     }),
   );
 
+/** The location routes under `/locations/` and, until the old names go (OQ-B17-7), under `/branches/`. */
+const locationHandlers = (base: string): RequestHandler[] => [
+  http.get(
+    `${base}/`,
+    authed(({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const only = params.get('branch');
+      const kind = params.get('kind');
+      const type = params.get('location_type') ?? params.get('branch_type');
+      const active = params.get('is_active');
+      return page(
+        mockStore.branches.filter(
+          (b) =>
+            (!kind || b.kind === kind) &&
+            (!type || b.branch_type === type) &&
+            (!active || String(b.is_active) === active) &&
+            (!only || b.id === Number(only)),
+        ),
+      );
+    }),
+  ),
+  post(
+    `${base}/`,
+    writeAuthed(async ({ request }) => {
+      const b = await readJson(request);
+      // `location_type` is the alias of `branch_type` (B17.6, F17.5).
+      const sent = b.location_type ?? b.branch_type;
+      const typeError = branchTypeError(sent, false);
+      if (typeError) return typeError;
+      const branch_type = sent === 'warehouse' ? 'warehouse' : 'branch';
+      const row = {
+        id: Math.max(0, ...mockStore.branches.map((x) => x.id)) + 1,
+        kind: branch_type,
+        branch_type,
+        location_type: branch_type,
+        code: text(b.code, ''),
+        name: text(b.name, ''),
+        is_active: true,
+        created_at: d.t,
+        updated_at: d.t,
+      } satisfies S['Branch'];
+      mockStore.branches.push(row);
+      return HttpResponse.json(row, { status: 201 });
+    }),
+  ),
+  http.get(`${base}/:id/`, one(mockStore.branches)),
+  patch(
+    `${base}/:id/`,
+    writeAuthed(async ({ params, request }) => {
+      const row = byId(mockStore.branches, params.id);
+      if (!row) return notFound();
+      const b = await readJson(request);
+      const sent = b.location_type ?? b.branch_type;
+      const typeError = branchTypeError(sent, true);
+      if (typeError) return typeError;
+      const type = (sent as S['Branch']['branch_type'] | undefined) ?? row.branch_type;
+      // A warehouse becomes a branch only while no stock, receipt or dispatch references it.
+      if (
+        row.branch_type === 'warehouse' &&
+        type === 'branch' &&
+        (mockStore.stock.some((r) => r.location_id === row.id) ||
+          mockStore.receipts.some((r) => r.location_id === row.id) ||
+          mockStore.dispatches.some((x) => x.origin.id === row.id))
+      )
+        return invalid([
+          { field: 'branch_type', message: 'This warehouse is in use and cannot become a branch.' },
+        ]);
+      Object.assign(row, {
+        code: text(b.code, row.code),
+        name: text(b.name, row.name),
+        branch_type: type,
+        location_type: type,
+        kind: type,
+      });
+      return HttpResponse.json(row);
+    }),
+  ),
+  post(
+    `${base}/:id/deactivate/`,
+    writeAuthed(({ params }) => {
+      const row = byId(mockStore.branches, params.id);
+      if (!row) return notFound();
+      if (
+        row.kind === 'warehouse' &&
+        mockStore.branches.filter((x) => x.kind === 'warehouse' && x.is_active).length < 2
+      ) {
+        return err(
+          409,
+          'invalid_status_transition',
+          'The last active warehouse cannot be deactivated.',
+        );
+      }
+      return HttpResponse.json({ ...row, is_active: false });
+    }),
+  ),
+  post(
+    `${base}/:id/activate/`,
+    writeAuthed(({ params }) => {
+      const row = byId(mockStore.branches, params.id);
+      return row ? HttpResponse.json({ ...row, is_active: true }) : notFound();
+    }),
+  ),
+];
+
+// ---- Services (contract 1.11.0, CR16). While the flag is off every operation but the settings read is 404. ----
+const CLOSED_JOB: S['ServiceJobStatus'][] = [
+  'collected',
+  'declined',
+  'cancelled',
+  'abandoned',
+  'unrepairable',
+];
+/** The moves the mock offers (plan section 4); the real server decides per role and guard at the moment of the call. */
+const NEXT_JOB: Record<S['ServiceJobStatus'], S['ServiceJobStatus'][]> = {
+  received: ['diagnosing', 'cancelled'],
+  diagnosing: ['quoted', 'cancelled'],
+  quoted: ['approved', 'declined', 'cancelled'],
+  approved: ['in_progress', 'at_vendor', 'cancelled'],
+  in_progress: ['quoted', 'ready', 'unrepairable', 'cancelled'],
+  at_vendor: ['quoted', 'ready', 'unrepairable', 'cancelled'],
+  ready: ['collected', 'abandoned', 'cancelled'],
+  collected: [],
+  declined: [],
+  cancelled: [],
+  abandoned: [],
+  unrepairable: [],
+};
+const NEEDS_REASON = ['declined', 'cancelled', 'unrepairable', 'abandoned'];
+const jobView = (j: S['ServiceJobDetail']): S['ServiceJobDetail'] => ({
+  ...j,
+  allowed_transitions: NEXT_JOB[j.status],
+});
+const jobRow = (j: S['ServiceJobDetail']): S['ServiceJob'] => {
+  const { timeline: _timeline, ...row } = jobView(j);
+  void _timeline;
+  return row;
+};
+const customerView = (c: d.MockServiceCustomer): S['ServiceCustomer'] => {
+  const { branch_ids: _branches, ...row } = c;
+  void _branches;
+  return row;
+};
+const canPhone = (v: string) => v.replace(/[\s-]/g, '');
+const phoneOk = (v: string) => canonicalPhone(v) !== null;
+const emailOk = (v: string) => v === '' || /^\S+@\S+\.\S+$/.test(v);
+const svcCan = (a: S['Me']['permissions'][number]) => me().permissions.includes(a);
+/** Flag off: 404 for everything but the settings read. Then the permission, then the work. */
+const svc =
+  (permission: S['Me']['permissions'][number], fn: Resolver): Resolver =>
+  (info) =>
+    !mockStore.services.enabled ? notFound() : svcCan(permission) ? fn(info) : forbidden();
+const svcRead = (fn: Resolver) => authed(svc('services.view', fn));
+const svcWrite = (permission: S['Me']['permissions'][number], fn: Resolver) =>
+  writeAuthed(svc(permission, fn));
+const customerInScope = (c: d.MockServiceCustomer) => {
+  const own = ownBranchId();
+  return own === undefined || c.branch_ids.includes(own);
+};
+const jobInScope = (j: S['ServiceJobDetail']) => {
+  const own = ownBranchId();
+  return own === undefined || j.location_id === own;
+};
+const nextRef = (rows: { id: number }[]) => Math.max(0, ...rows.map((r) => r.id)) + 1;
+const timelineEntry = (
+  kind: S['ServiceTimelineEntry']['kind'],
+  from: string,
+  to: string,
+  reason: string,
+  data: Record<string, unknown> = {},
+): S['ServiceTimelineEntry'] => ({
+  id: Date.now() + Math.floor(Math.random() * 1000),
+  kind,
+  from_status: from,
+  to_status: to,
+  reason,
+  data,
+  actor_name: me().user.full_name,
+  actor_role: mockSession.role,
+  created_at: d.t,
+});
+const money = (v: unknown) => typeof v === 'string' && moneyText.test(v);
+
+const serviceHandlers: RequestHandler[] = [
+  http.get(
+    '/api/v1/service-settings/',
+    authed(() =>
+      svcCan('services.view')
+        ? HttpResponse.json({
+            ...mockStore.services.settings,
+            enabled: mockStore.services.enabled,
+          } satisfies S['ServiceSettings'])
+        : forbidden(),
+    ),
+  ),
+  patch(
+    '/api/v1/service-settings/',
+    svcWrite('services.settings.manage', async ({ request }) => {
+      const b = await readJson(request);
+      const keys = [
+        'tolerance_percent',
+        'tax_enabled',
+        'tax_rate',
+        'quote_validity_days',
+        'verbal_approval_threshold',
+        'abandoned_days',
+      ];
+      const sent = keys.filter((k) => b[k] !== undefined);
+      if (sent.length === 0) return invalid([{ field: null, message: 'Send at least one field.' }]);
+      const errors: S['Error']['errors'] = [];
+      for (const k of ['tolerance_percent', 'tax_rate', 'verbal_approval_threshold'])
+        if (b[k] !== undefined && !money(b[k]))
+          errors.push({ field: k, message: 'Enter an amount with two decimals, like 10.00.' });
+      if (errors.length) return invalid(errors);
+      Object.assign(mockStore.services.settings, Object.fromEntries(sent.map((k) => [k, b[k]])), {
+        updated_at: d.t,
+      });
+      return HttpResponse.json({
+        ...mockStore.services.settings,
+        enabled: mockStore.services.enabled,
+      });
+    }),
+  ),
+
+  // Customers: SA and WA see all, BA and FS those registered or served at their branch.
+  http.get(
+    '/api/v1/service-customers/',
+    svcRead(({ request }) => {
+      const p = new URL(request.url).searchParams;
+      const q = (p.get('search') ?? '').trim().toLowerCase();
+      const archived = p.get('archived') ?? 'false';
+      const rows = mockStore.services.customers
+        .filter(customerInScope)
+        .filter((c) => archived === 'all' || c.archived === (archived === 'true'))
+        .filter(
+          (c) =>
+            !q ||
+            c.name.toLowerCase().includes(q) ||
+            c.reference.toLowerCase().includes(q) ||
+            canPhone(c.phone).includes(canPhone(q)),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(customerView);
+      return paged(request, rows);
+    }),
+  ),
+  post(
+    '/api/v1/service-customers/',
+    svcWrite('services.manage', async ({ request }) => {
+      const b = await readJson(request);
+      const name = text(b.name, '').trim();
+      const phone = text(b.phone, '').trim();
+      const email = text(b.email, '').trim();
+      const errors: S['Error']['errors'] = [];
+      if (!name) errors.push({ field: 'name', message: 'Enter the customer name.' });
+      if (!phone || !phoneOk(phone))
+        errors.push({ field: 'phone', message: 'Enter a valid phone number.' });
+      if (!emailOk(email)) errors.push({ field: 'email', message: 'Enter a valid email address.' });
+      if (errors.length) return invalid(errors);
+      const known = mockStore.services.customers.find(
+        (c) => canonicalPhone(c.phone) === canonicalPhone(phone),
+      );
+      if (known) {
+        if (known.archived)
+          return err(
+            409,
+            'customer_archived',
+            `${known.reference} is archived and cannot be used.`,
+          );
+        if (b.use_existing !== true)
+          return err(
+            409,
+            'duplicate_phone',
+            `This phone number is already registered as ${known.reference}.`,
+          );
+        const own = ownBranchId();
+        if (own !== undefined && !known.branch_ids.includes(own)) known.branch_ids.push(own);
+        return HttpResponse.json(customerView(known));
+      }
+      const id = nextRef(mockStore.services.customers);
+      const own = ownBranchId();
+      const row: d.MockServiceCustomer = {
+        id,
+        reference: `CUS-${String(id).padStart(6, '0')}`,
+        name,
+        phone: canonicalPhone(phone) ?? phone,
+        email,
+        address: text(b.address, '').trim(),
+        notes: text(b.notes, '').trim(),
+        archived: false,
+        created_at: d.t,
+        updated_at: d.t,
+        branch_ids: own === undefined ? [] : [own],
+      };
+      mockStore.services.customers.push(row);
+      return HttpResponse.json(customerView(row), { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/service-customers/:id/',
+    svcRead(({ params }) => {
+      const row = byId(mockStore.services.customers, params.id);
+      return row && customerInScope(row) ? HttpResponse.json(customerView(row)) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/service-customers/:id/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const row = byId(mockStore.services.customers, params.id);
+      if (!row || !customerInScope(row)) return notFound();
+      const b = await readJson(request);
+      if (b.phone !== undefined)
+        return invalid([{ field: 'phone', message: 'The phone number cannot be changed.' }]);
+      const protectedField = ['name', 'email', 'archived'].some((k) => b[k] !== undefined);
+      if (protectedField && !svcCan('customers.edit')) return forbidden();
+      const errors: S['Error']['errors'] = [];
+      if (b.name !== undefined && !text(b.name, '').trim())
+        errors.push({ field: 'name', message: 'Enter the customer name.' });
+      if (b.email !== undefined && !emailOk(text(b.email, '').trim()))
+        errors.push({ field: 'email', message: 'Enter a valid email address.' });
+      if (errors.length) return invalid(errors);
+      row.name = text(b.name, row.name).trim();
+      row.email = text(b.email, row.email).trim();
+      row.address = text(b.address, row.address).trim();
+      row.notes = text(b.notes, row.notes).trim();
+      row.archived = flag(b.archived, row.archived);
+      row.updated_at = d.t;
+      return HttpResponse.json(customerView(row));
+    }),
+  ),
+
+  // Service types (catalogue): everyone with services.view reads; services.catalog.manage writes.
+  http.get(
+    '/api/v1/service-types/',
+    svcRead(({ request }) => {
+      const active = new URL(request.url).searchParams.get('active');
+      return paged(
+        request,
+        mockStore.services.types.filter(
+          (t) => active === null || t.is_active === (active === 'true'),
+        ),
+      );
+    }),
+  ),
+  post(
+    '/api/v1/service-types/',
+    svcWrite('services.catalog.manage', async ({ request }) => {
+      const b = await readJson(request);
+      const name = text(b.name, '').trim();
+      if (!name) return invalid([{ field: 'name', message: 'Enter the service type name.' }]);
+      if (mockStore.services.types.some((t) => t.name.toLowerCase() === name.toLowerCase()))
+        return err(409, 'duplicate_name', 'A service type with that name already exists.');
+      const row: S['ServiceType'] = {
+        id: nextRef(mockStore.services.types),
+        name,
+        description: text(b.description, ''),
+        default_warranty_days:
+          typeof b.default_warranty_days === 'number' ? b.default_warranty_days : 0,
+        is_active: flag(b.is_active, true),
+        suggested_min: typeof b.suggested_min === 'string' ? b.suggested_min : null,
+        suggested_max: typeof b.suggested_max === 'string' ? b.suggested_max : null,
+        taxable: flag(b.taxable, false),
+        min_deposit_percent: text(b.min_deposit_percent, '0.00'),
+      };
+      mockStore.services.types.push(row);
+      return HttpResponse.json(row, { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/service-types/:id/',
+    svcRead(({ params }) => {
+      const row = byId(mockStore.services.types, params.id);
+      return row ? HttpResponse.json(row) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/service-types/:id/',
+    svcWrite('services.catalog.manage', async ({ params, request }) => {
+      const row = byId(mockStore.services.types, params.id);
+      if (!row) return notFound();
+      const b = await readJson(request);
+      const name = text(b.name, row.name).trim();
+      if (!name) return invalid([{ field: 'name', message: 'Enter the service type name.' }]);
+      if (
+        mockStore.services.types.some(
+          (t) => t.id !== row.id && t.name.toLowerCase() === name.toLowerCase(),
+        )
+      )
+        return err(409, 'duplicate_name', 'A service type with that name already exists.');
+      Object.assign(row, {
+        name,
+        description: text(b.description, row.description),
+        is_active: flag(b.is_active, row.is_active),
+        taxable: flag(b.taxable, row.taxable),
+      });
+      return HttpResponse.json(row);
+    }),
+  ),
+
+  // Jobs: branch staff see their branch; a job elsewhere is 404.
+  http.get(
+    '/api/v1/service-jobs/',
+    svcRead(({ request }) => {
+      const p = new URL(request.url).searchParams;
+      const status = p.get('status');
+      if (status && !(status in NEXT_JOB))
+        return invalid([{ field: 'status', message: 'Choose a valid status.' }]);
+      const q = (p.get('search') ?? '').trim().toLowerCase();
+      const rows = [...mockStore.services.jobs]
+        .reverse()
+        .filter(jobInScope)
+        .filter(
+          (j) =>
+            (!status || j.status === status) &&
+            (!p.get('provider_type') || j.provider_type === p.get('provider_type')) &&
+            (!p.get('priority') || j.priority === p.get('priority')) &&
+            (!p.get('customer_id') || j.customer.id === Number(p.get('customer_id'))) &&
+            (!p.get('vendor_id') || j.vendor_id === Number(p.get('vendor_id'))) &&
+            (!p.get('location_id') || j.location_id === Number(p.get('location_id'))) &&
+            (p.get('open') !== 'true' || !CLOSED_JOB.includes(j.status)) &&
+            (!q ||
+              [j.reference, j.device_description, j.customer.name, j.customer.phone].some((v) =>
+                v.toLowerCase().includes(q),
+              )),
+        )
+        .map(jobRow);
+      return paged(request, rows);
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/',
+    svcWrite('services.manage', async ({ request }) => {
+      const b = await readJson(request);
+      const own = ownBranchId();
+      const errors: S['Error']['errors'] = [];
+      const customer = byId(mockStore.services.customers, b.customer_id);
+      if (!customer || !customerInScope(customer))
+        errors.push({ field: 'customer_id', message: 'Choose a customer you can see.' });
+      const type = byId(mockStore.services.types, b.service_type_id);
+      if (!type || !type.is_active)
+        errors.push({ field: 'service_type_id', message: 'Choose a service type.' });
+      if (!text(b.device_description, '').trim())
+        errors.push({ field: 'device_description', message: 'Enter the device.' });
+      if (!text(b.fault_reported, '').trim())
+        errors.push({ field: 'fault_reported', message: 'Describe the fault.' });
+      const asked = typeof b.location_id === 'number' ? b.location_id : undefined;
+      if (own !== undefined && asked !== undefined && asked !== own)
+        return err(403, 'wrong_branch', 'You can only work in your own branch.');
+      const where = byId(mockStore.branches, own ?? asked);
+      if (!where) errors.push({ field: 'location_id', message: 'Choose a branch.' });
+      if (errors.length) return invalid(errors);
+      if (
+        ['provider_type', 'technician_id', 'vendor_id'].some((k) => b[k]) &&
+        !svcCan('services.assign')
+      )
+        return forbidden();
+      const id = nextRef(mockStore.services.jobs);
+      const row: S['ServiceJobDetail'] = {
+        ...structuredClone(d.serviceJobs[0]),
+        id,
+        reference: `SJ-${String(id).padStart(4, '0')}`,
+        location_id: where!.id,
+        location_name: where!.name,
+        customer: {
+          id: customer!.id,
+          reference: customer!.reference,
+          name: customer!.name,
+          phone: customer!.phone,
+        },
+        service_type_id: type!.id,
+        service_type_name: type!.name,
+        device_description: text(b.device_description, '').trim(),
+        device_brand: text(b.device_brand, '').trim(),
+        device_model: text(b.device_model, '').trim(),
+        accessories: text(b.accessories, '').trim(),
+        intake_condition: text(b.intake_condition, '').trim(),
+        password_held: flag(b.password_held, false),
+        fault_reported: text(b.fault_reported, '').trim(),
+        diagnosis: text(b.diagnosis, '').trim(),
+        priority: b.priority === 'urgent' ? 'urgent' : 'normal',
+        expected_ready_date:
+          typeof b.expected_ready_date === 'string' ? b.expected_ready_date : null,
+        status: 'received',
+        version: 1,
+        timeline: [timelineEntry('created', '', 'received', '')],
+      };
+      mockStore.services.jobs.push(row);
+      return HttpResponse.json(jobView(row), { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/service-jobs/:id/',
+    svcRead(({ params }) => {
+      const row = byId(mockStore.services.jobs, params.id);
+      return row && jobInScope(row) ? HttpResponse.json(jobView(row)) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/service-jobs/:id/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const row = byId(mockStore.services.jobs, params.id);
+      if (!row || !jobInScope(row)) return notFound();
+      const b = await readJson(request);
+      if (typeof b.version !== 'number')
+        return invalid([{ field: 'version', message: 'Send the version of the job you saw.' }]);
+      if (b.version !== row.version)
+        return err(409, 'version_conflict', 'Someone changed this job. Reload it and try again.');
+      if (CLOSED_JOB.includes(row.status))
+        return err(409, 'job_closed', 'This job is closed and cannot be edited.');
+      const provider = ['provider_type', 'technician_id', 'vendor_id'].some(
+        (k) => b[k] !== undefined,
+      );
+      if (provider && !svcCan('services.assign')) return forbidden();
+      const fields = [
+        'device_description',
+        'device_brand',
+        'device_model',
+        'accessories',
+        'intake_condition',
+        'fault_reported',
+        'diagnosis',
+      ] as const;
+      const changed: string[] = [];
+      for (const k of fields)
+        if (typeof b[k] === 'string') {
+          row[k] = b[k];
+          changed.push(k);
+        }
+      if (b.priority === 'normal' || b.priority === 'urgent') row.priority = b.priority;
+      if (typeof b.password_held === 'boolean') row.password_held = b.password_held;
+      if (b.expected_ready_date !== undefined)
+        row.expected_ready_date =
+          typeof b.expected_ready_date === 'string' ? b.expected_ready_date : null;
+      row.version += 1;
+      row.updated_at = d.t;
+      row.timeline.push(timelineEntry('edit', row.status, row.status, '', { fields: changed }));
+      return HttpResponse.json(jobView(row));
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/transition/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const row = byId(mockStore.services.jobs, params.id);
+      if (!row || !jobInScope(row)) return notFound();
+      const b = await readJson(request);
+      if (typeof b.version !== 'number')
+        return invalid([{ field: 'version', message: 'Send the version of the job you saw.' }]);
+      if (b.version !== row.version)
+        return err(409, 'version_conflict', 'Someone changed this job. Reload it and try again.');
+      const target = b.target as S['ServiceJobStatus'];
+      if (!NEXT_JOB[row.status].includes(target))
+        return err(
+          409,
+          'invalid_status_transition',
+          'This job cannot move to that status from where it is.',
+        );
+      const reason = text(b.reason, '').trim();
+      if (NEEDS_REASON.includes(target) && !reason)
+        return invalid([{ field: 'reason', message: 'Give a reason.' }]);
+      row.timeline.push(timelineEntry('status', row.status, target, reason));
+      row.status = target;
+      row.version += 1;
+      row.updated_at = d.t;
+      return HttpResponse.json(jobView(row));
+    }),
+  ),
+];
+
+/** Live state from the publish state and the schedule, as the server derives it. */
+const cmsLiveState = (b: S['CmsBlock']): S['CmsBlock']['live_state'] => {
+  if (b.status === 'draft') return 'draft';
+  const now = Date.now();
+  if (b.starts_at && Date.parse(b.starts_at) > now) return 'scheduled';
+  if (b.ends_at && Date.parse(b.ends_at) <= now) return 'expired';
+  return 'live';
+};
+const cmsOut = (r: CmsRow): S['CmsBlock'] => {
+  const { history: _history, ...b } = r;
+  void _history;
+  return { ...b, live_state: cmsLiveState(r) };
+};
+const cmsKinds = ['banner', 'slide', 'promo', 'announcement', 'collection', 'page'];
+const cmsTextKeys = [
+  'slug',
+  'title',
+  'subtitle',
+  'body',
+  'link_url',
+  'button_label',
+  'seo_title',
+  'seo_description',
+] as const;
+const cmsMax: Record<string, number> = {
+  slug: 60,
+  title: 200,
+  subtitle: 300,
+  body: 20000,
+  link_url: 300,
+  button_label: 60,
+  seo_title: 70,
+  seo_description: 160,
+};
+/** The shape checks of the contract; the rules about what a published block needs are the server's, copied here only to answer like it. */
+const cmsFieldErrors = (b: Record<string, unknown>) => {
+  const errors: S['Error']['errors'] = [];
+  for (const k of cmsTextKeys) {
+    const v = b[k];
+    if (v === undefined) continue;
+    if (typeof v !== 'string') errors.push({ field: k, message: 'Enter text.' });
+    else if (v.length > cmsMax[k])
+      errors.push({ field: k, message: `Use at most ${cmsMax[k]} characters.` });
+  }
+  if (typeof b.link_url === 'string' && b.link_url && !/^(\/(?!\/)|https:\/\/)/.test(b.link_url))
+    errors.push({
+      field: 'link_url',
+      message: 'Use a store path such as /laptops or an https address.',
+    });
+  if (
+    b.position !== undefined &&
+    !(Number.isInteger(b.position) && Number(b.position) >= 0 && Number(b.position) <= 10000)
+  )
+    errors.push({ field: 'position', message: 'Enter a whole number from 0 to 10000.' });
+  if (
+    b.item_ids !== undefined &&
+    !(
+      Array.isArray(b.item_ids) &&
+      b.item_ids.length <= 24 &&
+      b.item_ids.every((n) => Number.isInteger(n) && n >= 1)
+    )
+  )
+    errors.push({ field: 'item_ids', message: 'A collection holds at most 24 items.' });
+  return errors;
+};
+/** Mock rule [INFERRED]: a published block needs a title, and a banner or slide a picture. */
+const cmsIncomplete = (r: S['CmsBlock']) =>
+  !r.title.trim() || ((r.kind === 'banner' || r.kind === 'slide') && !r.image_url);
+const cmsIncompleteAnswer = () =>
+  err(409, 'content_incomplete', 'Add the missing content before this block goes live.');
+const cmsRevise = (r: CmsRow, reason: string) => {
+  r.version += 1;
+  r.updated_at = new Date().toISOString();
+  r.history.unshift({
+    revision: {
+      version: r.version,
+      reason,
+      actor_name: me().user.full_name,
+      created_at: r.updated_at,
+    },
+    content: cmsContent(r),
+  });
+};
+const cmsAllowed = () => me().permissions.includes('shop.content.manage');
+const cmsRead = (fn: (info: Parameters<Resolver>[0], r: CmsRow) => Response | Promise<Response>) =>
+  authed((info) => {
+    if (!cmsAllowed()) return forbidden();
+    const r = mockStore.cms.blocks.find((x) => x.id === Number(info.params.id));
+    return r ? fn(info, r) : notFound();
+  });
+const cmsWrite = (fn: (info: Parameters<Resolver>[0], r: CmsRow) => Response | Promise<Response>) =>
+  writeAuthed((info) => {
+    if (!cmsAllowed()) return forbidden();
+    const r = mockStore.cms.blocks.find((x) => x.id === Number(info.params.id));
+    return r ? fn(info, r) : notFound();
+  });
+const cmsMaxBytes = 5 * 1024 * 1024;
+
+const cmsHandlers: RequestHandler[] = [
+  http.get(
+    '/api/v1/cms/blocks/',
+    authed(({ request }) => {
+      if (!cmsAllowed()) return forbidden();
+      const p = new URL(request.url).searchParams;
+      const rows = mockStore.cms.blocks
+        .map(cmsOut)
+        .filter(
+          (b) =>
+            (!p.get('kind') || b.kind === p.get('kind')) &&
+            (!p.get('status') || b.status === p.get('status')) &&
+            (!p.get('live_state') || b.live_state === p.get('live_state')),
+        )
+        .sort((a, b) => a.position - b.position || a.id - b.id);
+      return paged(request, rows);
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/',
+    writeAuthed(async ({ request }) => {
+      if (!cmsAllowed()) return forbidden();
+      const b = await readJson(request);
+      const errors = cmsFieldErrors(b);
+      if (typeof b.kind !== 'string' || !cmsKinds.includes(b.kind))
+        errors.push({ field: 'kind', message: 'Choose what kind of block this is.' });
+      const slug = text(b.slug, '').trim();
+      if ((b.kind === 'page' || b.kind === 'collection') && !slug)
+        errors.push({
+          field: 'slug',
+          message: 'A page or collection needs an address name (slug).',
+        });
+      if (errors.length) return invalid(errors);
+      if (slug && mockStore.cms.blocks.some((x) => x.kind === b.kind && x.slug === slug))
+        return err(409, 'conflict', 'Another block of this kind already uses this slug.');
+      const row = cmsRow({
+        ...(b as Partial<S['CmsBlock']>),
+        id: ++mockStore.cms.counter,
+        kind: b.kind as S['CmsKind'],
+        slug,
+        updated_at: new Date().toISOString(),
+      });
+      mockStore.cms.blocks.push(row);
+      return HttpResponse.json(cmsOut(row), { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/cms/blocks/:id/',
+    cmsRead((_i, r) => HttpResponse.json(cmsOut(r))),
+  ),
+  patch(
+    '/api/v1/cms/blocks/:id/',
+    cmsWrite(async ({ request }, r) => {
+      const b = await readJson(request);
+      if (!Number.isInteger(b.version))
+        return invalid([{ field: 'version', message: 'Send the version you edited.' }]);
+      const errors = cmsFieldErrors(b);
+      if (errors.length) return invalid(errors);
+      if (b.version !== r.version)
+        return err(
+          409,
+          'version_conflict',
+          'Someone else changed this block. Load the latest version and try again.',
+        );
+      const slug = typeof b.slug === 'string' ? b.slug.trim() : undefined;
+      if (
+        slug &&
+        mockStore.cms.blocks.some((x) => x.id !== r.id && x.kind === r.kind && x.slug === slug)
+      )
+        return err(409, 'conflict', 'Another block of this kind already uses this slug.');
+      const next = {
+        ...r,
+        ...(b as Partial<S['CmsBlock']>),
+        version: r.version,
+        ...(slug !== undefined && { slug }),
+      };
+      if (r.status === 'published' && cmsIncomplete(next)) return cmsIncompleteAnswer();
+      Object.assign(r, next);
+      cmsRevise(r, 'Edited');
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/publish/',
+    cmsWrite(async ({ request }, r) => {
+      const b = await readJson(request);
+      const errors: S['Error']['errors'] = [];
+      for (const k of ['starts_at', 'ends_at'])
+        if (b[k] != null && Number.isNaN(Date.parse(String(b[k]))))
+          errors.push({ field: k, message: 'Enter a date and time.' });
+      if (
+        b.starts_at &&
+        b.ends_at &&
+        Date.parse(String(b.ends_at)) <= Date.parse(String(b.starts_at))
+      )
+        errors.push({ field: 'ends_at', message: 'The end must be after the start.' });
+      if (errors.length) return invalid(errors);
+      if (cmsIncomplete(r)) return cmsIncompleteAnswer();
+      r.status = 'published';
+      r.starts_at = typeof b.starts_at === 'string' ? b.starts_at : null;
+      r.ends_at = typeof b.ends_at === 'string' ? b.ends_at : null;
+      r.updated_at = new Date().toISOString();
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/unpublish/',
+    cmsWrite((_i, r) => {
+      r.status = 'draft';
+      r.updated_at = new Date().toISOString();
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/image/',
+    cmsWrite(async ({ request }, r) => {
+      // The multipart body is read as text. jsdom's FormData cannot be read back in unit tests (reading aborts the request):
+      // there the checks that need the body are skipped (the screen checks the file and the alt text before it sends; the e2e spec runs in a real browser).
+      let raw: string | undefined;
+      if (!globalThis.navigator?.userAgent.includes('jsdom')) {
+        try {
+          raw = await request.text();
+        } catch {
+          raw = undefined;
+        }
+      }
+      const part = (name: string) =>
+        raw?.split(/--[^\r\n]+/).find((x) => x.includes(`name="${name}"`));
+      const alt =
+        raw === undefined
+          ? 'Picture'
+          : (part('alt_text')?.split(/\r?\n\r?\n/)[1] ?? '').replace(/\r?\n$/, '').trim();
+      const image = part('image');
+      const file =
+        raw === undefined
+          ? { type: 'image/png', size: 0 }
+          : image
+            ? {
+                type: /Content-Type:\s*([^\r\n]+)/i.exec(image)?.[1]?.trim() ?? '',
+                size: raw.length,
+              }
+            : undefined;
+      const errors: S['Error']['errors'] = [];
+      if (!file) errors.push({ field: 'image', message: 'Choose a picture.' });
+      else if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
+        errors.push({ field: 'image', message: 'Use a JPEG, PNG or WebP picture.' });
+      if (!alt)
+        errors.push({
+          field: 'alt_text',
+          message: 'Describe the picture for people who cannot see it.',
+        });
+      else if (alt.length > 200)
+        errors.push({ field: 'alt_text', message: 'Use at most 200 characters.' });
+      if (errors.length) return invalid(errors);
+      if (file!.size > cmsMaxBytes) return err(413, 'file_too_large', 'This picture is over 5 MB.');
+      r.image_url = `/media/cms/mock-${r.id}-${r.version + 1}.png`;
+      r.alt_text = alt;
+      cmsRevise(r, 'Picture changed');
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  patch(
+    '/api/v1/cms/blocks/:id/image/',
+    cmsWrite(async ({ request }, r) => {
+      const alt = text((await readJson(request)).alt_text, '').trim();
+      if (!alt) return invalid([{ field: 'alt_text', message: 'Alt text cannot be blank.' }]);
+      if (alt.length > 200)
+        return invalid([{ field: 'alt_text', message: 'Use at most 200 characters.' }]);
+      if (!r.image_url) return err(409, 'conflict', 'There is no picture to describe.');
+      r.alt_text = alt;
+      cmsRevise(r, 'Alt text changed');
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  http.delete(
+    '/api/v1/cms/blocks/:id/image/',
+    cmsWrite((_i, r) => {
+      if (!r.image_url) return err(409, 'conflict', 'There is no picture to remove.');
+      if (r.status === 'published' && (r.kind === 'banner' || r.kind === 'slide'))
+        return cmsIncompleteAnswer();
+      r.image_url = null;
+      r.alt_text = '';
+      cmsRevise(r, 'Picture removed');
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/rollback/',
+    cmsWrite(async ({ request }, r) => {
+      const b = await readJson(request).catch(() => ({}) as Record<string, unknown>);
+      const target = Number.isInteger(b.version) ? Number(b.version) : r.version - 1;
+      const found = r.history.find((h) => h.revision.version === target);
+      if (!found || target >= r.version)
+        return err(409, 'conflict', 'There is no earlier version to go back to.');
+      Object.assign(r, found.content);
+      cmsRevise(r, `Rolled back to version ${target}`);
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/preview-link/',
+    cmsWrite((_i, r) => {
+      const token = `mock-preview-${r.id}-${Date.now().toString(36)}`;
+      return HttpResponse.json(
+        {
+          token,
+          expires_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+        } satisfies S['CmsPreviewLink'],
+        { status: 201 },
+      );
+    }),
+  ),
+  http.get(
+    '/api/v1/cms/blocks/:id/revisions/',
+    cmsRead(({ request }, r) =>
+      paged(
+        request,
+        r.history.map((h) => h.revision),
+      ),
+    ),
+  ),
+];
+
 export const handlers: RequestHandler[] = [
+  ...serviceHandlers,
+  ...cmsHandlers,
   // ---- Contract 0.11.0 additions: assignments list, minimum prices, public catalogue, receipts, reports,
   // reconciliation and the warehouse summary. ----
   http.get(
@@ -815,7 +1943,10 @@ export const handlers: RequestHandler[] = [
         category: { id: i.category_id, name: categoryOf(i.category_id)?.name ?? '' },
         attributes: i.dynamic_attributes,
         image_url: i.image_url ?? null,
+        image_urls: i.image_url ? [i.image_url] : [],
         in_stock: inStock(i.id),
+        availability: inStock(i.id) ? 'in_stock' : 'out_of_stock',
+        featured: false,
         max_price: i.max_price as string,
       }));
     return paged(request, rows);
@@ -837,7 +1968,11 @@ export const handlers: RequestHandler[] = [
         sale_reference: sale.reference,
         sold_at: sale.sold_at,
         staff: sale.staff,
-        customer: sale.customer ? { name: sale.customer.name, phone: sale.customer.phone } : null,
+        // The backend adds the seller's name next to the login id (B14.13 follow-up); the screen shows "Name (login id)".
+        staff_name: d.users.find((u) => u.login_id === sale.staff)?.full_name ?? null,
+        customer: sale.customer
+          ? { name: sale.customer.name, phone: sale.customer.phone, email: sale.customer.email }
+          : null,
         payment_method: sale.payment_method,
         lines: sale.lines.map((l) => ({
           sku: l.sku,
@@ -895,8 +2030,7 @@ export const handlers: RequestHandler[] = [
   http.get(
     '/api/v1/reports/sales/',
     authed(({ request }) => {
-      if (mockSession.role !== 'super_admin' && mockSession.role !== 'branch_admin')
-        return forbidden();
+      if (!me().permissions.includes('reports.sales')) return forbidden();
       const p = new URL(request.url).searchParams;
       const from = p.get('date_from');
       const to = p.get('date_to');
@@ -1158,8 +2292,12 @@ export const handlers: RequestHandler[] = [
     if (b.password === 'locked') {
       return err(429, 'rate_limited', 'Too many failed attempts.', [], { 'Retry-After': '900' });
     }
+    const role = d.roleOfLogin(b.login_id);
+    if (!role) {
+      return err(403, 'forbidden', 'This role has no screens in this app yet.');
+    }
     mockSession.loggedIn = true;
-    mockSession.role = d.roleOfLogin(b.login_id);
+    mockSession.role = role;
     mockSession.loginId = typeof b.login_id === 'string' ? b.login_id : undefined;
     mockSession.mustChange = d.users.some(
       (u) => u.login_id === b.login_id && u.must_change_password,
@@ -1221,101 +2359,8 @@ export const handlers: RequestHandler[] = [
     }),
   ),
 
-  http.get(
-    '/api/v1/branches/',
-    authed(({ request }) => {
-      const params = new URL(request.url).searchParams;
-      const only = params.get('branch');
-      const kind = params.get('kind');
-      const type = params.get('branch_type');
-      const active = params.get('is_active');
-      return page(
-        mockStore.branches.filter(
-          (b) =>
-            (!kind || b.kind === kind) &&
-            (!type || b.branch_type === type) &&
-            (!active || String(b.is_active) === active) &&
-            (!only || b.id === Number(only)),
-        ),
-      );
-    }),
-  ),
-  post(
-    '/api/v1/branches/',
-    writeAuthed(async ({ request }) => {
-      const b = await readJson(request);
-      const typeError = branchTypeError(b.branch_type, false);
-      if (typeError) return typeError;
-      const branch_type = b.branch_type === 'warehouse' ? 'warehouse' : 'branch';
-      const row = {
-        id: Math.max(0, ...mockStore.branches.map((x) => x.id)) + 1,
-        kind: branch_type,
-        branch_type,
-        code: text(b.code, ''),
-        name: text(b.name, ''),
-        is_active: true,
-        created_at: d.t,
-        updated_at: d.t,
-      } satisfies S['Branch'];
-      mockStore.branches.push(row);
-      return HttpResponse.json(row, { status: 201 });
-    }),
-  ),
-  http.get('/api/v1/branches/:id/', one(mockStore.branches)),
-  patch(
-    '/api/v1/branches/:id/',
-    writeAuthed(async ({ params, request }) => {
-      const row = byId(mockStore.branches, params.id);
-      if (!row) return notFound();
-      const b = await readJson(request);
-      const typeError = branchTypeError(b.branch_type, true);
-      if (typeError) return typeError;
-      const type = (b.branch_type as S['Branch']['branch_type'] | undefined) ?? row.branch_type;
-      // A warehouse becomes a branch only while no stock, receipt or dispatch references it.
-      if (
-        row.branch_type === 'warehouse' &&
-        type === 'branch' &&
-        (mockStore.stock.some((r) => r.location_id === row.id) ||
-          mockStore.receipts.some((r) => r.location_id === row.id) ||
-          mockStore.dispatches.some((x) => x.origin.id === row.id))
-      )
-        return invalid([
-          { field: 'branch_type', message: 'This warehouse is in use and cannot become a branch.' },
-        ]);
-      Object.assign(row, {
-        code: text(b.code, row.code),
-        name: text(b.name, row.name),
-        branch_type: type,
-        kind: type,
-      });
-      return HttpResponse.json(row);
-    }),
-  ),
-  post(
-    '/api/v1/branches/:id/deactivate/',
-    writeAuthed(({ params }) => {
-      const row = byId(mockStore.branches, params.id);
-      if (!row) return notFound();
-      if (
-        row.kind === 'warehouse' &&
-        mockStore.branches.filter((x) => x.kind === 'warehouse' && x.is_active).length < 2
-      ) {
-        return err(
-          409,
-          'invalid_status_transition',
-          'The last active warehouse cannot be deactivated.',
-        );
-      }
-      return HttpResponse.json({ ...row, is_active: false });
-    }),
-  ),
-  post(
-    '/api/v1/branches/:id/activate/',
-    writeAuthed(({ params }) => {
-      const row = byId(mockStore.branches, params.id);
-      return row ? HttpResponse.json({ ...row, is_active: true }) : notFound();
-    }),
-  ),
+  ...locationHandlers('/api/v1/locations'),
+  ...locationHandlers('/api/v1/branches'),
 
   http.get(
     '/api/v1/users/',
@@ -1338,11 +2383,24 @@ export const handlers: RequestHandler[] = [
     '/api/v1/users/',
     writeAuthed(async ({ request }) => {
       const b = await readJson(request);
+      const roles = (b.roles as S['RoleCode'][] | undefined) ?? [];
+      const bad = assignmentErrors(
+        roles,
+        (b.permanent_location_id as number | null | undefined) ?? null,
+      );
+      if (bad.length) return invalid(bad);
+      // CR13: the login ID prefix follows the role at creation.
+      const prefixes: Partial<Record<S['RoleCode'], string>> = {
+        super_admin: 'SA',
+        warehouse_admin: 'WA',
+        branch_admin: 'BA',
+      };
+      const prefix = (roles[0] && prefixes[roles[0]]) || 'USR';
       return HttpResponse.json(
         {
           ...d.users[1],
           id: 6,
-          login_id: 'USR-0005',
+          login_id: `${prefix}-0005`,
           status: 'pending_activation',
           full_name: String(b.full_name),
           roles: b.roles as S['RoleCode'][],
@@ -1355,6 +2413,12 @@ export const handlers: RequestHandler[] = [
       );
     }),
   ),
+  http.get(
+    '/api/v1/users/assignment-rules/',
+    authed(() =>
+      mockSession.role === 'super_admin' ? HttpResponse.json(d.assignmentRules) : forbidden(),
+    ),
+  ),
   http.get('/api/v1/users/:id/', one(d.users)),
   patch(
     '/api/v1/users/:id/',
@@ -1362,6 +2426,13 @@ export const handlers: RequestHandler[] = [
       const row = byId(d.users, params.id);
       if (!row) return notFound();
       const b = await readJson(request);
+      const nextRoles = Array.isArray(b.roles) ? (b.roles as S['RoleCode'][]) : row.roles;
+      const nextLoc =
+        typeof b.permanent_location_id === 'number' || b.permanent_location_id === null
+          ? b.permanent_location_id
+          : row.permanent_location_id;
+      const bad = assignmentErrors(nextRoles, nextLoc);
+      if (bad.length) return invalid(bad);
       return HttpResponse.json({
         ...row,
         full_name: text(b.full_name, row.full_name),
@@ -1413,6 +2484,13 @@ export const handlers: RequestHandler[] = [
       const row = byId(d.users, params.id);
       if (!row) return notFound();
       const b = await readJson(request);
+      const allowed = new Set(
+        d.assignmentRules.filter((r) => row.roles.includes(r.role)).flatMap((r) => r.permissions),
+      );
+      const bad = (Array.isArray(b.permissions) ? (b.permissions as S['PersonPermission'][]) : [])
+        .filter((p) => !allowed.has(p))
+        .map((p) => ({ field: 'permissions', message: `This role cannot be given ${p}.` }));
+      if (bad.length) return invalid(bad);
       return HttpResponse.json({
         permissions: Array.isArray(b.permissions)
           ? (b.permissions as S['PersonPermission'][])
@@ -1475,28 +2553,48 @@ export const handlers: RequestHandler[] = [
     writeAuthed(
       categoryAdmin(async ({ request }) => {
         const b = await readJson(request);
-        const internal_key = text(b.internal_key, '').trim();
+        // CR11: the key is derived from the name and read-only; a key sent by a client is ignored.
         const name = text(b.name, '').trim();
-        const errors: S['Error']['errors'] = [];
-        if (!/^[a-z][a-z0-9-]{0,49}$/.test(internal_key))
-          errors.push({
-            field: 'internal_key',
-            message: 'Use lower-case letters, digits and hyphens, starting with a letter.',
-          });
         if (!name || name.length > 50)
-          errors.push({ field: 'name', message: 'Enter a name of 1 to 50 characters.' });
-        if (errors.length) return invalid(errors);
-        if (mockStore.categories.some((x) => x.internal_key === internal_key))
-          return conflict('internal_key', 'This key is already used by another category.');
+          return invalid([{ field: 'name', message: 'Enter a name of 1 to 50 characters.' }]);
         if (mockStore.categories.some((x) => x.name.toLowerCase() === name.toLowerCase()))
           return conflict('name', 'A category with this name already exists.');
+        const base =
+          name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .replace(/^[^a-z]+/, '')
+            .slice(0, 45) || 'category';
+        let internal_key = base;
+        for (let n = 2; mockStore.categories.some((x) => x.internal_key === internal_key); n += 1)
+          internal_key = `${base}-${n}`;
         const row: S['Category'] = {
           id: Math.max(0, ...mockStore.categories.map((c) => c.id)) + 1,
           internal_key,
           name,
           is_active: true,
           display_order: mockStore.categories.length + 1,
-          attributes: [],
+          // B18.1: every new category starts with the locked, required Name and Brand.
+          attributes: (['name', 'brand'] as const).map((role, i) => ({
+            id:
+              Math.max(0, ...mockStore.categories.flatMap((c) => c.attributes.map((a) => a.id))) +
+              1 +
+              i,
+            internal_key: role,
+            name: role === 'name' ? 'Name' : 'Brand',
+            data_type: 'text' as const,
+            options: [],
+            required: true,
+            is_active: true,
+            display_order: i + 1,
+            unit: '',
+            help_text: '',
+            is_searchable: false,
+            show_in_list: false,
+            is_locked: true,
+            locked_role: role,
+          })),
         };
         mockStore.categories.push(row);
         return HttpResponse.json(row, { status: 201 });
@@ -1580,6 +2678,9 @@ export const handlers: RequestHandler[] = [
         if (!type) errors.push({ field: 'data_type', message: 'Choose a data type.' });
         errors.push(...optionErrors(type, options), ...fieldErrors(b));
         if (errors.length || !type) return invalid(errors);
+        // B18.1: Name and Brand belong to every category already; a user attribute may not take them.
+        if (row.attributes.some((a) => a.is_locked && a.name.toLowerCase() === name.toLowerCase()))
+          return conflict('name', 'Name and Brand are built in and cannot be added again.');
         if (row.attributes.some((a) => a.internal_key === internal_key))
           return conflict('internal_key', 'This key is already used in this category.');
         const made: S['Attribute'] = {
@@ -1596,6 +2697,8 @@ export const handlers: RequestHandler[] = [
           help_text: text(b.help_text, '').trim(),
           is_searchable: flag(b.is_searchable, false),
           show_in_list: flag(b.show_in_list, false),
+          is_locked: false,
+          locked_role: null,
         };
         row.attributes.push(made);
         return HttpResponse.json(made, { status: 201 });
@@ -1634,6 +2737,20 @@ export const handlers: RequestHandler[] = [
           errors.push({ field: 'name', message: 'Enter a name of 1 to 100 characters.' });
         const options = Array.isArray(b.options) ? b.options.map(String) : attr.options;
         errors.push(...optionErrors(attr.data_type, options), ...fieldErrors(b));
+        // B18.1: a locked attribute refuses a change that weakens it (400 on that field).
+        if (attr.is_locked) {
+          if (b.name !== undefined && name !== attr.name)
+            errors.push({ field: 'name', message: 'The label of a built-in attribute is fixed.' });
+          if (b.required === false)
+            errors.push({ field: 'required', message: 'A built-in attribute is always required.' });
+          if (b.is_active === false)
+            errors.push({
+              field: 'is_active',
+              message: 'A built-in attribute cannot be deactivated.',
+            });
+          if (Array.isArray(b.options) && b.options.length > 0)
+            errors.push({ field: 'options', message: 'A built-in attribute has no options.' });
+        }
         if (errors.length) return invalid(errors);
         // An option some item of the category still carries cannot go (409 with the count).
         if (attr.data_type === 'select' || attr.data_type === 'multiselect') {
@@ -1701,6 +2818,8 @@ export const handlers: RequestHandler[] = [
       if (typeof b.category_id === 'number' && !category?.is_active)
         errors.push({ field: 'category_id', message: 'Choose an active category.' });
       const cleaned = cleanAttributes(category?.id ?? 0, b.dynamic_attributes);
+      // B18.1: Name and Brand are required on every create.
+      errors.push(...nameBrandErrors(isObject(b.dynamic_attributes) ? b.dynamic_attributes : {}));
       if ('errors' in cleaned && category) errors.push(...cleaned.errors);
       if (errors.length) return invalid(errors);
       const id = Math.max(0, ...mockStore.items.map((i) => i.id)) + 1;
@@ -1720,7 +2839,7 @@ export const handlers: RequestHandler[] = [
         dynamic_attributes: values,
         created_at: d.t,
       });
-      const row = { ...made, name: deriveName(made.category_id, values, sku) };
+      const row = { ...made, ...nameFields(values, sku) };
       const twin = mockStore.items.find(
         (i) =>
           i.name.toLowerCase() === row.name.toLowerCase() &&
@@ -1784,9 +2903,12 @@ export const handlers: RequestHandler[] = [
                 ),
               ),
             );
+        // B18.1: a PATCH that replaces the attributes must carry Name and Brand too.
+        const missing = nameBrandErrors(cleaned.values);
+        if (missing.length && b.dynamic_attributes !== undefined) return invalid(missing);
         next.dynamic_attributes = { ...kept, ...cleaned.values };
       }
-      next.name = deriveName(next.category_id, next.dynamic_attributes, next.sku);
+      Object.assign(next, nameFields(next.dynamic_attributes, next.sku));
       return HttpResponse.json({
         ...saveItem(next),
         warnings: [],
@@ -2296,6 +3418,8 @@ export const handlers: RequestHandler[] = [
         user_role: me().active_role,
         branch_id: me().working_branch?.id ?? null,
         branch_name: me().working_branch?.name ?? null,
+        location_id: me().working_branch?.id ?? null,
+        location_name: me().working_branch?.name ?? null,
         action: 'shortfall_resolved',
         target_type: 'dispatch_line',
         target_ref: row.dispatch_reference,
@@ -2451,6 +3575,7 @@ export const handlers: RequestHandler[] = [
         credit_note_number: null,
         location: where,
         staff: me().user.login_id,
+        staff_name: me().user.full_name,
         status: 'completed',
         payment_method: String(b.payment_method),
         customer: d.customerOf(customer),
@@ -2940,6 +4065,7 @@ export const handlers: RequestHandler[] = [
         location_id: wh.id,
         reason_type: b.reason_type as S['StockAdjustment']['reason_type'],
         reason,
+        reverses_id: null,
         lines: made,
         created_by: me().user.login_id,
         created_at: d.t,
@@ -3076,6 +4202,10 @@ export const handlers: RequestHandler[] = [
       const r = checkCsv(
         await file.text(),
         mockStore.items.map((i) => i.sku),
+        mockStore.categories.map((c) => ({
+          name: c.name,
+          keys: (c.attributes ?? []).map((a) => a.internal_key),
+        })),
       );
       const commit = mode === 'false' && r.errors.length === 0;
       if (commit) {
@@ -3090,5 +4220,688 @@ export const handlers: RequestHandler[] = [
         location_id: locationId,
       } satisfies S['ItemImportReport']);
     }),
+  ),
+
+  // ---- Branch adjustment requests (contract 1.1.0, B16.1; screens F18.1). Filing changes no stock; approval posts it. ----
+  http.get(
+    '/api/v1/branch-adjustments/',
+    authed(({ request }) => {
+      if (!branchAdjustAllowed()) return forbidden();
+      const status = new URL(request.url).searchParams.get('status');
+      return paged(
+        request,
+        [...mockStore.branchAdjustments]
+          .reverse()
+          .filter(inAdjustScope)
+          .filter((r) => !status || r.status === status),
+      );
+    }),
+  ),
+  post(
+    '/api/v1/branch-adjustments/',
+    writeAuthed(async ({ request }) => {
+      if (!me().permissions.includes('adjustments.request')) return forbidden();
+      const b = await readJson(request);
+      const errors: S['Error']['errors'] = [];
+      const kinds = ['damage', 'loss', 'found', 'count_correction', 'reversal'];
+      if (!kinds.includes(String(b.reason_type)))
+        errors.push({ field: 'reason_type', message: 'Choose a reason type.' });
+      const reason = text(b.reason, '').trim();
+      if (!reason) errors.push({ field: 'reason', message: 'Give a reason.' });
+      // A reversal takes its branch from the adjustment it reverses.
+      const reversed = byId(mockStore.branchAdjustments, b.reverses_id);
+      const branch =
+        b.reason_type === 'reversal' && reversed && me().all_branches
+          ? mockStore.branches.find((x) => x.id === reversed.branch_id)
+          : me().all_branches
+            ? mockStore.branches.find((x) => x.id === b.branch_id && x.kind === 'branch')
+            : mockStore.branches.find((x) => x.id === me().working_branch?.id);
+      if (!branch) errors.push({ field: 'branch_id', message: 'Choose a branch.' });
+      const reversal = b.reason_type === 'reversal';
+      const lines: S['BranchAdjustmentRequest']['lines'] = [];
+      let original: S['BranchAdjustmentRequest'] | undefined;
+      if (reversal) {
+        original = byId(mockStore.branchAdjustments, b.reverses_id);
+        if (!original || (branch && original.branch_id !== branch.id))
+          errors.push({ field: 'reverses_id', message: 'Choose an adjustment to reverse.' });
+        else if (original.status !== 'approved' || original.reason_type === 'reversal')
+          return err(
+            409,
+            'conflict',
+            'Only an approved adjustment can be reversed, and a reversal cannot.',
+          );
+        else if (
+          mockStore.branchAdjustments.some(
+            (r) => r.reverses_id === original!.id && r.status !== 'rejected',
+          )
+        )
+          return err(409, 'conflict', 'This adjustment already has a reversal.');
+      } else {
+        const sent = (Array.isArray(b.lines) ? b.lines : []) as Record<string, unknown>[];
+        if (sent.length === 0) errors.push({ field: 'lines', message: 'Add at least one item.' });
+        const count = b.reason_type === 'count_correction';
+        sent.forEach((l, i) => {
+          const item = byId(mockStore.items, l.item_id);
+          const q = count ? l.counted_quantity : l.quantity;
+          if (!item) errors.push({ field: `lines.${i}.item_id`, message: 'Choose an item.' });
+          else if (!Number.isInteger(q) || (q as number) < (count ? 0 : 1))
+            errors.push({
+              field: `lines.${i}.${count ? 'counted_quantity' : 'quantity'}`,
+              message: 'Enter a whole number.',
+            });
+          else
+            lines.push({
+              id: i + 1,
+              item_id: item.id,
+              sku: item.sku,
+              item_name: item.name,
+              quantity: count ? null : (q as number),
+              counted_quantity: count ? (q as number) : null,
+            });
+        });
+      }
+      if (errors.length || !branch) return invalid(errors);
+      const id = mockStore.branchAdjustments.length + 1;
+      const row: S['BranchAdjustmentRequest'] = {
+        id,
+        reference: `ADQ-${String(id).padStart(6, '0')}`,
+        branch_id: branch.id,
+        branch_name: branch.name,
+        reason_type: b.reason_type as S['BranchAdjustmentRequest']['reason_type'],
+        reason,
+        status: 'pending',
+        reverses_id: original?.id ?? null,
+        reverses_reference: original?.reference ?? null,
+        lines,
+        requested_by: me().user.login_id,
+        requested_role: mockSession.role,
+        created_at: d.t,
+        decision: null,
+      };
+      mockStore.branchAdjustments.push(row);
+      return HttpResponse.json(row, { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/branch-adjustments/:id/',
+    authed(({ params }) => {
+      if (!branchAdjustAllowed()) return forbidden();
+      const row = byId(mockStore.branchAdjustments, params.id);
+      return row && inAdjustScope(row) ? HttpResponse.json(row) : notFound();
+    }),
+  ),
+  post(
+    '/api/v1/branch-adjustments/:id/decision/',
+    writeAuthed(async ({ params, request }) => {
+      if (!me().permissions.includes('adjustments.approve')) return forbidden();
+      const row = byId(mockStore.branchAdjustments, params.id);
+      if (!row || !inAdjustScope(row)) return notFound();
+      const self = row.requested_by === me().user.login_id;
+      if (self && !me().all_branches)
+        return err(403, 'forbidden', 'You cannot decide your own request.');
+      if (row.status !== 'pending')
+        return err(409, 'conflict', 'This request was already decided.');
+      const b = await readJson(request);
+      if (b.decision !== 'approved' && b.decision !== 'rejected')
+        return invalid([{ field: 'decision', message: 'Choose approved or rejected.' }]);
+      const note = text(b.note, '').trim();
+      if (b.decision === 'rejected' && !note)
+        return invalid([{ field: 'note', message: 'Give a reason for rejecting.' }]);
+      let posted: { item_id: number; delta: number }[] = [];
+      if (b.decision === 'approved') {
+        const original = row.reverses_id
+          ? byId(mockStore.branchAdjustments, row.reverses_id)
+          : undefined;
+        posted = original
+          ? (adjustDeltas.get(original.id) ?? []).map((x) => ({ ...x, delta: -x.delta }))
+          : row.lines.map((l) => {
+              const on = stockRow(row.branch_id, byId(mockStore.items, l.item_id)!).on_hand;
+              const delta =
+                row.reason_type === 'count_correction'
+                  ? (l.counted_quantity ?? 0) - on
+                  : row.reason_type === 'found'
+                    ? (l.quantity ?? 0)
+                    : -(l.quantity ?? 0);
+              return { item_id: l.item_id, delta };
+            });
+        const short = posted.findIndex((x) => {
+          const sr = stockRow(row.branch_id, byId(mockStore.items, x.item_id)!);
+          return sr.on_hand + x.delta < sr.reserved;
+        });
+        if (short >= 0)
+          return err(409, 'insufficient_stock', 'Stock cannot go below what is reserved.', [
+            {
+              field: `lines.${short}.quantity`,
+              message: 'Stock cannot go below what is reserved.',
+            },
+          ]);
+        posted.forEach((x) => {
+          const sr = stockRow(row.branch_id, byId(mockStore.items, x.item_id)!);
+          sr.on_hand += x.delta;
+          sr.available = sr.on_hand - sr.reserved;
+        });
+        adjustDeltas.set(row.id, posted);
+      }
+      row.status = b.decision;
+      row.decision = {
+        decision: b.decision,
+        note,
+        decided_by: me().user.login_id,
+        decided_role: mockSession.role,
+        decided_at: d.t,
+        is_self_approval: self,
+        adjustment_id: b.decision === 'approved' ? 900 + row.id : null,
+        adjustment_reference:
+          b.decision === 'approved' ? `ADJ-${String(900 + row.id).padStart(6, '0')}` : null,
+      };
+      return HttpResponse.json(row);
+    }),
+  ),
+
+  // ---- CSV import review (contract 1.2.0, CR10): review writes nothing; confirm re-checks and imports all or nothing. ----
+  post(
+    '/api/v1/item-imports/review/',
+    writeAuthed(async ({ request }) => {
+      if (mockSession.role !== 'super_admin' && mockSession.role !== 'warehouse_admin')
+        return forbidden();
+      let form: FormData;
+      try {
+        form = await request.formData();
+      } catch {
+        return invalid([{ field: 'file', message: 'Send the CSV as a file.' }]);
+      }
+      const file = form.get('file');
+      if (!(file instanceof Blob))
+        return invalid([{ field: 'file', message: 'Choose a CSV file.' }]);
+      if (file.size > 2 * 1024 * 1024)
+        return err(413, 'payload_too_large', 'The file is over 2 MB.');
+      const loc = form.get('location_id');
+      if (mockSession.role === 'super_admin' && !loc)
+        return invalid([{ field: 'location_id', message: 'Choose a location.' }]);
+      const locationId = mockSession.role === 'warehouse_admin' ? d.warehouse.id : Number(loc);
+      const { ignored, rows } = csvReviewRows(await file.text(), importCategories());
+      if (rows.length === 0) return invalid([{ field: 'file', message: 'The file has no rows.' }]);
+      return HttpResponse.json({
+        location_id: locationId,
+        rows: rows.length,
+        ignored_columns: ignored,
+        ...reviewRows(
+          rows,
+          mockStore.items.map((i) => i.sku),
+          importCategories(),
+        ),
+        committed: false,
+        batch_reference: null,
+      } satisfies S['ItemImportReview']);
+    }),
+  ),
+  post(
+    '/api/v1/item-imports/confirm/',
+    writeAuthed(async ({ request }) => {
+      if (mockSession.role !== 'super_admin' && mockSession.role !== 'warehouse_admin')
+        return forbidden();
+      const b = await readJson(request);
+      if (!Array.isArray(b.rows) || b.rows.length === 0)
+        return invalid([{ field: 'rows', message: 'Send the rows to import.' }]);
+      if (mockSession.role === 'super_admin' && typeof b.location_id !== 'number')
+        return invalid([{ field: 'location_id', message: 'Choose a location.' }]);
+      const locationId =
+        mockSession.role === 'warehouse_admin' ? d.warehouse.id : (b.location_id as number);
+      const rows = (b.rows as ReviewRow[]).map((r) => ({ row: r.row, cells: { ...r.cells } }));
+      const piles = reviewRows(
+        rows,
+        mockStore.items.map((i) => i.sku),
+        importCategories(),
+      );
+      const commit = piles.to_fix.length === 0 && piles.ready.length > 0;
+      let created = 0;
+      let existing = 0;
+      let total = 0;
+      if (commit) {
+        const known = new Set(mockStore.items.map((i) => i.sku));
+        for (const r of piles.ready) {
+          if (r.cells.sku && known.has(r.cells.sku)) existing += 1;
+          else created += 1;
+          total += Number(r.cells.opening_quantity);
+        }
+        mockStore.imports += 1;
+        commitCsv(
+          piles.ready.map((r) => r.cells),
+          locationId,
+        );
+      }
+      return HttpResponse.json({
+        ...piles,
+        location_id: locationId,
+        rows: rows.length,
+        ignored_columns: [],
+        committed: commit,
+        batch_reference: commit ? `IMP-${String(mockStore.imports).padStart(6, '0')}` : null,
+        imported: commit ? piles.ready.length : 0,
+        items_created: created,
+        items_existing: existing,
+        opening_quantity_total: total,
+      } satisfies S['ItemImportConfirmReport']);
+    }),
+  ),
+
+  // ---- Contract 1.0.0: receipt sharing, public receipt, stored report history, price requests, item pictures. ----
+  http.get(
+    '/api/v1/receipts/:number/shares/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('receipts.download')) return forbidden();
+      const sale = mockStore.sales.find(
+        (x) => x.receipt_number === params.number || x.credit_note_number === params.number,
+      );
+      const own = ownBranchId();
+      if (!sale || (own !== undefined && sale.location.id !== own)) return notFound();
+      return HttpResponse.json(
+        [...(mockStore.shares[String(params.number)] ?? [])].reverse().map((x) => stripToken(x)),
+      );
+    }),
+  ),
+  post(
+    '/api/v1/receipts/:number/shares/',
+    writeAuthed(async ({ request, params }) => {
+      if (!me().permissions.includes('receipts.download')) return forbidden();
+      const sale = mockStore.sales.find(
+        (x) => x.receipt_number === params.number || x.credit_note_number === params.number,
+      );
+      const own = ownBranchId();
+      if (!sale || (own !== undefined && sale.location.id !== own)) return notFound();
+      const b = await readJson(request);
+      if (b.channel !== 'link' && b.channel !== 'email')
+        return invalid([{ field: 'channel', message: 'Choose link or email.' }]);
+      const hours = b.expires_in_hours === undefined ? 72 : b.expires_in_hours;
+      if (!Number.isInteger(hours) || (hours as number) < 1 || (hours as number) > 720)
+        return invalid([{ field: 'expires_in_hours', message: 'Use 1 to 720 hours.' }]);
+      const to = text(b.email, sale.customer?.email ?? '');
+      if (b.channel === 'email' && !/^\S+@\S+\.\S+$/.test(to))
+        return invalid([{ field: 'email', message: 'Enter a valid email address.' }]);
+      const list = (mockStore.shares[String(params.number)] ??= []);
+      const token =
+        `tok${String(list.length + 1).padStart(2, '0')}${String(params.number).replace(/\W/g, '')}`.padEnd(
+          22,
+          'x',
+        );
+      const made = {
+        id: list.length + 1,
+        channel: b.channel,
+        email_status: b.channel === 'email' ? 'not_configured' : '',
+        created_at: d.t,
+        expires_at: new Date(Date.parse(d.t) + (hours as number) * 3_600_000).toISOString(),
+        revoked_at: null,
+        status: 'active',
+        view_count: 0,
+        last_viewed_at: null,
+        token,
+      } satisfies S['ReceiptShare'] & { token: string };
+      list.push(made);
+      const { token: secret, ...share } = made;
+      return HttpResponse.json(
+        {
+          ...share,
+          token: secret,
+          link: `${globalThis.location.origin}/r/${secret}`,
+        } satisfies S['ReceiptShareCreated'],
+        { status: 201 },
+      );
+    }),
+  ),
+  post(
+    '/api/v1/receipts/:number/shares/:id/revoke/',
+    writeAuthed(({ params }) => {
+      if (!me().permissions.includes('receipts.download')) return forbidden();
+      const row = (mockStore.shares[String(params.number)] ?? []).find(
+        (x) => x.id === Number(params.id),
+      );
+      if (!row) return notFound();
+      if (!row.revoked_at) Object.assign(row, { revoked_at: d.t, status: 'revoked' });
+      return HttpResponse.json(stripToken(row));
+    }),
+  ),
+  http.get('/api/v1/public/receipts/:token/', ({ params }) => {
+    for (const [number, list] of Object.entries(mockStore.shares)) {
+      const share = list.find((x) => x.token === params.token);
+      if (!share) continue;
+      if (share.status !== 'active') break;
+      share.view_count += 1;
+      const sale = mockStore.sales.find(
+        (x) => x.receipt_number === number || x.credit_note_number === number,
+      )!;
+      const credit = sale.credit_note_number === number;
+      return HttpResponse.json({
+        number,
+        kind: credit ? 'credit_note' : 'receipt',
+        issued_at: sale.sold_at,
+        expires_at: share.expires_at,
+        snapshot: {
+          kind: credit ? 'credit_note' : 'receipt',
+          shop: 'Payless4Laptops',
+          branch: sale.location.name,
+          sale_reference: sale.reference,
+          sold_at: sale.sold_at,
+          staff: sale.staff,
+          staff_name: sale.staff_name,
+          customer: sale.customer ? { name: sale.customer.name } : null,
+          payment_method: sale.payment_method,
+          lines: sale.lines.map((l) => ({
+            sku: l.sku,
+            item_name: l.item_name,
+            category: '',
+            attributes: {},
+            quantity: l.quantity,
+            unit_price: l.unit_price,
+            line_total: l.line_total,
+          })),
+          total: sale.total,
+        },
+      } satisfies S['PublicReceipt']);
+    }
+    return err(404, 'not_found', 'This link is not valid.');
+  }),
+  http.get('/api/v1/public/receipts/:token/pdf/', ({ params }) => {
+    const ok = Object.values(mockStore.shares).some((l) =>
+      l.some((x) => x.token === params.token && x.status === 'active'),
+    );
+    return ok
+      ? new Response('%PDF-1.4\n%mock shared receipt\n', {
+          headers: { 'Content-Type': 'application/pdf' },
+        })
+      : err(404, 'not_found', 'This link is not valid.');
+  }),
+
+  http.get(
+    '/api/v1/report-history/',
+    authed(({ request }) => {
+      if (!me().permissions.includes('reports.sales') || mockSession.role === 'warehouse_admin')
+        return forbidden();
+      const p = new URL(request.url).searchParams;
+      const own = ownBranchId();
+      if (p.get('branch') && own !== undefined && Number(p.get('branch')) !== own)
+        return err(403, 'wrong_branch', 'You can only see your own branch.');
+      return paged(
+        request,
+        mockStore.reportHistory.filter(
+          (r) =>
+            (own === undefined || r.branch?.id === own) &&
+            (!p.get('period') || r.period === p.get('period')) &&
+            (!p.get('file_format') || r.file_format === p.get('file_format')) &&
+            (!p.get('branch') || r.branch?.id === Number(p.get('branch'))),
+        ),
+      );
+    }),
+  ),
+  http.get(
+    '/api/v1/report-history/:id/download/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('reports.sales') || mockSession.role === 'warehouse_admin')
+        return forbidden();
+      const own = ownBranchId();
+      const row = mockStore.reportHistory.find(
+        (r) => r.id === Number(params.id) && (own === undefined || r.branch?.id === own),
+      );
+      if (!row) return notFound();
+      return new Response('stored report\n', {
+        headers: {
+          'Content-Type':
+            row.file_format === 'pdf'
+              ? 'application/pdf'
+              : row.file_format === 'csv'
+                ? 'text/csv'
+                : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="sales-${row.period_key}.${row.file_format}"`,
+        },
+      });
+    }),
+  ),
+
+  http.get(
+    '/api/v1/price-requests/',
+    authed(({ request }) => {
+      if (!me().permissions.includes('price_requests.view')) return forbidden();
+      const p = new URL(request.url).searchParams;
+      const own = ownBranchId();
+      return paged(
+        request,
+        [...mockStore.priceRequests]
+          .reverse()
+          .filter(
+            (r) =>
+              (own === undefined || r.branch_id === own) &&
+              (!p.get('status') || r.status === p.get('status')) &&
+              (!p.get('item_id') || r.item_id === Number(p.get('item_id'))),
+          ),
+      );
+    }),
+  ),
+  post(
+    '/api/v1/price-requests/',
+    writeAuthed(async ({ request }) => {
+      if (!me().permissions.includes('price_requests.submit')) return forbidden();
+      const b = await readJson(request);
+      const item = byId(mockStore.items, b.item_id);
+      const branch = me().working_branch;
+      const errors: S['Error']['errors'] = [];
+      if (!item) errors.push({ field: 'item_id', message: 'Choose an item.' });
+      if (typeof b.proposed_max !== 'string' || !/^\d+\.\d{2}$/.test(b.proposed_max))
+        errors.push({ field: 'proposed_max', message: 'Enter a price such as 1250.00.' });
+      if (
+        b.proposed_min != null &&
+        (typeof b.proposed_min !== 'string' || !/^\d+\.\d{2}$/.test(b.proposed_min))
+      )
+        errors.push({ field: 'proposed_min', message: 'Enter a price such as 1000.00.' });
+      if (
+        typeof b.proposed_min === 'string' &&
+        typeof b.proposed_max === 'string' &&
+        Number(b.proposed_min) > Number(b.proposed_max)
+      )
+        errors.push({ field: 'proposed_min', message: 'The minimum cannot be above the maximum.' });
+      if (!text(b.reason, '').trim()) errors.push({ field: 'reason', message: 'Give a reason.' });
+      if (errors.length || !item || !branch) return invalid(errors);
+      if (
+        mockStore.priceRequests.some(
+          (r) => r.item_id === item.id && r.branch_id === branch.id && r.status === 'pending',
+        )
+      )
+        return err(409, 'conflict', 'This item already has a pending request at your branch.');
+      const made: S['PriceRequest'] = {
+        id: mockStore.priceRequests.length + 1,
+        item_id: item.id,
+        sku: item.sku,
+        item_name: item.name,
+        branch_id: branch.id,
+        branch_name: branch.name,
+        proposed_max: b.proposed_max as string,
+        proposed_min: (b.proposed_min as string | null | undefined) ?? null,
+        reason: text(b.reason, '').trim(),
+        status: 'pending',
+        requested_by: me().user.login_id,
+        requested_at: d.t,
+        decided_by: null,
+        decided_at: null,
+        decision_reason: '',
+      };
+      mockStore.priceRequests.push(made);
+      return HttpResponse.json(made, { status: 201 });
+    }),
+  ),
+  ...(['withdraw', 'approve', 'reject'] as const).map((action) =>
+    post(
+      `/api/v1/price-requests/:id/${action}/`,
+      writeAuthed(async ({ request, params }) => {
+        const need = action === 'withdraw' ? 'price_requests.submit' : 'price_requests.decide';
+        if (!me().permissions.includes(need)) return forbidden();
+        const row = byId(mockStore.priceRequests, params.id);
+        const own = ownBranchId();
+        if (!row || (own !== undefined && row.branch_id !== own)) return notFound();
+        const reason = action === 'reject' ? text((await readJson(request)).reason, '').trim() : '';
+        if (action === 'reject' && !reason)
+          return invalid([{ field: 'reason', message: 'Give a reason.' }]);
+        if (row.status !== 'pending')
+          return err(409, 'conflict', 'This request is no longer pending.');
+        Object.assign(row, {
+          status:
+            action === 'withdraw' ? 'withdrawn' : action === 'approve' ? 'approved' : 'rejected',
+          decided_by: me().user.login_id,
+          decided_at: d.t,
+          decision_reason: reason,
+        });
+        if (action === 'approve')
+          (mockStore.overrides[row.item_id] ??= []).push({
+            branch_id: row.branch_id,
+            branch_name: row.branch_name,
+            min_price: row.proposed_min ?? '1.00',
+            max_price: row.proposed_max,
+            reason: row.reason,
+            updated_at: d.t,
+          });
+        return HttpResponse.json(row);
+      }),
+    ),
+  ),
+
+  http.get(
+    '/api/v1/items/:id/images/',
+    authed(({ params }) => {
+      const item = byId(mockStore.items, params.id);
+      if (!item) return notFound();
+      const list =
+        mockStore.images[item.id] ??
+        (item.image_url
+          ? [{ id: 1, url: item.image_url, position: 1, is_hidden: false, created_at: d.t }]
+          : []);
+      const manager = me().permissions.includes('items.manage');
+      return HttpResponse.json(list.filter((i) => manager || !i.is_hidden));
+    }),
+  ),
+  post(
+    '/api/v1/items/:id/images/',
+    writeAuthed(({ params }) => {
+      if (!me().permissions.includes('items.manage')) return forbidden();
+      const item = byId(mockStore.items, params.id);
+      if (!item) return notFound();
+      const list = (mockStore.images[item.id] ??= item.image_url
+        ? [{ id: 1, url: item.image_url, position: 1, is_hidden: false, created_at: d.t }]
+        : []);
+      if (list.length >= 8) return err(409, 'conflict', 'An item can have at most 8 pictures.');
+      const made = {
+        id: Math.max(0, ...list.map((i) => i.id)) + 1,
+        url: `/media/items/mock-${list.length + 1}.png`,
+        position: list.length + 1,
+        is_hidden: false,
+        created_at: d.t,
+      };
+      list.push(made);
+      if (!item.image_url) saveItem({ ...item, image_url: made.url });
+      return HttpResponse.json(made, { status: 201 });
+    }),
+  ),
+  put(
+    '/api/v1/items/:id/images/order/',
+    writeAuthed(async ({ request, params }) => {
+      if (!me().permissions.includes('items.manage')) return forbidden();
+      const item = byId(mockStore.items, params.id);
+      const list = item ? mockStore.images[item.id] : undefined;
+      if (!item || !list) return notFound();
+      const ids = (await readJson(request)).ids;
+      if (!sameIds(ids, list))
+        return invalid([{ field: 'ids', message: 'List every picture exactly once.' }]);
+      mockStore.images[item.id] = ids.map((id, i) => ({
+        ...list.find((x) => x.id === id)!,
+        position: i + 1,
+      }));
+      return HttpResponse.json(mockStore.images[item.id]);
+    }),
+  ),
+  patch(
+    '/api/v1/items/:id/images/:image_id/',
+    writeAuthed(async ({ request, params }) => {
+      if (!me().permissions.includes('items.manage')) return forbidden();
+      const item = byId(mockStore.items, params.id);
+      const row = item
+        ? mockStore.images[item.id]?.find((x) => x.id === Number(params.image_id))
+        : undefined;
+      if (!item || !row) return notFound();
+      const hide = (await readJson(request)).is_hidden === true;
+      const list = mockStore.images[item.id];
+      if (
+        hide &&
+        item.status === 'active' &&
+        list.filter((x) => !x.is_hidden && x.id !== row.id).length === 0
+      )
+        return err(409, 'conflict', 'An active item keeps at least one visible picture.');
+      row.is_hidden = hide;
+      return HttpResponse.json(row);
+    }),
+  ),
+
+  http.get(
+    '/api/v1/items/:id/price-windows/',
+    authed(({ params }) => {
+      if (!me().permissions.includes('prices.view_all_ranges')) return forbidden();
+      if (!byId(mockStore.items, params.id)) return notFound();
+      return HttpResponse.json([...(mockStore.priceWindows[Number(params.id)] ?? [])].reverse());
+    }),
+  ),
+  post(
+    '/api/v1/items/:id/price-windows/',
+    writeAuthed(async ({ request, params }) => {
+      if (!me().permissions.includes('prices.manage')) return forbidden();
+      if (!byId(mockStore.items, params.id)) return notFound();
+      const b = await readJson(request);
+      const errors: S['Error']['errors'] = [];
+      const price = /^\d+\.\d{2}$/;
+      if (typeof b.min_price !== 'string' || !price.test(b.min_price))
+        errors.push({ field: 'min_price', message: 'Enter a price such as 1000.00.' });
+      if (typeof b.max_price !== 'string' || !price.test(b.max_price))
+        errors.push({ field: 'max_price', message: 'Enter a price such as 1250.00.' });
+      if (typeof b.starts_on !== 'string')
+        errors.push({ field: 'starts_on', message: 'Choose the first day.' });
+      if (typeof b.ends_on !== 'string')
+        errors.push({ field: 'ends_on', message: 'Choose the last day.' });
+      if (!text(b.reason, '').trim()) errors.push({ field: 'reason', message: 'Give a reason.' });
+      if (errors.length) return invalid(errors);
+      const list = (mockStore.priceWindows[Number(params.id)] ??= []);
+      const branchId = typeof b.branch_id === 'number' ? b.branch_id : null;
+      if (
+        list.some(
+          (w) =>
+            w.status !== 'cancelled' &&
+            w.branch_id === branchId &&
+            !(String(b.ends_on) < w.starts_on || String(b.starts_on) > w.ends_on),
+        )
+      )
+        return err(409, 'conflict', 'Another promotion of this item overlaps these days.');
+      const made: S['PriceWindow'] = {
+        id: list.length + 1,
+        branch_id: branchId,
+        branch_name: mockStore.branches.find((x) => x.id === branchId)?.name ?? null,
+        min_price: b.min_price as string,
+        max_price: b.max_price as string,
+        starts_on: b.starts_on as string,
+        ends_on: b.ends_on as string,
+        reason: text(b.reason, '').trim(),
+        status: 'scheduled',
+        created_at: d.t,
+      };
+      list.push(made);
+      return HttpResponse.json(made, { status: 201 });
+    }),
+  ),
+  http.delete(
+    '/api/v1/items/:id/price-windows/:window_id/',
+    authed(
+      keyed(({ params }) => {
+        if (!me().permissions.includes('prices.manage')) return forbidden();
+        const row = (mockStore.priceWindows[Number(params.id)] ?? []).find(
+          (w) => w.id === Number(params.window_id),
+        );
+        if (!row) return notFound();
+        if (row.status === 'ended') return err(409, 'conflict', 'This promotion has ended.');
+        row.status = 'cancelled';
+        return HttpResponse.json(row);
+      }),
+    ),
   ),
 ];

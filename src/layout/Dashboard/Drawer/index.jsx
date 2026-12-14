@@ -11,6 +11,7 @@ import DrawerHeader from './DrawerHeader';
 import DrawerContent from './DrawerContent';
 import MiniDrawerStyled from './MiniDrawerStyled';
 
+import menuItem from 'menu-items';
 import { DRAWER_WIDTH } from 'mantisConfig';
 import { handlerDrawerOpen, useGetMenuMaster } from 'api/menu';
 
@@ -25,7 +26,9 @@ export default function MainDrawer({ window }) {
   const container = window !== undefined ? () => window().document.body : undefined;
 
   // header content
-  const drawerContent = useMemo(() => <DrawerContent />, []);
+  // The menu is rebuilt (a new array) when /me or the Services flag changes, so the content follows it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const drawerContent = useMemo(() => <DrawerContent />, [menuItem.items]);
   const drawerHeader = useMemo(() => <DrawerHeader open={drawerOpen} />, [drawerOpen]);
 
   return (

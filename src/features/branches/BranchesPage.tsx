@@ -27,9 +27,9 @@ import { Forbidden } from '../../pages/Forbidden';
 import { BranchTypeBadge, BRANCH_TYPE_OPTIONS } from './BranchType';
 
 type Branch = components['schemas']['Branch'];
-type BranchType = Branch['branch_type'];
+type BranchType = Branch['location_type'];
 type TypeFilter = BranchType | 'all';
-type Values = { code: string; name: string; branch_type: BranchType | '' };
+type Values = { code: string; name: string; location_type: BranchType | '' };
 
 function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boolean) => void }) {
   const qc = useQueryClient();
@@ -44,17 +44,17 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
     defaultValues: {
       code: branch?.code ?? '',
       name: branch?.name ?? '',
-      branch_type: branch?.branch_type ?? '',
+      location_type: branch?.location_type ?? '',
     },
   });
   const save = useMutation({
     mutationFn: (v: Values) => {
       // The type is required in the form, so a value is always chosen here.
-      const body = { code: v.code, name: v.name, branch_type: v.branch_type as BranchType };
+      const body = { code: v.code, name: v.name, location_type: v.location_type as BranchType };
       const idempotencyKey = keys.forAction(`${branch?.id ?? 'new'}:${JSON.stringify(body)}`);
       return branch
-        ? api('patch', '/api/v1/branches/{id}/', { path: { id: branch.id }, body, idempotencyKey })
-        : api('post', '/api/v1/branches/', { body, idempotencyKey });
+        ? api('patch', '/api/v1/locations/{id}/', { path: { id: branch.id }, body, idempotencyKey })
+        : api('post', '/api/v1/locations/', { body, idempotencyKey });
     },
     onSuccess: async () => {
       keys.done();
@@ -66,7 +66,7 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
   return (
     <Card sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Box component="h2" sx={{ typography: 'h4' }}>
-        {branch ? `Edit ${branch.name}` : 'Add a branch'}
+        {branch ? `Edit ${branch.name}` : 'Add a location'}
       </Box>
       <ApiProblem error={save.error} at={save.submittedAt} />
       <Box
@@ -90,24 +90,28 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
         />
         <Controller
           control={control}
-          name="branch_type"
-          rules={{ required: 'Choose a branch type.' }}
+          name="location_type"
+          rules={{ required: 'Choose a location type.' }}
           render={({ field }) => (
             <SegmentedControl<BranchType | ''>
               variant="cards"
-              label="Branch Type"
-              legend="Branch Type"
+              label="Location type"
+              legend="Location type"
               required
               value={field.value}
               onValueChange={field.onChange}
               options={BRANCH_TYPE_OPTIONS}
-              error={errors.branch_type?.message ?? server?.fieldError('branch_type')}
+              error={
+                errors.location_type?.message ??
+                server?.fieldError('location_type') ??
+                server?.fieldError('branch_type')
+              }
             />
           )}
         />
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           <Button type="submit" icon={Save} disabled={save.isPending}>
-            {save.isPending ? 'Saving…' : 'Save branch'}
+            {save.isPending ? 'Saving…' : 'Save location'}
           </Button>
           <Button variant="secondary" onClick={() => onClose(false)} disabled={save.isPending}>
             Cancel
@@ -120,7 +124,7 @@ function BranchForm({ branch, onClose }: { branch?: Branch; onClose: (saved: boo
 
 const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
   { value: 'all', label: 'All types' },
-  { value: 'branch', label: 'Normal Branch' },
+  { value: 'branch', label: 'Branch' },
   { value: 'warehouse', label: 'Warehouse' },
 ];
 
@@ -136,19 +140,19 @@ export function BranchesPage() {
   const list = useQuery({
     queryKey: ['branches', 'list', page, type],
     queryFn: () =>
-      api('get', '/api/v1/branches/', {
-        query: { page, branch_type: type === 'all' ? undefined : type },
+      api('get', '/api/v1/locations/', {
+        query: { page, location_type: type === 'all' ? undefined : type },
       }),
   });
   const toggle = useMutation({
     mutationFn: ({ branch, activate }: { branch: Branch; activate: boolean }) => {
       const idempotencyKey = keys.forAction(`${activate}:${branch.id}`);
       return activate
-        ? api('post', '/api/v1/branches/{id}/activate/', {
+        ? api('post', '/api/v1/locations/{id}/activate/', {
             path: { id: branch.id },
             idempotencyKey,
           })
-        : api('post', '/api/v1/branches/{id}/deactivate/', {
+        : api('post', '/api/v1/locations/{id}/deactivate/', {
             path: { id: branch.id },
             idempotencyKey,
           });
@@ -172,7 +176,7 @@ export function BranchesPage() {
       ),
     },
     { id: 'code', header: 'Code', cell: (b) => b.code },
-    { id: 'type', header: 'Type', cell: (b) => <BranchTypeBadge type={b.branch_type} /> },
+    { id: 'type', header: 'Type', cell: (b) => <BranchTypeBadge type={b.location_type} /> },
     {
       id: 'status',
       header: 'Status',
@@ -232,8 +236,8 @@ export function BranchesPage() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <PageHeader
-        title="Branches"
-        subtitle="Normal branches and the warehouse."
+        title="Branches and warehouses"
+        subtitle="Branches sell and receive stock. Warehouses hold and dispatch it."
         actions={
           canManage &&
           !form && (
@@ -244,7 +248,7 @@ export function BranchesPage() {
                 setForm('new');
               }}
             >
-              Add a branch
+              Add a location
             </Button>
           )
         }
@@ -256,7 +260,7 @@ export function BranchesPage() {
           branch={form === 'new' ? undefined : form}
           onClose={(saved) => {
             setForm(null);
-            if (saved) setNotice('Branch saved.');
+            if (saved) setNotice('Location saved.');
           }}
         />
       )}
@@ -285,7 +289,7 @@ export function BranchesPage() {
         }}
       />
       <DataTable
-        caption="Branches"
+        caption="Branches and warehouses"
         columns={columns}
         rows={data ? rowsOf(data) : []}
         rowKey={(b) => String(b.id)}
@@ -295,7 +299,7 @@ export function BranchesPage() {
         empty={
           <EmptyState
             icon={Store}
-            title="No branches"
+            title="No locations"
             description={type === 'all' ? 'Nothing here yet.' : 'No location of this type.'}
           />
         }

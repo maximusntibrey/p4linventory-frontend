@@ -6,6 +6,7 @@ import { mockSession, mockStore } from '../../mocks/handlers';
 import { server } from '../../mocks/server';
 import { apiError, capture, click, type } from '../../test/helpers';
 import { renderApp } from '../../test/renderApp';
+import { CONSENT_TEXT } from './labels';
 
 const sellH1 = () => screen.findByRole('heading', { level: 1, name: 'Sell' });
 
@@ -79,7 +80,7 @@ describe('sell screen', () => {
     expect(sent.seen).toHaveLength(1);
     expect(sent.seen[0].body).toEqual({
       payment_method: 'card',
-      customer: { name: 'Esi Test', phone: '024 123 4567' },
+      customer: { name: 'Esi Test', phone: '024 123 4567', consent_text: CONSENT_TEXT },
       lines: [{ item_id: 1, quantity: 2 }],
     });
     expect(sent.seen[0].key).toBeTruthy();

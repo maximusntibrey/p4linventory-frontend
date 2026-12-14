@@ -162,6 +162,18 @@ One in-app notification system (D14): assignments, decisions and requests. The b
 
 A fresh install has no categories, items or stock. Every list and the Home screen show a friendly empty state with the next step for the role (F13.3). No seeded categories in production code or mocks (F13.4).
 
+### 6.12 Store content (CR17, FST5.1)
+
+A "Store" section in the drawer (`/store`, `/store/blocks/:id`) for the website content the backend keeps in `/cms/blocks/`: banners, slider slides, promo blocks, the announcement bar, collections and static pages. It opens only for a holder of `shop.content.manage` (Super Admin and Website Admin); the menu entry and both routes follow that action in `/me`, never a role name, and the server answers 403 to anyone else.
+
+- **List:** kind, state in words (Draft, Scheduled, Live, Ended), schedule, filters by kind and state, a "New block" form that starts a draft.
+- **Editor:** text fields, link, button label, slug, position, SEO fields; a collection also holds a searchable, orderable item list. Save sends the `version`; a stale one shows the server message with "Load the latest version".
+- **Picture:** upload (JPEG, PNG, WebP, up to 5 MB) with required alt text, change alt text, remove after a confirm. The screen asks for alt text before sending; the server still decides.
+- **Publishing:** "Publish now" (no dates) or "Schedule" (go-live and take-down times, shown in the browser's time zone), "Unpublish". Incomplete content is the server's `content_incomplete` answer, shown as it says.
+- **Preview:** "Make a preview link" shows the secret link once (24 hours, a new link replaces the old), with Copy.
+- **Versions:** newest first, "Go back to this version" or "the previous version" after a confirm (a new version; publish state and dates stay).
+- 360 px, tap targets of 44 px or more, every action has a text label, state is never colour alone.
+
 ## 7. Forms and messages
 
 - Inline validation next to each field, with plain-language messages taken from the API's errors.

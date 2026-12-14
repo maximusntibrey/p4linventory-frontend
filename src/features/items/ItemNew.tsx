@@ -26,7 +26,7 @@ export function ItemNew() {
       await qc.invalidateQueries({ queryKey: ['items', 'list'] });
       // Possible duplicates do not block: they travel to the item page as a notice.
       navigate(`/items/${item.id}`, {
-        state: { notice: `${item.name} was saved as a Draft.`, warnings: item.warnings },
+        state: { notice: `${item.display_name} was saved as a Draft.`, warnings: item.warnings },
       });
     },
   });

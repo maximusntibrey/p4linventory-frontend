@@ -43,7 +43,7 @@ describe('Audit Logs screen', () => {
     expect(screen.getByRole('searchbox', { name: SEARCH })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeTruthy();
     click('Filter');
-    for (const l of ['User', 'Branch', 'Action', 'Module', 'From date', 'To date']) {
+    for (const l of ['User', 'Location', 'Action', 'Module', 'From date', 'To date']) {
       expect(await screen.findByLabelText(l)).toBeTruthy();
     }
     expect(screen.getByRole('button', { name: 'Apply filters' })).toBeTruthy();
@@ -68,9 +68,9 @@ describe('Audit Logs screen', () => {
     renderApp('/audit-logs', { as: 'super_admin' });
     await screen.findByText('User created');
     click('Filter');
-    await screen.findByRole('option', { name: /USR-0001/ });
+    await screen.findByRole('option', { name: /WA-0001/ });
     type('User', '4');
-    type('Branch', '1');
+    type('Location', '1');
     type('Action', ' dispatch_created ');
     type('Module', 'dispatch');
     type('From date', '2026-11-23');
@@ -82,7 +82,7 @@ describe('Audit Logs screen', () => {
       page: '1',
       page_size: '25',
       user_id: '4',
-      branch_id: '1',
+      location_id: '1',
       action: 'dispatch_created',
       target_type: 'dispatch',
       date_from: '2026-11-23',

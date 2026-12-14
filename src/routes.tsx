@@ -1,15 +1,14 @@
 import { lazy, Suspense } from 'react';
-import type { ReactElement } from 'react';
 import Box from '@mui/material/Box';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Login } from './pages/Login';
 import { ChangePassword } from './pages/ChangePassword';
 import { NotFound } from './pages/NotFound';
-import { ComingSoon } from './pages/ComingSoon';
+import { PublicReceiptPage } from './pages/PublicReceiptPage';
 import { RequireAuth, RequirePermission } from './auth/guards';
-import type { Me } from './auth/session';
 import { AppShell } from './components/AppShell';
 import { RouteBoundary } from './components/ErrorBoundary';
+import { ServicesRoute } from './features/services/useServices';
 
 // Every screen is its own chunk: the first load carries only the shell and the screen being opened.
 const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })));
@@ -24,6 +23,9 @@ const CustomersPage = lazy(() =>
 );
 const AssignNew = lazy(() =>
   import('./features/dispatches/AssignNew').then((m) => ({ default: m.AssignNew })),
+);
+const AssignmentsPage = lazy(() =>
+  import('./features/dispatches/AssignmentsPage').then((m) => ({ default: m.AssignmentsPage })),
 );
 const TransferNew = lazy(() =>
   import('./features/dispatches/TransferNew').then((m) => ({ default: m.TransferNew })),
@@ -71,6 +73,14 @@ const ReceiveDispatch = lazy(() =>
 const WaitingPage = lazy(() =>
   import('./features/receiving/WaitingPage').then((m) => ({ default: m.WaitingPage })),
 );
+const PriceRequestsPage = lazy(() =>
+  import('./features/priceRequests/PriceRequestsPage').then((m) => ({
+    default: m.PriceRequestsPage,
+  })),
+);
+const ReportsPage = lazy(() =>
+  import('./features/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+);
 const SalesPage = lazy(() =>
   import('./features/sales/SalesPage').then((m) => ({ default: m.SalesPage })),
 );
@@ -95,24 +105,39 @@ const UsersPage = lazy(() =>
 const StockPage = lazy(() =>
   import('./features/stock/StockPage').then((m) => ({ default: m.StockPage })),
 );
+const BranchAdjustmentsPage = lazy(() =>
+  import('./features/branchAdjustments/BranchAdjustmentsPage').then((m) => ({
+    default: m.BranchAdjustmentsPage,
+  })),
+);
+const AdjustmentsPage = lazy(() =>
+  import('./features/warehouse/AdjustmentsPage').then((m) => ({ default: m.AdjustmentsPage })),
+);
+const NotificationsPage = lazy(() =>
+  import('./features/notifications/NotificationsPage').then((m) => ({
+    default: m.NotificationsPage,
+  })),
+);
+const ServicesOverview = lazy(() =>
+  import('./features/services/ServicesOverview').then((m) => ({ default: m.ServicesOverview })),
+);
+const ServiceCustomersPage = lazy(() =>
+  import('./features/services/ServiceCustomersPage').then((m) => ({
+    default: m.ServiceCustomersPage,
+  })),
+);
+const NewJobWizard = lazy(() =>
+  import('./features/services/NewJobWizard').then((m) => ({ default: m.NewJobWizard })),
+);
+const StoreContentPage = lazy(() =>
+  import('./features/store/StoreContentPage').then((m) => ({ default: m.StoreContentPage })),
+);
+const BlockEditor = lazy(() =>
+  import('./features/store/BlockEditor').then((m) => ({ default: m.BlockEditor })),
+);
 const WarehousePage = lazy(() =>
   import('./features/warehouse/WarehousePage').then((m) => ({ default: m.WarehousePage })),
 );
-
-/** Screens a later step builds. Each is opened by one permission from the me endpoint; the server still checks every request. */
-const guardedScreens: {
-  path: string;
-  title: string;
-  permission: Me['permissions'][number];
-  element?: ReactElement;
-}[] = [
-  {
-    path: 'warehouse',
-    title: 'Warehouse',
-    permission: 'stock.view',
-    element: <WarehousePage />,
-  },
-];
 
 export function AppRoutes() {
   return (
@@ -129,6 +154,15 @@ export function AppRoutes() {
           element={
             <RouteBoundary>
               <Login />
+            </RouteBoundary>
+          }
+        />
+        {/* The receipt a customer opens from a shared link: outside the login and the shell. */}
+        <Route
+          path="/r/:token"
+          element={
+            <RouteBoundary>
+              <PublicReceiptPage />
             </RouteBoundary>
           }
         />
@@ -153,17 +187,14 @@ export function AppRoutes() {
               }
             />
             <Route path="account/password" element={<ChangePassword />} />
-            {guardedScreens.map(({ path, title, permission, element }) => (
-              <Route
-                key={path}
-                path={path}
-                element={
-                  <RequirePermission permission={permission}>
-                    {element || <ComingSoon title={title} />}
-                  </RequirePermission>
-                }
-              />
-            ))}
+            <Route
+              path="warehouse"
+              element={
+                <RequirePermission permission="stock.view">
+                  <WarehousePage />
+                </RequirePermission>
+              }
+            />
             <Route
               path="audit-logs"
               element={
@@ -190,6 +221,22 @@ export function AppRoutes() {
               element={
                 <RequirePermission permission="sales.record">
                   <SellPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="reports"
+              element={
+                <RequirePermission permission={['reports.sales', 'reports.stock']}>
+                  <ReportsPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="price-requests"
+              element={
+                <RequirePermission permission="price_requests.view">
+                  <PriceRequestsPage />
                 </RequirePermission>
               }
             />
@@ -243,10 +290,34 @@ export function AppRoutes() {
               }
             />
             <Route
+              path="assignments"
+              element={
+                <RequirePermission permission="dispatches.view">
+                  <AssignmentsPage />
+                </RequirePermission>
+              }
+            />
+            <Route
               path="assignments/new"
               element={
                 <RequirePermission permission="dispatches.create">
                   <AssignNew />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="adjustments"
+              element={
+                <RequirePermission permission="warehouse.adjust">
+                  <AdjustmentsPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="branch-adjustments"
+              element={
+                <RequirePermission permission={['adjustments.request', 'adjustments.approve']}>
+                  <BranchAdjustmentsPage />
                 </RequirePermission>
               }
             />
@@ -272,6 +343,56 @@ export function AppRoutes() {
                 <RequirePermission permission="customers.view">
                   <CustomerDetail />
                 </RequirePermission>
+              }
+            />
+            <Route
+              path="notifications"
+              element={
+                <RequirePermission permission="notifications.view">
+                  <NotificationsPage />
+                </RequirePermission>
+              }
+            />
+            {/* Store content (CR17, FST5.1): the server's shop.content.manage action opens it, never a role name. */}
+            <Route
+              path="store"
+              element={
+                <RequirePermission permission="shop.content.manage">
+                  <StoreContentPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="store/blocks/:id"
+              element={
+                <RequirePermission permission="shop.content.manage">
+                  <BlockEditor />
+                </RequirePermission>
+              }
+            />
+            {/* Services (CR16): behind the SERVICES_ENABLED flag the settings endpoint reports; flag off is a not-found page. */}
+            <Route
+              path="services"
+              element={
+                <ServicesRoute>
+                  <ServicesOverview />
+                </ServicesRoute>
+              }
+            />
+            <Route
+              path="services/customers"
+              element={
+                <ServicesRoute>
+                  <ServiceCustomersPage />
+                </ServicesRoute>
+              }
+            />
+            <Route
+              path="services/jobs/new"
+              element={
+                <ServicesRoute permission="services.manage">
+                  <NewJobWizard />
+                </ServicesRoute>
               }
             />
             <Route

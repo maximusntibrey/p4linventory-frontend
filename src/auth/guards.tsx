@@ -67,8 +67,11 @@ export function RequirePermission({
   permission,
   children,
 }: {
-  permission: Me['permissions'][number];
+  permission: Me['permissions'][number] | Me['permissions'][number][];
   children: ReactNode;
 }) {
-  return useCurrentMe().permissions.includes(permission) ? children : <Forbidden />;
+  // A list means any one of them opens the screen (for example the Reports page: sales or stock).
+  const have = useCurrentMe().permissions;
+  const any = Array.isArray(permission) ? permission : [permission];
+  return any.some((p) => have.includes(p)) ? children : <Forbidden />;
 }

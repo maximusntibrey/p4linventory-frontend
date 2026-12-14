@@ -9,6 +9,7 @@ export const roleLabels: Record<S['RoleCode'], string> = {
   central_warehouse: 'Central Warehouse',
   branch_admin: 'Branch Admin',
   front_staff: 'Front Staff',
+  website_admin: 'Website Admin',
 };
 export const roleCodes = Object.keys(roleLabels) as S['RoleCode'][];
 

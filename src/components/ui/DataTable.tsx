@@ -199,6 +199,10 @@ export function DataTable<Row>({
   return (
     <Stack sx={{ gap: 2 }}>
       <TableContainer
+        // A region that scrolls must be reachable by keyboard (the table inside keeps its own name).
+        tabIndex={0}
+        role="region"
+        aria-label={`${caption}, scrollable area`}
         sx={{
           maxHeight: stickyHeader ? '70vh' : undefined,
           border: '1px solid',

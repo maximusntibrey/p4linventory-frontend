@@ -29,20 +29,18 @@ describe('dashboard cards (Mantis stat, chart and list cards)', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('a card with no backend data says "Not available yet" and shows no numbers', async () => {
-    renderApp('/', { as: 'super_admin' });
-    await screen.findByText('Stock value at cost');
+  it('F16.1: no placeholder cards: cards with no data source are not shown and no "not available" or "coming soon" text appears', async () => {
+    const { container } = renderApp('/', { as: 'super_admin' });
+    await screen.findByText('Waiting receipts');
     for (const t of [
       'Stock value at cost',
       'Items without a selling price',
       'Top selling items',
       'Cancelled sales today',
     ]) {
-      const c = card(t);
-      expect(within(c).getByText('Not available yet')).toBeTruthy();
-      expect(within(c).getByText(/Coming soon/)).toBeTruthy();
-      expect(c.textContent).not.toMatch(/\d/);
+      expect(screen.queryByText(t)).toBeNull();
     }
+    expect(container.textContent).not.toMatch(/Not available yet|Coming soon|not built yet/i);
   });
 
   it('Branch Admin: no stock-by-location card (the API gave none) and no cost card', async () => {

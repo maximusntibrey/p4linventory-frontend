@@ -334,6 +334,8 @@ One register per repository. Record every tool, package and skill installed. Not
 | UI run 1 | p4linventory-frontend | simplebar-react | 3.3.2 | Mantis drawer scrollbar | Owner decision: Mantis Free template, exact version from the template package.json; npm audit (high+) in check | MIT |
 | UI run 1 | p4linventory-frontend | swr | 2.4.1 | Mantis drawer open/closed state (api/menu.js) | Owner decision: Mantis Free template, exact version from the template package.json; npm audit (high+) in check | MIT |
 | UI run 1 | p4linventory-frontend | tailwindcss, @tailwindcss/vite, lucide-react | removed | Replaced by MUI/Mantis and @ant-design/icons | Owner decision | Removed in the UI migration (one UI system) |
+| 2026-12-07 | p4linventory-frontend | gitleaks | 8.30.1 | Secret scanning in CI (linux_x64 binary, sha256 551f6fc8...470eb verified) and pre-commit hook (O4.1) | Day 16; release checksums from github.com/gitleaks/gitleaks; seeded fake secret blocked (exit 1), repo scan clean | Docker image ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f used for local checks |
+| 2026-12-07 | p4linventory-frontend | pre-commit | 4.7.0 | Runs git hooks (developer machine, pip; not a project dependency) | Day 16; version listed on PyPI | `pip install pre-commit==4.7.0` |
 
 ## Appendix B: Glossary
 
@@ -415,6 +417,7 @@ All critical gaps were decided by the owner on 2026-11-18 and development is aut
 | 2026-11-24 | FIX-34 kept: Sentry uses sentry-sdk 3.0.0 `data_collection` (user_info false, stack_frame_variables false, cookies off, http_bodies []) because include_local_variables/send_default_pii do not exist in 3.0.0. | Owner |
 | 2026-11-24 | Approved for the next contract version: /me `all_branches` (true when the user works across all branches, e.g. Super Admin), so the frontend stops inferring it. | Owner |
 | - | No new installs for the real-API e2e work (Playwright already registered). A contract-shape test of mock responses against openapi.yaml was not added: it needs a YAML parser that is not an approved dependency. |
+| - | Day 15 (2026-12-05): no new installs. `e2e/mock-responsive.spec.ts` injects the already registered axe-core into the page for the Playwright accessibility check. | | | | | |
 
 | 2026-11-30 | Change requests CR1 to CR9 win over older documents. Sprint 3 delivers all of them (tasks.md D19). Release label v1.1.0 (D18). | Owner |
 | 2026-11-30 | tasks.md decisions D1 to D22 apply as defaults: D1 attribute storage (JSONB plus indexes), D2 data migration with approval gate, D3 report formats, D4 customer details, D5 gap-free receipt numbers, D6 no role exempt from the range, D7 override prefilled from base, D8 range visibility, D9 quantity-based stock, D10 `central_warehouse` read-only pending review, D11 assignment wording, D12 per-person grants removed, D13 partial receipts keep manual resolution, D14 single notification system, D15 scheduler, D16 PDF engine, D17 retention placeholder, D18 release label, D19 Sprint 3 scope, D20 subagent concurrency, D21 single task file, D22 hosting note stale. | Pending owner review |

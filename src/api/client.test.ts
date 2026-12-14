@@ -20,7 +20,7 @@ describe('api client', () => {
 
   it('sends path params and query', async () => {
     mockSession.loggedIn = true;
-    const b = await api('get', '/api/v1/branches/{id}/', { path: { id: 2 } });
+    const b = await api('get', '/api/v1/locations/{id}/', { path: { id: 2 } });
     expect(b.name).toBe('Accra Branch');
     let seen = '';
     server.use(
@@ -42,7 +42,7 @@ describe('api client', () => {
 
   it('turns a 400 body into field errors', async () => {
     const e = await catchError(
-      api('post', '/api/v1/auth/login/', { body: { login_id: 'USR-0002', password: '' } }),
+      api('post', '/api/v1/auth/login/', { body: { login_id: 'BA-0001', password: '' } }),
     );
     expect(e).toBeInstanceOf(ApiError);
     expect(e).toMatchObject({ status: 400, kind: 'validation', code: 'validation_error' });
@@ -78,7 +78,7 @@ describe('api client', () => {
       ),
     );
     const e = await catchError(
-      api('post', '/api/v1/auth/login/', { body: { login_id: 'USR-0002', password: 'x' } }),
+      api('post', '/api/v1/auth/login/', { body: { login_id: 'BA-0001', password: 'x' } }),
     );
     expect(e).toMatchObject({ status: 429, kind: 'rate_limited', retryAfter: 900 });
   });
@@ -195,7 +195,7 @@ describe('api client', () => {
         return HttpResponse.json({});
       }),
     );
-    await api('post', '/api/v1/auth/login/', { body: { login_id: 'USR-0002', password: 'x' } });
+    await api('post', '/api/v1/auth/login/', { body: { login_id: 'BA-0001', password: 'x' } });
     expect(seen).toBe('mock-csrf-token');
   });
 
@@ -295,7 +295,7 @@ describe('api client', () => {
 describe('Idempotency-Key (contract v0.1.1)', () => {
   it('is sent on keyed calls and the mock accepts them', async () => {
     mockSession.loggedIn = true;
-    const branch = await api('post', '/api/v1/branches/', {
+    const branch = await api('post', '/api/v1/locations/', {
       body: { code: 'TMA', name: 'Tema Branch', branch_type: 'branch' },
       idempotencyKey: newIdempotencyKey(),
     });
@@ -306,7 +306,7 @@ describe('Idempotency-Key (contract v0.1.1)', () => {
     mockSession.loggedIn = true;
     const err = await catchError(
       // @ts-expect-error the type demands idempotencyKey on this operation
-      api('post', '/api/v1/branches/', {
+      api('post', '/api/v1/locations/', {
         body: { code: 'TMA', name: 'Tema Branch', branch_type: 'branch' },
       }),
     );

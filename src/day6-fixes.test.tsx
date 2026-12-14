@@ -41,21 +41,20 @@ describe('FIX-42: import file input is cleared when the confirm is cancelled', (
     fireEvent.change(screen.getByLabelText(/CSV file/), {
       target: { files: [new File(['sku\nA'], 'stock.csv', { type: 'text/csv' })] },
     });
-  it('the input is empty after Cancel, and choosing the same file again sends a dry run', async () => {
+  it('the input is empty after Cancel, and choosing the same file again sends a review', async () => {
     let calls = 0;
-    const clean: components['schemas']['ItemImportReport'] = {
-      dry_run: true,
-      committed: false,
-      batch_reference: null,
+    const clean: components['schemas']['ItemImportReview'] = {
       location_id: 1,
       rows: 1,
-      items_created: 0,
-      items_existing: 1,
-      opening_quantity_total: 1,
-      errors: [],
+      ignored_columns: [],
+      ready: [{ row: 2, cells: { sku: 'A', opening_quantity: '1', unit_cost: '1.00' } }],
+      to_fix: [],
+      duplicates: [],
+      committed: false,
+      batch_reference: null,
     };
     server.use(
-      http.post('/api/v1/item-imports/', () => {
+      http.post('/api/v1/item-imports/review/', () => {
         calls += 1;
         return HttpResponse.json(clean);
       }),
@@ -64,13 +63,15 @@ describe('FIX-42: import file input is cleared when the confirm is cancelled', (
     await screen.findByRole('heading', { level: 1, name: 'Import from CSV' });
     pick();
     click('Check the file');
-    await screen.findByRole('button', { name: 'Import now' });
+    await screen.findByRole('button', { name: 'Confirm and import' });
     click('Cancel');
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Import now' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Confirm and import' })).toBeNull(),
+    );
     expect((screen.getByLabelText(/CSV file/) as HTMLInputElement).files).toHaveLength(0);
     pick();
     click('Check the file');
-    expect(await screen.findByRole('button', { name: 'Import now' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Confirm and import' })).toBeTruthy();
     expect(calls).toBe(2);
   });
 });
@@ -182,7 +183,7 @@ describe('FIX-45: Find keeps the other-branches panel per location and item', ()
   it('two locations of the same item open one at a time', async () => {
     renderApp('/find', { as: 'super_admin' });
     await screen.findByText('Central Warehouse:');
-    const buttons = await screen.findAllByRole('button', { name: /other branches for Item One/ });
+    const buttons = await screen.findAllByRole('button', { name: /other locations for Item One/ });
     expect(buttons.length).toBeGreaterThan(1);
     fireEvent.click(buttons[0]);
     await waitFor(() => expect(buttons[0].getAttribute('aria-expanded')).toBe('true'));
@@ -202,15 +203,15 @@ describe('FIX-46: a committed import changes what the mock shows', () => {
     commitCsv(csv, d.warehouse.id);
     const get = async (path: string) =>
       (await fetch(new URL(path, globalThis.location.origin))).json();
-    const stock = await get('/api/v1/stock/?q=Item Three');
+    const stock = await get('/api/v1/stock/?q=SKU-000003');
     expect(stock.results).toHaveLength(1);
     expect(stock.results[0]).toMatchObject({ location_id: 1, on_hand: 3, available: 3 });
     const itemOne = await get('/api/v1/stock/?q=SKU-000001');
     expect(itemOne.results.find((r: { location_id: number }) => r.location_id === 1).on_hand).toBe(
       before + 5,
     );
-    const items = await get('/api/v1/items/?q=Item Three');
-    expect(items.results[0]).toMatchObject({ name: 'Item Three', status: 'draft' });
+    const items = await get('/api/v1/items/?q=SKU-000003');
+    expect(items.results[0]).toMatchObject({ sku: 'SKU-000003', status: 'draft' });
     expect(items.results[0].selling_price).toBeNull();
   });
 });
