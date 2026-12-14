@@ -138,7 +138,15 @@ describe('menu comes from the me response', () => {
       // Notifications (notifications.view) and Services (services.view while the module is on) are added by permission.
       await screen.findByRole('link', { name: 'Services' });
       // Every user also has a Home, added by the app when the server menu omits it.
-      const all = [...menu, ...more, 'Notifications', 'Services', ...(audit ? ['Audit Logs'] : [])];
+      // Store (shop.content.manage) is Super Admin's only: Website Admin has its own test in store.test.tsx.
+      const all = [
+        ...menu,
+        ...more,
+        'Notifications',
+        'Services',
+        ...(role === 'super_admin' ? ['Store'] : []),
+        ...(audit ? ['Audit Logs'] : []),
+      ];
       // CR12: the links are grouped by area, so the order changes; the set of links per role does not.
       expect([...menuLabels()].sort()).toEqual(
         [...(menu.includes('Home') ? all : ['Home', ...all])].sort(),

@@ -82,6 +82,7 @@ describe('role menu (F13.2)', () => {
           'Reports',
           'Notifications',
           'Services',
+          'Store',
           ...labels(mine.home_links),
         ]).toContain(t);
       expect(await axe(view.container)).toHaveNoViolations();

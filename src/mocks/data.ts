@@ -223,6 +223,7 @@ export const me: S['Me'] = {
   can_assign_multiple_roles: true,
   must_change_password: false,
   permissions: [
+    'shop.content.manage',
     'users.manage',
     'users.view',
     'branches.manage',
@@ -271,9 +272,28 @@ export const me: S['Me'] = {
   catalog: { has_active_category: true, can_create_categories: true },
 };
 
+/** The mock Website Admin (login WEB-0001). Kept out of `users` so the staff lists and counts stay as they are. */
+export const websiteAdminUser: S['User'] = {
+  id: 90,
+  login_id: 'WEB-0001',
+  full_name: 'Yaw Adjei',
+  status: 'active',
+  roles: ['website_admin'],
+  permanent_location_id: null,
+  must_change_password: false,
+  permissions: [],
+  last_login_at: null,
+  created_at: t,
+};
+
 /** Mock sessions by role. Menus follow the FE requirements table; Branch Admin and Front Staff get no cost permission. */
 export type MockRole =
-  'super_admin' | 'warehouse_admin' | 'central_warehouse' | 'branch_admin' | 'front_staff';
+  | 'super_admin'
+  | 'warehouse_admin'
+  | 'central_warehouse'
+  | 'branch_admin'
+  | 'front_staff'
+  | 'website_admin';
 export const meByRole: Record<MockRole, S['Me']> = {
   super_admin: me,
   warehouse_admin: {
@@ -412,11 +432,26 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'services.manage',
     ],
   },
+  // Contract 1.3.0 and 1.11.0 (CR17): Website Admin holds the shop.* actions. Only shop.content.manage has a screen yet (FST5.1).
+  website_admin: {
+    must_change_password: false,
+    menu: [entry('store', 'Store', '/store')],
+    home_links: [],
+    must_pick_branch: false,
+    all_branches: false,
+    can_assign_multiple_roles: false,
+    user: websiteAdminUser,
+    active_role: 'website_admin',
+    working_branch: null,
+    catalog: { has_active_category: true, can_create_categories: false },
+    permissions: ['shop.content.manage'],
+  },
 };
-/** The mock session role for a login ID, or null for Website Admin (no screens or mock session yet). */
+/** The mock session role for a login ID (WEB-0001 is the Website Admin; an unknown ID is the Super Admin). */
 export const roleOfLogin = (loginId: unknown): MockRole | null => {
+  if (loginId === websiteAdminUser.login_id) return 'website_admin';
   const role = users.find((u) => u.login_id === loginId)?.roles[0];
-  if (role === 'website_admin') return null;
+  if (role === 'website_admin') return 'website_admin';
   return role ?? 'super_admin';
 };
 

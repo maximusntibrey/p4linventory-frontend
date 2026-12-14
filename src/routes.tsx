@@ -129,6 +129,12 @@ const ServiceCustomersPage = lazy(() =>
 const NewJobWizard = lazy(() =>
   import('./features/services/NewJobWizard').then((m) => ({ default: m.NewJobWizard })),
 );
+const StoreContentPage = lazy(() =>
+  import('./features/store/StoreContentPage').then((m) => ({ default: m.StoreContentPage })),
+);
+const BlockEditor = lazy(() =>
+  import('./features/store/BlockEditor').then((m) => ({ default: m.BlockEditor })),
+);
 const WarehousePage = lazy(() =>
   import('./features/warehouse/WarehousePage').then((m) => ({ default: m.WarehousePage })),
 );
@@ -344,6 +350,23 @@ export function AppRoutes() {
               element={
                 <RequirePermission permission="notifications.view">
                   <NotificationsPage />
+                </RequirePermission>
+              }
+            />
+            {/* Store content (CR17, FST5.1): the server's shop.content.manage action opens it, never a role name. */}
+            <Route
+              path="store"
+              element={
+                <RequirePermission permission="shop.content.manage">
+                  <StoreContentPage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="store/blocks/:id"
+              element={
+                <RequirePermission permission="shop.content.manage">
+                  <BlockEditor />
                 </RequirePermission>
               }
             />

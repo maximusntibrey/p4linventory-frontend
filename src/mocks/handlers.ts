@@ -161,6 +161,106 @@ const freshServices = () => ({
   jobs: structuredClone(d.serviceJobs),
 });
 
+type CmsContent = Pick<
+  S['CmsBlock'],
+  | 'slug'
+  | 'title'
+  | 'subtitle'
+  | 'body'
+  | 'link_url'
+  | 'button_label'
+  | 'seo_title'
+  | 'seo_description'
+  | 'position'
+  | 'item_ids'
+>;
+type CmsRow = S['CmsBlock'] & {
+  /** What each version held, so a rollback can restore it. */
+  history: { revision: S['CmsRevision']; content: CmsContent }[];
+};
+const cmsContent = (b: S['CmsBlock']): CmsContent => ({
+  slug: b.slug,
+  title: b.title,
+  subtitle: b.subtitle,
+  body: b.body,
+  link_url: b.link_url,
+  button_label: b.button_label,
+  seo_title: b.seo_title,
+  seo_description: b.seo_description,
+  position: b.position,
+  item_ids: [...b.item_ids],
+});
+const cmsRow = (b: Partial<S['CmsBlock']> & Pick<S['CmsBlock'], 'id' | 'kind'>): CmsRow => {
+  const row: S['CmsBlock'] = {
+    slug: '',
+    title: '',
+    subtitle: '',
+    body: '',
+    link_url: '',
+    button_label: '',
+    image_url: null,
+    alt_text: '',
+    seo_title: '',
+    seo_description: '',
+    position: 0,
+    status: 'draft',
+    live_state: 'draft',
+    starts_at: null,
+    ends_at: null,
+    version: 1,
+    item_ids: [],
+    updated_at: d.t,
+    ...b,
+  };
+  return {
+    ...row,
+    history: [
+      {
+        revision: {
+          version: row.version,
+          reason: 'Created',
+          actor_name: 'Yaw Adjei',
+          created_at: d.t,
+        },
+        content: cmsContent(row),
+      },
+    ],
+  };
+};
+const freshCms = () => ({
+  counter: 10,
+  blocks: [
+    cmsRow({
+      id: 1,
+      kind: 'banner',
+      title: 'Back to school laptops',
+      subtitle: 'Student prices all month',
+      link_url: '/laptops',
+      button_label: 'Shop laptops',
+      image_url: '/media/cms/mock-1.png',
+      alt_text: 'A student carrying a laptop',
+      status: 'published',
+      live_state: 'live',
+    }),
+    cmsRow({ id: 2, kind: 'announcement', title: 'Free delivery in Accra this week', position: 1 }),
+    cmsRow({
+      id: 3,
+      kind: 'page',
+      slug: 'returns',
+      title: 'Returns',
+      body: 'Return a laptop within 7 days.',
+    }),
+    cmsRow({
+      id: 4,
+      kind: 'promo',
+      title: 'Black Friday',
+      status: 'published',
+      live_state: 'scheduled',
+      starts_at: '2099-11-27T08:00:00Z',
+    }),
+  ],
+});
+
 /** Items made or changed during this mock session. Tests reset it after each test. */
 export const mockStore = {
   items: structuredClone(d.costedItems),
@@ -196,6 +296,8 @@ export const mockStore = {
   images: {} as Record<number, S['ItemImage'][]>,
   /** Services (contract 1.11.0). `enabled` is the SERVICES_ENABLED flag; mock mode starts with it on. */
   services: freshServices(),
+  /** Store content blocks (contract 1.11.0, CMS editors FST5.1). */
+  cms: freshCms(),
 };
 /** A share as the list shows it: never the secret token. */
 const stripToken = (x: S['ReceiptShare'] & { token: string }): S['ReceiptShare'] =>
@@ -218,6 +320,7 @@ export const resetMockStore = () => {
   adjustDeltas.clear();
   mockStore.notifications = [];
   mockStore.services = freshServices();
+  mockStore.cms = freshCms();
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
   mockStore.imports = 0;
@@ -1370,8 +1473,330 @@ const serviceHandlers: RequestHandler[] = [
   ),
 ];
 
+/** Live state from the publish state and the schedule, as the server derives it. */
+const cmsLiveState = (b: S['CmsBlock']): S['CmsBlock']['live_state'] => {
+  if (b.status === 'draft') return 'draft';
+  const now = Date.now();
+  if (b.starts_at && Date.parse(b.starts_at) > now) return 'scheduled';
+  if (b.ends_at && Date.parse(b.ends_at) <= now) return 'expired';
+  return 'live';
+};
+const cmsOut = (r: CmsRow): S['CmsBlock'] => {
+  const { history: _history, ...b } = r;
+  void _history;
+  return { ...b, live_state: cmsLiveState(r) };
+};
+const cmsKinds = ['banner', 'slide', 'promo', 'announcement', 'collection', 'page'];
+const cmsTextKeys = [
+  'slug',
+  'title',
+  'subtitle',
+  'body',
+  'link_url',
+  'button_label',
+  'seo_title',
+  'seo_description',
+] as const;
+const cmsMax: Record<string, number> = {
+  slug: 60,
+  title: 200,
+  subtitle: 300,
+  body: 20000,
+  link_url: 300,
+  button_label: 60,
+  seo_title: 70,
+  seo_description: 160,
+};
+/** The shape checks of the contract; the rules about what a published block needs are the server's, copied here only to answer like it. */
+const cmsFieldErrors = (b: Record<string, unknown>) => {
+  const errors: S['Error']['errors'] = [];
+  for (const k of cmsTextKeys) {
+    const v = b[k];
+    if (v === undefined) continue;
+    if (typeof v !== 'string') errors.push({ field: k, message: 'Enter text.' });
+    else if (v.length > cmsMax[k])
+      errors.push({ field: k, message: `Use at most ${cmsMax[k]} characters.` });
+  }
+  if (typeof b.link_url === 'string' && b.link_url && !/^(\/(?!\/)|https:\/\/)/.test(b.link_url))
+    errors.push({
+      field: 'link_url',
+      message: 'Use a store path such as /laptops or an https address.',
+    });
+  if (
+    b.position !== undefined &&
+    !(Number.isInteger(b.position) && Number(b.position) >= 0 && Number(b.position) <= 10000)
+  )
+    errors.push({ field: 'position', message: 'Enter a whole number from 0 to 10000.' });
+  if (
+    b.item_ids !== undefined &&
+    !(
+      Array.isArray(b.item_ids) &&
+      b.item_ids.length <= 24 &&
+      b.item_ids.every((n) => Number.isInteger(n) && n >= 1)
+    )
+  )
+    errors.push({ field: 'item_ids', message: 'A collection holds at most 24 items.' });
+  return errors;
+};
+/** Mock rule [INFERRED]: a published block needs a title, and a banner or slide a picture. */
+const cmsIncomplete = (r: S['CmsBlock']) =>
+  !r.title.trim() || ((r.kind === 'banner' || r.kind === 'slide') && !r.image_url);
+const cmsIncompleteAnswer = () =>
+  err(409, 'content_incomplete', 'Add the missing content before this block goes live.');
+const cmsRevise = (r: CmsRow, reason: string) => {
+  r.version += 1;
+  r.updated_at = new Date().toISOString();
+  r.history.unshift({
+    revision: {
+      version: r.version,
+      reason,
+      actor_name: me().user.full_name,
+      created_at: r.updated_at,
+    },
+    content: cmsContent(r),
+  });
+};
+const cmsAllowed = () => me().permissions.includes('shop.content.manage');
+const cmsRead = (fn: (info: Parameters<Resolver>[0], r: CmsRow) => Response | Promise<Response>) =>
+  authed((info) => {
+    if (!cmsAllowed()) return forbidden();
+    const r = mockStore.cms.blocks.find((x) => x.id === Number(info.params.id));
+    return r ? fn(info, r) : notFound();
+  });
+const cmsWrite = (fn: (info: Parameters<Resolver>[0], r: CmsRow) => Response | Promise<Response>) =>
+  writeAuthed((info) => {
+    if (!cmsAllowed()) return forbidden();
+    const r = mockStore.cms.blocks.find((x) => x.id === Number(info.params.id));
+    return r ? fn(info, r) : notFound();
+  });
+const cmsMaxBytes = 5 * 1024 * 1024;
+
+const cmsHandlers: RequestHandler[] = [
+  http.get(
+    '/api/v1/cms/blocks/',
+    authed(({ request }) => {
+      if (!cmsAllowed()) return forbidden();
+      const p = new URL(request.url).searchParams;
+      const rows = mockStore.cms.blocks
+        .map(cmsOut)
+        .filter(
+          (b) =>
+            (!p.get('kind') || b.kind === p.get('kind')) &&
+            (!p.get('status') || b.status === p.get('status')) &&
+            (!p.get('live_state') || b.live_state === p.get('live_state')),
+        )
+        .sort((a, b) => a.position - b.position || a.id - b.id);
+      return paged(request, rows);
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/',
+    writeAuthed(async ({ request }) => {
+      if (!cmsAllowed()) return forbidden();
+      const b = await readJson(request);
+      const errors = cmsFieldErrors(b);
+      if (typeof b.kind !== 'string' || !cmsKinds.includes(b.kind))
+        errors.push({ field: 'kind', message: 'Choose what kind of block this is.' });
+      const slug = text(b.slug, '').trim();
+      if ((b.kind === 'page' || b.kind === 'collection') && !slug)
+        errors.push({
+          field: 'slug',
+          message: 'A page or collection needs an address name (slug).',
+        });
+      if (errors.length) return invalid(errors);
+      if (slug && mockStore.cms.blocks.some((x) => x.kind === b.kind && x.slug === slug))
+        return err(409, 'conflict', 'Another block of this kind already uses this slug.');
+      const row = cmsRow({
+        ...(b as Partial<S['CmsBlock']>),
+        id: ++mockStore.cms.counter,
+        kind: b.kind as S['CmsKind'],
+        slug,
+        updated_at: new Date().toISOString(),
+      });
+      mockStore.cms.blocks.push(row);
+      return HttpResponse.json(cmsOut(row), { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/cms/blocks/:id/',
+    cmsRead((_i, r) => HttpResponse.json(cmsOut(r))),
+  ),
+  patch(
+    '/api/v1/cms/blocks/:id/',
+    cmsWrite(async ({ request }, r) => {
+      const b = await readJson(request);
+      if (!Number.isInteger(b.version))
+        return invalid([{ field: 'version', message: 'Send the version you edited.' }]);
+      const errors = cmsFieldErrors(b);
+      if (errors.length) return invalid(errors);
+      if (b.version !== r.version)
+        return err(
+          409,
+          'version_conflict',
+          'Someone else changed this block. Load the latest version and try again.',
+        );
+      const slug = typeof b.slug === 'string' ? b.slug.trim() : undefined;
+      if (
+        slug &&
+        mockStore.cms.blocks.some((x) => x.id !== r.id && x.kind === r.kind && x.slug === slug)
+      )
+        return err(409, 'conflict', 'Another block of this kind already uses this slug.');
+      const next = {
+        ...r,
+        ...(b as Partial<S['CmsBlock']>),
+        version: r.version,
+        ...(slug !== undefined && { slug }),
+      };
+      if (r.status === 'published' && cmsIncomplete(next)) return cmsIncompleteAnswer();
+      Object.assign(r, next);
+      cmsRevise(r, 'Edited');
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/publish/',
+    cmsWrite(async ({ request }, r) => {
+      const b = await readJson(request);
+      const errors: S['Error']['errors'] = [];
+      for (const k of ['starts_at', 'ends_at'])
+        if (b[k] != null && Number.isNaN(Date.parse(String(b[k]))))
+          errors.push({ field: k, message: 'Enter a date and time.' });
+      if (
+        b.starts_at &&
+        b.ends_at &&
+        Date.parse(String(b.ends_at)) <= Date.parse(String(b.starts_at))
+      )
+        errors.push({ field: 'ends_at', message: 'The end must be after the start.' });
+      if (errors.length) return invalid(errors);
+      if (cmsIncomplete(r)) return cmsIncompleteAnswer();
+      r.status = 'published';
+      r.starts_at = typeof b.starts_at === 'string' ? b.starts_at : null;
+      r.ends_at = typeof b.ends_at === 'string' ? b.ends_at : null;
+      r.updated_at = new Date().toISOString();
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/unpublish/',
+    cmsWrite((_i, r) => {
+      r.status = 'draft';
+      r.updated_at = new Date().toISOString();
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/image/',
+    cmsWrite(async ({ request }, r) => {
+      // The multipart body is read as text. jsdom's FormData cannot be read back in unit tests (reading aborts the request):
+      // there the checks that need the body are skipped (the screen checks the file and the alt text before it sends; the e2e spec runs in a real browser).
+      let raw: string | undefined;
+      if (!globalThis.navigator?.userAgent.includes('jsdom')) {
+        try {
+          raw = await request.text();
+        } catch {
+          raw = undefined;
+        }
+      }
+      const part = (name: string) =>
+        raw?.split(/--[^\r\n]+/).find((x) => x.includes(`name="${name}"`));
+      const alt =
+        raw === undefined
+          ? 'Picture'
+          : (part('alt_text')?.split(/\r?\n\r?\n/)[1] ?? '').replace(/\r?\n$/, '').trim();
+      const image = part('image');
+      const file =
+        raw === undefined
+          ? { type: 'image/png', size: 0 }
+          : image
+            ? {
+                type: /Content-Type:\s*([^\r\n]+)/i.exec(image)?.[1]?.trim() ?? '',
+                size: raw.length,
+              }
+            : undefined;
+      const errors: S['Error']['errors'] = [];
+      if (!file) errors.push({ field: 'image', message: 'Choose a picture.' });
+      else if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
+        errors.push({ field: 'image', message: 'Use a JPEG, PNG or WebP picture.' });
+      if (!alt)
+        errors.push({
+          field: 'alt_text',
+          message: 'Describe the picture for people who cannot see it.',
+        });
+      else if (alt.length > 200)
+        errors.push({ field: 'alt_text', message: 'Use at most 200 characters.' });
+      if (errors.length) return invalid(errors);
+      if (file!.size > cmsMaxBytes) return err(413, 'file_too_large', 'This picture is over 5 MB.');
+      r.image_url = `/media/cms/mock-${r.id}-${r.version + 1}.png`;
+      r.alt_text = alt;
+      cmsRevise(r, 'Picture changed');
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  patch(
+    '/api/v1/cms/blocks/:id/image/',
+    cmsWrite(async ({ request }, r) => {
+      const alt = text((await readJson(request)).alt_text, '').trim();
+      if (!alt) return invalid([{ field: 'alt_text', message: 'Alt text cannot be blank.' }]);
+      if (alt.length > 200)
+        return invalid([{ field: 'alt_text', message: 'Use at most 200 characters.' }]);
+      if (!r.image_url) return err(409, 'conflict', 'There is no picture to describe.');
+      r.alt_text = alt;
+      cmsRevise(r, 'Alt text changed');
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  http.delete(
+    '/api/v1/cms/blocks/:id/image/',
+    cmsWrite((_i, r) => {
+      if (!r.image_url) return err(409, 'conflict', 'There is no picture to remove.');
+      if (r.status === 'published' && (r.kind === 'banner' || r.kind === 'slide'))
+        return cmsIncompleteAnswer();
+      r.image_url = null;
+      r.alt_text = '';
+      cmsRevise(r, 'Picture removed');
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/rollback/',
+    cmsWrite(async ({ request }, r) => {
+      const b = await readJson(request).catch(() => ({}) as Record<string, unknown>);
+      const target = Number.isInteger(b.version) ? Number(b.version) : r.version - 1;
+      const found = r.history.find((h) => h.revision.version === target);
+      if (!found || target >= r.version)
+        return err(409, 'conflict', 'There is no earlier version to go back to.');
+      Object.assign(r, found.content);
+      cmsRevise(r, `Rolled back to version ${target}`);
+      return HttpResponse.json(cmsOut(r));
+    }),
+  ),
+  post(
+    '/api/v1/cms/blocks/:id/preview-link/',
+    cmsWrite((_i, r) => {
+      const token = `mock-preview-${r.id}-${Date.now().toString(36)}`;
+      return HttpResponse.json(
+        {
+          token,
+          expires_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+        } satisfies S['CmsPreviewLink'],
+        { status: 201 },
+      );
+    }),
+  ),
+  http.get(
+    '/api/v1/cms/blocks/:id/revisions/',
+    cmsRead(({ request }, r) =>
+      paged(
+        request,
+        r.history.map((h) => h.revision),
+      ),
+    ),
+  ),
+];
+
 export const handlers: RequestHandler[] = [
   ...serviceHandlers,
+  ...cmsHandlers,
   // ---- Contract 0.11.0 additions: assignments list, minimum prices, public catalogue, receipts, reports,
   // reconciliation and the warehouse summary. ----
   http.get(

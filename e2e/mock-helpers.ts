@@ -6,6 +6,7 @@ export const LOGINS = {
   branch_admin: 'BA-0001',
   front_staff: 'USR-0003',
   warehouse_admin: 'WA-0001',
+  website_admin: 'WEB-0001',
 } as const;
 
 /** Mock mode keeps its session in the page, so sign in through the screen and move around without reloading. */

@@ -59,6 +59,10 @@ const actionEntries: { permission: Me['permissions'][number]; entry: Entry }[] =
   { permission: 'reports.sales', entry: { key: 'reports', label: 'Reports', path: '/reports' } },
   { permission: 'reports.stock', entry: { key: 'reports', label: 'Reports', path: '/reports' } },
   {
+    permission: 'shop.content.manage',
+    entry: { key: 'store', label: 'Store', path: '/store' },
+  },
+  {
     permission: 'notifications.view',
     entry: { key: 'notifications', label: 'Notifications', path: '/notifications' },
   },
@@ -73,6 +77,7 @@ const SECTIONS = [
   'Stock',
   'Sales',
   'Services',
+  'Store',
   'Warehouse',
   'Reports',
   'People and settings',
@@ -97,6 +102,7 @@ const sectionOf: Record<string, Section> = {
   customers: 'Sales',
   price_requests: 'Sales',
   services: 'Services',
+  store: 'Store',
   warehouse: 'Warehouse',
   receive_stock: 'Warehouse',
   dispatch: 'Warehouse',
