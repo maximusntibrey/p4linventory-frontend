@@ -109,7 +109,7 @@ function Detail({
       statusKeys.done();
       setConfirm(false);
       setWarnings([]);
-      setNotice(`${row.name} is now ${itemStatusBadge[row.status].label}.`);
+      setNotice(`${row.display_name} is now ${itemStatusBadge[row.status].label}.`);
       remember(row);
     },
   });
@@ -125,7 +125,7 @@ function Detail({
   return (
     <>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <PageHeader title={item.name} />
+        <PageHeader title={item.display_name} />
         <Box
           component="p"
           sx={{
@@ -237,7 +237,7 @@ function Detail({
             <ApiProblem error={move.error} at={move.submittedAt} />
             {confirm ? (
               <ConfirmPanel
-                title={`Discontinue ${item.name}? A discontinued item cannot be made active again.`}
+                title={`Discontinue ${item.display_name}? A discontinued item cannot be made active again.`}
                 confirmLabel="Discontinue item"
                 pending={move.isPending}
                 onConfirm={() => move.mutate('discontinued')}

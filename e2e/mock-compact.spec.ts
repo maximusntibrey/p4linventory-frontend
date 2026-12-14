@@ -5,7 +5,7 @@ import { goTo, LOGINS, openProfile, signIn } from './mock-helpers';
 test('drawer reaches every route the menu lists, then logs out', async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page, LOGINS.super_admin);
-  const labels = ['Items', 'Warehouse', 'Branches', 'Users', 'Audit Logs'];
+  const labels = ['Items', 'Warehouse', 'Branches and warehouses', 'Users', 'Audit Logs'];
   for (const label of labels) {
     await goTo(page, label);
     await expect(page.locator('h1').first()).toBeVisible();

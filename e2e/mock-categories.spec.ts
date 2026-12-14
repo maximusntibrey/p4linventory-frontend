@@ -17,34 +17,29 @@ test('Super Admin manages categories with the keyboard; the item form follows; n
   await goTo(page, 'Categories');
   await expect(page.getByRole('heading', { level: 1, name: 'Category Manager' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Categories' })).toBeVisible();
-  await expect(
-    page.getByText('10 attributes: Type, Model, Part number (MPN) and 7 more'),
-  ).toBeVisible();
+  await expect(page.getByText('12 attributes: Name, Brand, Type and 9 more')).toBeVisible();
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
 
   await page.getByRole('button', { name: 'Add a category' }).click();
   // the add form fits the screen and its fields are tall enough to tap
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
-  for (const label of ['Internal key', 'Category name']) {
-    const box = await page.getByLabel(label).boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-  }
-  // A real Enter key press in a field submits the form: first the inline key check...
-  await page.getByLabel('Internal key').fill('Bad Key');
+  // the internal key is made from the name: only the name is asked for
+  await expect(page.getByLabel('Internal key')).toHaveCount(0);
+  const nameBox = await page.getByLabel('Category name').boundingBox();
+  expect(nameBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // A real Enter key press in the field submits the form: first the empty-name check...
+  await page.getByLabel('Category name').press('Enter');
+  await expect(page.getByText('Enter a category name.').first()).toBeVisible();
+  // ... then the save.
   await page.getByLabel('Category name').fill('Monitor');
   await page.getByLabel('Category name').press('Enter');
-  await expect(page.getByText(/Use lower-case letters, digits and hyphens/).first()).toBeVisible();
-  // ... then the save, with the key from the form.
-  await page.getByLabel('Internal key').fill('monitor');
-  await page.getByLabel('Internal key').press('Enter');
   await expect(page.getByText('Category saved.')).toBeVisible();
   await expect(page.getByText('Monitor', { exact: true })).toBeVisible();
-  await expect(page.getByText('No attributes')).toBeVisible();
+  await expect(page.getByText('2 attributes: Name, Brand', { exact: true })).toBeVisible();
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
 
   // a duplicate name is a field error from the 409
   await page.getByRole('button', { name: 'Add a category' }).click();
-  await page.getByLabel('Internal key').fill('screen');
   await page.getByLabel('Category name').fill('monitor');
   await page.getByLabel('Category name').press('Enter');
   await expect(page.getByLabel('Category name')).toHaveAttribute('aria-invalid', 'true');
@@ -75,6 +70,20 @@ test('attribute manager: add a select attribute, reorder with Up and keep focus,
     page.getByRole('heading', { level: 1, name: 'Attributes of Category Three' }),
   ).toBeVisible();
   await expect(page.getByRole('table', { name: 'Attributes' })).toBeVisible();
+  // Name and Brand are built in (B18.1): marked in words, Edit but no Deactivate (owner 2026-12-11).
+  await expect(page.getByText('Built in, locked')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Deactivate Brand' })).toHaveCount(0);
+  await tall(page, 'Edit Name');
+  await page.getByRole('button', { name: 'Edit Name' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Edit Name' })).toBeVisible();
+  await expect(page.getByLabel('Attribute name')).toBeDisabled();
+  await expect(page.getByLabel('Needed to activate an item')).toBeDisabled();
+  expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
+  await page.getByLabel('Unit').fill('chars');
+  await page.getByRole('button', { name: 'Save attribute' }).click();
+  await expect(page.getByText('Attribute saved.')).toBeVisible();
+  await expect(page.getByRole('row', { name: /Name/ }).first()).toContainText('chars');
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
 
   await page.getByRole('button', { name: 'Add an attribute' }).click();

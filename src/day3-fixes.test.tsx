@@ -109,9 +109,9 @@ describe('FIX-22 focus returns to the opener; a save moves focus to the notice',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Edit Accra Branch' }));
     await screen.findByRole('heading', { name: 'Edit Accra Branch' });
-    click('Save branch');
+    click('Save location');
     await waitFor(() => expect(active().getAttribute('role')).toBe('status'));
-    expect(active().textContent).toContain('Branch saved.');
+    expect(active().textContent).toContain('Location saved.');
   });
 });
 
@@ -152,7 +152,7 @@ describe('FIX-24 the branch-list query only runs in the all-branches view', () =
   it('as Front Staff nothing asks for /branches/?kind=branch before the picker opens', async () => {
     const seen: string[] = [];
     server.use(
-      http.get('/api/v1/branches/', ({ request }) => {
+      http.get('/api/v1/locations/', ({ request }) => {
         seen.push(new URL(request.url).search);
         return undefined;
       }),

@@ -103,6 +103,14 @@ const screens: Screen[] = [
     menu: 'Adjust stock',
   },
   {
+    path: '/branch-adjustments',
+    heading: 'Branch adjustments',
+    allowed: 'branch_admin',
+    forbidden: 'warehouse_admin',
+    menu: 'Branch adjustments',
+    list: '/api/v1/branch-adjustments/',
+  },
+  {
     path: '/warehouse',
     heading: 'Warehouse',
     allowed: 'warehouse_admin',
@@ -166,11 +174,11 @@ const screens: Screen[] = [
   },
   {
     path: '/branches',
-    heading: 'Branches',
+    heading: 'Branches and warehouses',
     allowed: 'super_admin',
     forbidden: 'front_staff',
-    menu: 'Branches',
-    list: '/api/v1/branches/',
+    menu: 'Branches and warehouses',
+    list: '/api/v1/locations/',
   },
   {
     path: '/users',

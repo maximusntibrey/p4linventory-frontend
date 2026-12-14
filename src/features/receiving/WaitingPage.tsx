@@ -37,7 +37,7 @@ export function WaitingPage() {
     enabled: !own && viewed === undefined,
     queryKey: ['waiting', 'branches'],
     queryFn: () =>
-      api('get', '/api/v1/branches/', {
+      api('get', '/api/v1/locations/', {
         query: { kind: 'branch', is_active: true, page_size: 100 },
       }),
   });

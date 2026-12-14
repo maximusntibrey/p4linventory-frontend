@@ -95,8 +95,10 @@ test('branches list fits 360 px and every action has a text label', async ({ pag
   await stubAuth(page, { signedIn: true });
   await stubData(page);
   await page.goto('/branches');
-  await expect(page.getByRole('heading', { level: 1, name: 'Branches' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add a branch' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Branches and warehouses' }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a location' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit Accra Branch' })).toHaveText('Edit');
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });

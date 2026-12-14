@@ -32,8 +32,10 @@ describe('production code paths', () => {
     expect(main).toMatch(/await import\('\.\/mocks\/browser'\)/);
   });
 
-  it('has no placeholder screen: no ComingSoon component and no "not built yet" text (a dashboard card says honestly "Not available yet")', () => {
-    const offenders = sources.filter((f) => /ComingSoon|not built yet/i.test(f.text));
+  it('has no placeholder screen: no ComingSoon component and no "not built yet", "Not available yet" or "Coming soon" text (F16.1)', () => {
+    const offenders = sources.filter((f) =>
+      /ComingSoon|not built yet|Not available yet|Coming soon/i.test(f.text),
+    );
     expect(offenders.map((f) => f.rel)).toEqual([]);
   });
 });

@@ -14,6 +14,20 @@ Sprints 1 and 2 are built (MVP `v1.0.0`). Sprint 3 delivers the change requests 
 
 Or manually: `npm ci`, `copy .env.example .env`, `npm run dev`.
 
+Node version: `.nvmrc` (26) is the single source. `package.json` engines (`>=26`), the `Dockerfile` (`node:26-alpine`, pinned by digest) and CI (`setup-node` with `node-version-file: .nvmrc`) all follow it; Railway builds from the Dockerfile, so it gets the same Node. Change all together.
+
+### Secret scanning (gitleaks)
+
+- One-time per clone: `pip install pre-commit==4.7.0`, then `pre-commit install` (`scripts/dev.ps1` runs the install when `pre-commit` is on PATH). The hook runs gitleaks v8.30.1 on every commit.
+- Manual scan without installing gitleaks (Docker): `docker run --rm -v "${PWD}:/src:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /src --no-banner --redact`. Exit code 1 means a leak.
+- CI job `secrets` (`.github/workflows/ci.yml`) scans the full git history with the same pinned version and fails on any finding.
+- GitHub push protection is a repository setting, enabled by the owner or admin (not by this repo's files): `gh api -X PATCH repos/OWNER/p4linventory-frontend -f 'security_and_analysis[secret_scanning][status]=enabled' -f 'security_and_analysis[secret_scanning_push_protection][status]=enabled'`; check with `gh api repos/OWNER/p4linventory-frontend --jq .security_and_analysis`.
+- A leaked secret is rotated at once and recorded in the Fix log.
+
+### Dependency updates
+
+`.github/dependabot.yml` opens weekly (Monday) PRs for npm (minor/patch grouped), GitHub Actions and the Dockerfile base images (digests stay pinned; Dependabot bumps tag and digest together). One PR per update, `npm run check` must pass.
+
 Modes (set `VITE_API_MODE` in `.env`):
 
 - `mock`: MSW mock responses, no backend needed. Only in dev, and only when set explicitly; a production build is always `real`. It starts like a fresh install (no categories, items or stock, so the first-run screens show); set `VITE_MOCK_DATA=sample` to load the neutral sample set (Category One/Two/Three, Item One/Two, Brand A/B/C).

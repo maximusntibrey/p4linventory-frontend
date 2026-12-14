@@ -38,6 +38,9 @@ export const movementWords: Record<S['MovementType'], string> = {
   adjustment_loss: 'Adjustment: loss',
   adjustment_found: 'Adjustment: found',
   adjustment_count: 'Adjustment: count',
+  adjustment_reversal: 'Adjustment: reversed',
+  service_job_issue: 'Part issued to a service job',
+  service_job_return: 'Part returned from a service job',
 };
 
 /** Stock of this item in the places the caller may see, and what other locations have available. */
@@ -62,7 +65,7 @@ export function StockSection({ item }: { item: S['Item'] }) {
   ];
   return (
     <Card sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      {heading('Stock by branch')}
+      {heading('Stock by location')}
       {me.permissions.includes('stock.view') && (
         <QueryGate query={own} inline>
           {(rows) => (
@@ -91,8 +94,10 @@ export function StockSection({ item }: { item: S['Item'] }) {
               ) : (
                 <Box component="ul" sx={{ m: 0, pl: 2 }}>
                   {rows.map((r) => (
-                    <li key={r.branch_id}>
-                      {r.branch_name}: {r.quantity} available. {listPriceText(r.max_price)}
+                    <li key={r.location_id}>
+                      {r.location_name}
+                      {r.kind === 'warehouse' ? ' (warehouse)' : ''}: {r.quantity} available.{' '}
+                      {listPriceText(r.max_price)}
                     </li>
                   ))}
                 </Box>
@@ -207,7 +212,7 @@ export function PriceSection({ item }: { item: S['Item'] }) {
     queryKey: ['branches', 'price', 'active'],
     queryFn: async () =>
       rowsOf(
-        await api('get', '/api/v1/branches/', {
+        await api('get', '/api/v1/locations/', {
           query: { kind: 'branch', is_active: true, page_size: 100 },
         }),
       ),

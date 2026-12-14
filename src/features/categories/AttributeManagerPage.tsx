@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowUp,
   ListChecks,
+  Lock,
   Pencil,
   Plus,
   Power,
@@ -116,6 +117,16 @@ function AttributeForm({
         is_searchable: v.is_searchable,
         show_in_list: v.show_in_list,
       };
+      if (attribute?.is_locked) {
+        // Built in: only these four may change; name, required and active are fixed.
+        const { unit, help_text, is_searchable, show_in_list } = fields;
+        return updateAttribute(
+          categoryId,
+          attribute.id,
+          { unit, help_text, is_searchable, show_in_list },
+          key,
+        );
+      }
       return attribute
         ? updateAttribute(categoryId, attribute.id, { name, options, ...fields }, key)
         : createAttribute(
@@ -139,6 +150,8 @@ function AttributeForm({
   });
   const server = save.error instanceof ApiError ? save.error : undefined;
   const showOptions = hasOptions(attribute?.data_type ?? type);
+  const locked = attribute?.is_locked === true;
+  const lockedWhy = 'Built in, locked';
   return (
     <Card sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Box component="h2" sx={{ typography: 'h4' }}>
@@ -187,6 +200,8 @@ function AttributeForm({
         )}
         <TextField
           label="Attribute name"
+          hint={locked ? lockedWhy : undefined}
+          disabled={locked}
           autoComplete="off"
           error={errors.name?.message ?? server?.fieldError('name')}
           {...register('name', {
@@ -194,7 +209,7 @@ function AttributeForm({
             maxLength: { value: 100, message: 'Use 100 characters or fewer.' },
           })}
         />
-        {showOptions && (
+        {showOptions && !locked && (
           <TextField
             label="Options"
             hint="One option per line."
@@ -231,7 +246,17 @@ function AttributeForm({
             maxLength: { value: 300, message: 'Use 300 characters or fewer.' },
           })}
         />
-        <CheckField label="Needed to activate an item" {...register('required')} />
+        {locked && (
+          <Box component="p" sx={{ m: 0, color: 'text.secondary' }}>
+            {lockedWhy}: the name, key, data type, needed-to-activate and active settings cannot
+            change.
+          </Box>
+        )}
+        <CheckField
+          label="Needed to activate an item"
+          disabled={locked}
+          {...register('required')}
+        />
         <CheckField label="Searchable" {...register('is_searchable')} />
         <CheckField label="Show in the items list" {...register('show_in_list')} />
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
@@ -318,6 +343,15 @@ function Attributes({ categoryId, name }: { categoryId: number; name: string }) 
           <Box component="span" sx={{ typography: 'body1', color: 'text.secondary' }}>
             {a.internal_key}
           </Box>
+          {a.is_locked && (
+            <Box
+              component="span"
+              sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, typography: 'body1' }}
+            >
+              <Lock aria-hidden="true" size={16} />
+              Built in, locked
+            </Box>
+          )}
         </Box>
       ),
     },
@@ -386,7 +420,7 @@ function Attributes({ categoryId, name }: { categoryId: number; name: string }) 
             >
               Edit
             </Button>
-            {a.is_active ? (
+            {a.is_locked ? null : a.is_active ? (
               <Button
                 variant="danger"
                 icon={PowerOff}

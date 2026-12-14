@@ -9,6 +9,7 @@ export const warehouse: S['Branch'] = {
   id: 1,
   kind: 'warehouse',
   branch_type: 'warehouse',
+  location_type: 'warehouse',
   code: 'WH',
   name: 'Central Warehouse',
   is_active: true,
@@ -19,6 +20,7 @@ export const branchA: S['Branch'] = {
   id: 2,
   kind: 'branch',
   branch_type: 'branch',
+  location_type: 'branch',
   code: 'ACC',
   name: 'Accra Branch',
   is_active: true,
@@ -29,6 +31,7 @@ export const branchB: S['Branch'] = {
   id: 3,
   kind: 'branch',
   branch_type: 'branch',
+  location_type: 'branch',
   code: 'KUM',
   name: 'Kumasi Branch',
   is_active: true,
@@ -37,6 +40,37 @@ export const branchB: S['Branch'] = {
 };
 export const branches = [warehouse, branchA, branchB];
 export const byBranch = (id: string | null) => branches.find((b) => String(b.id) === id);
+
+/** CR14 (GET /users/assignment-rules/): what each role may be given. Mirrors the backend defaults. */
+export const assignmentRules: S['RoleAssignmentRule'][] = [
+  {
+    role: 'super_admin',
+    permissions: ['manage_prices', 'discount'],
+    location_kind: 'none',
+    location_required: false,
+  },
+  {
+    role: 'warehouse_admin',
+    permissions: ['manage_prices', 'discount'],
+    location_kind: 'warehouse',
+    location_required: true,
+  },
+  { role: 'central_warehouse', permissions: [], location_kind: 'none', location_required: false },
+  {
+    role: 'branch_admin',
+    permissions: ['discount'],
+    location_kind: 'branch',
+    location_required: true,
+  },
+  {
+    role: 'front_staff',
+    permissions: ['receive_stock', 'discount'],
+    location_kind: 'none',
+    location_required: false,
+  },
+  // Contract 1.3.0 (CR17). The contract gives no table for it: no person permissions, no location [INFERRED, OQ-F17-2].
+  { role: 'website_admin', permissions: [], location_kind: 'none', location_required: false },
+];
 
 export const users: S['User'][] = [
   {
@@ -53,7 +87,7 @@ export const users: S['User'][] = [
   },
   {
     id: 2,
-    login_id: 'USR-0002',
+    login_id: 'BA-0001',
     full_name: 'Kofi Boateng',
     status: 'active',
     roles: ['branch_admin'],
@@ -77,7 +111,7 @@ export const users: S['User'][] = [
   },
   {
     id: 4,
-    login_id: 'USR-0001',
+    login_id: 'WA-0001',
     full_name: 'Yaw Asante',
     status: 'active',
     roles: ['warehouse_admin'],
@@ -122,7 +156,7 @@ const menus = {
     entry('items', 'Items', '/items'),
     entry('categories', 'Categories', '/categories'),
     entry('warehouse', 'Warehouse', '/warehouse'),
-    entry('branches', 'Branches', '/branches'),
+    entry('branches', 'Branches and warehouses', '/branches'),
     entry('users', 'Users', '/users'),
   ],
   warehouse_admin: [
@@ -189,6 +223,7 @@ export const me: S['Me'] = {
   can_assign_multiple_roles: true,
   must_change_password: false,
   permissions: [
+    'shop.content.manage',
     'users.manage',
     'users.view',
     'branches.manage',
@@ -223,15 +258,42 @@ export const me: S['Me'] = {
     'transfers.branch_to_branch',
     'customers.view',
     'customers.edit',
+    'adjustments.request',
+    'adjustments.approve',
+    'notifications.view',
+    'services.view',
+    'services.manage',
+    'services.assign',
+    'services.catalog.manage',
+    'services.settings.manage',
   ],
   menu: menus.super_admin,
   home_links: homeLinks.super_admin,
   catalog: { has_active_category: true, can_create_categories: true },
 };
 
+/** The mock Website Admin (login WEB-0001). Kept out of `users` so the staff lists and counts stay as they are. */
+export const websiteAdminUser: S['User'] = {
+  id: 90,
+  login_id: 'WEB-0001',
+  full_name: 'Yaw Adjei',
+  status: 'active',
+  roles: ['website_admin'],
+  permanent_location_id: null,
+  must_change_password: false,
+  permissions: [],
+  last_login_at: null,
+  created_at: t,
+};
+
 /** Mock sessions by role. Menus follow the FE requirements table; Branch Admin and Front Staff get no cost permission. */
 export type MockRole =
-  'super_admin' | 'warehouse_admin' | 'central_warehouse' | 'branch_admin' | 'front_staff';
+  | 'super_admin'
+  | 'warehouse_admin'
+  | 'central_warehouse'
+  | 'branch_admin'
+  | 'front_staff'
+  | 'website_admin';
 export const meByRole: Record<MockRole, S['Me']> = {
   super_admin: me,
   warehouse_admin: {
@@ -270,6 +332,11 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'warehouse.adjust',
       'customers.view',
       'customers.edit',
+      'notifications.view',
+      'services.view',
+      'services.manage',
+      'services.assign',
+      'services.catalog.manage',
     ],
   },
   central_warehouse: {
@@ -295,6 +362,7 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'warehouse.view',
       'warehouse.adjust',
       'reports.stock',
+      'notifications.view',
     ],
   },
   branch_admin: {
@@ -329,6 +397,12 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'dashboard.view',
       'transfers.branch_to_branch',
       'customers.view',
+      'adjustments.request',
+      'adjustments.approve',
+      'notifications.view',
+      'services.view',
+      'services.manage',
+      'services.assign',
     ],
   },
   front_staff: {
@@ -352,11 +426,32 @@ export const meByRole: Record<MockRole, S['Me']> = {
       'receipts.download',
       'find.use',
       'customers.view',
+      'adjustments.request',
+      'notifications.view',
+      'services.view',
+      'services.manage',
     ],
   },
+  // Contract 1.3.0 and 1.11.0 (CR17): Website Admin holds the shop.* actions. Only shop.content.manage has a screen yet (FST5.1).
+  website_admin: {
+    must_change_password: false,
+    menu: [entry('store', 'Store', '/store')],
+    home_links: [],
+    must_pick_branch: false,
+    all_branches: false,
+    can_assign_multiple_roles: false,
+    user: websiteAdminUser,
+    active_role: 'website_admin',
+    working_branch: null,
+    catalog: { has_active_category: true, can_create_categories: false },
+    permissions: ['shop.content.manage'],
+  },
 };
-export const roleOfLogin = (loginId: unknown): MockRole => {
+/** The mock session role for a login ID (WEB-0001 is the Website Admin; an unknown ID is the Super Admin). */
+export const roleOfLogin = (loginId: unknown): MockRole | null => {
+  if (loginId === websiteAdminUser.login_id) return 'website_admin';
   const role = users.find((u) => u.login_id === loginId)?.roles[0];
+  if (role === 'website_admin') return 'website_admin';
   return role ?? 'super_admin';
 };
 
@@ -392,6 +487,8 @@ const ev = (
   user_role: user.roles[0],
   branch_id: branch?.id ?? null,
   branch_name: branch?.name ?? null,
+  location_id: branch?.id ?? null,
+  location_name: branch?.name ?? null,
   action,
   target_type,
   target_ref,
@@ -412,7 +509,7 @@ const attr = (
   internal_key: string,
   name: string,
   data_type: S['AttributeDataType'],
-  extra: { options?: string[]; required?: boolean } = {},
+  extra: { options?: string[]; required?: boolean; locked?: 'name' | 'brand' } = {},
 ): S['Attribute'] => ({
   id: ++attrId,
   internal_key,
@@ -426,7 +523,30 @@ const attr = (
   help_text: '',
   is_searchable: false,
   show_in_list: false,
+  is_locked: extra.locked !== undefined,
+  locked_role: extra.locked ?? null,
 });
+/**
+ * B18.1 (CR18): every category carries the locked, required Name and Brand, first in the list. Their ids sit
+ * in their own range (1000 up) so the ids of the other attributes stay as they were.
+ */
+const builtIn = (categoryId: number): S['Attribute'][] =>
+  (['name', 'brand'] as const).map((role, i) => ({
+    id: 1000 + categoryId * 10 + i,
+    internal_key: role,
+    name: role === 'name' ? 'Name' : 'Brand',
+    data_type: 'text' as const,
+    options: [],
+    required: true,
+    is_active: true,
+    display_order: 0,
+    unit: '',
+    help_text: '',
+    is_searchable: false,
+    show_in_list: false,
+    is_locked: true,
+    locked_role: role,
+  }));
 const variantAttr = () =>
   attr('variant', 'Variant', 'select', {
     options: ['alpha', 'beta', 'gamma'],
@@ -441,6 +561,7 @@ export const categories: S['Category'][] = [
     is_active: true,
     display_order: 1,
     attributes: [
+      ...builtIn(1),
       attr('subtype', 'Type', 'select', { options: ['Type A', 'Type B'] }),
       attr('model_name', 'Model', 'text', { required: true }),
       attr('mpn', 'Part number (MPN)', 'text'),
@@ -460,6 +581,7 @@ export const categories: S['Category'][] = [
     is_active: true,
     display_order: 2,
     attributes: [
+      ...builtIn(2),
       attr('subtype', 'Type', 'select', { options: ['Type C', 'Type D'] }),
       attr('model_name', 'Model', 'text', { required: true }),
       variantAttr(),
@@ -472,6 +594,7 @@ export const categories: S['Category'][] = [
     is_active: true,
     display_order: 3,
     attributes: [
+      ...builtIn(3),
       attr('model_name', 'Model', 'text', { required: true }),
       attr('length_cm', 'Length (cm)', 'number', { required: true }),
       attr('subtype', 'Type', 'select', { options: ['Type E', 'Type F'] }),
@@ -485,10 +608,14 @@ export const items: S['Item'][] = [
     id: 1,
     sku: 'SKU-000001',
     name: 'Item One',
+    brand: 'Acme',
+    display_name: 'Acme Item One',
     category_id: 1,
     unit_of_measure: 'piece',
     status: 'active',
     dynamic_attributes: {
+      name: 'Item One',
+      brand: 'Acme',
       subtype: 'Type A',
       model_name: 'M-100',
       mpn: 'P-100',
@@ -509,10 +636,14 @@ export const items: S['Item'][] = [
     id: 2,
     sku: 'SKU-000002',
     name: 'Item Two',
+    brand: 'Acme',
+    display_name: 'Acme Item Two',
     category_id: 3,
     unit_of_measure: 'piece',
     status: 'draft',
     dynamic_attributes: {
+      name: 'Item Two',
+      brand: 'Acme',
       model_name: 'M-200',
       mpn: 'P-200',
       variant: 'alpha',
@@ -586,7 +717,7 @@ export const stockMovements: S['StockMovement'][] = [
     movement_type: 'supplier_receipt',
     source_type: 'goods_receipt',
     source_ref: 'GRN-000001',
-    actor_login_id: 'USR-0002',
+    actor_login_id: 'BA-0001',
     note: '',
   },
 ];
@@ -605,6 +736,8 @@ export const availability: S['BranchAvailability'][] = [
   {
     branch_id: branchA.id,
     branch_name: branchA.name,
+    location_id: branchA.id,
+    location_name: branchA.name,
     kind: 'branch',
     quantity: 3,
     max_price: '1250.00',
@@ -612,6 +745,8 @@ export const availability: S['BranchAvailability'][] = [
   {
     branch_id: branchB.id,
     branch_name: branchB.name,
+    location_id: branchB.id,
+    location_name: branchB.name,
     kind: 'branch',
     quantity: 0,
     max_price: '1250.00',
@@ -635,7 +770,7 @@ export const goodsReceipt: S['GoodsReceipt'] = {
     },
   ],
   received_at: t,
-  received_by: 'USR-0002',
+  received_by: 'BA-0001',
 };
 
 export const dispatch: S['Dispatch'] = {
@@ -671,7 +806,7 @@ export const dispatch: S['Dispatch'] = {
     },
   ],
   dispatched_at: t,
-  dispatched_by: 'USR-0002',
+  dispatched_by: 'BA-0001',
   received_at: null,
   received_by: null,
   receive_note: null,
@@ -765,7 +900,7 @@ export const sales: S['Sale'][] = [
     receipt_number: 'RCP-000001',
     credit_note_number: null,
     location: branchA,
-    staff: 'USR-0001',
+    staff: 'WA-0001',
     staff_name: 'Yaw Asante',
     status: 'completed',
     payment_method: 'cash',
@@ -793,7 +928,7 @@ export const sales: S['Sale'][] = [
     receipt_number: 'RCP-000002',
     credit_note_number: 'CRN-000001',
     location: branchA,
-    staff: 'USR-0001',
+    staff: 'WA-0001',
     staff_name: 'Yaw Asante',
     status: 'cancelled',
     payment_method: 'card',
@@ -863,4 +998,121 @@ export const reportHistory: S['GeneratedReport'][] = [
     sha256: 'c'.repeat(64),
     generated_at: t,
   },
+];
+
+// ---- Services (contract 1.11.0, CR16): seeds for the mock. Customers and jobs sit at branches 2 (Accra) and 3 (Kumasi). ----
+export const serviceTypes: S['ServiceType'][] = [
+  ['Repair', 'Fix a fault', 90, '50.00', '300.00'],
+  ['Installation', 'Install software or hardware', 30, null, null],
+  ['Diagnostics', 'Find out what is wrong', 0, '20.00', '60.00'],
+  ['Cleaning', 'Clean and service', 0, null, null],
+].map(([name, description, warranty, min, max], i) => ({
+  id: i + 1,
+  name: name as string,
+  description: description as string,
+  default_warranty_days: warranty as number,
+  is_active: name !== 'Cleaning',
+  suggested_min: min as string | null,
+  suggested_max: max as string | null,
+  taxable: false,
+  min_deposit_percent: '0.00',
+}));
+
+export const serviceSettings: S['ServiceSettings'] = {
+  enabled: true,
+  tolerance_percent: '10.00',
+  tax_enabled: false,
+  tax_rate: '0.00',
+  quote_validity_days: 14,
+  verbal_approval_threshold: '0.00',
+  abandoned_days: 90,
+  updated_at: t,
+};
+
+/** A service customer and the branches that may see them (registered or served there). */
+export type MockServiceCustomer = S['ServiceCustomer'] & { branch_ids: number[] };
+export const serviceCustomers: MockServiceCustomer[] = [
+  ['Akua Serwaa', '+233241234567', 'akua@example.com', [branchA.id]],
+  ['Kojo Annan', '+233201112223', '', [branchA.id]],
+  ['Ama Boateng', '+233551230000', '', [branchB.id]],
+].map(([name, phone, email, branch_ids], i) => ({
+  id: i + 1,
+  reference: `CUS-${String(i + 1).padStart(6, '0')}`,
+  name: name as string,
+  phone: phone as string,
+  email: email as string,
+  address: '',
+  notes: '',
+  archived: false,
+  created_at: t,
+  updated_at: t,
+  branch_ids: branch_ids as number[],
+}));
+
+const jobOf = (
+  id: number,
+  customer: S['ServiceCustomer'],
+  branch: S['Branch'],
+  device: string,
+  status: S['ServiceJobStatus'],
+  fault: string,
+): S['ServiceJobDetail'] => ({
+  id,
+  reference: `SJ-${String(id).padStart(4, '0')}`,
+  location_id: branch.id,
+  location_name: branch.name,
+  customer: {
+    id: customer.id,
+    reference: customer.reference,
+    name: customer.name,
+    phone: customer.phone,
+  },
+  service_type_id: 1,
+  service_type_name: 'Repair',
+  device_description: device,
+  device_brand: '',
+  device_model: '',
+  accessories: '',
+  intake_condition: '',
+  password_held: false,
+  fault_reported: fault,
+  diagnosis: '',
+  priority: 'normal',
+  expected_ready_date: null,
+  provider_type: '',
+  technician_id: null,
+  technician_name: null,
+  vendor_id: null,
+  vendor_name: null,
+  status,
+  version: 1,
+  ready_at: null,
+  collected_at: null,
+  collector_name: '',
+  warranty_days: null,
+  warranty_expires_on: null,
+  charge: '0.00',
+  paid_total: '0.00',
+  balance: '0.00',
+  allowed_transitions: [],
+  created_at: t,
+  updated_at: t,
+  timeline: [
+    {
+      id: id * 10,
+      kind: 'created',
+      from_status: '',
+      to_status: 'received',
+      reason: '',
+      data: {},
+      actor_name: 'Front Staff',
+      actor_role: 'front_staff',
+      created_at: t,
+    },
+  ],
+});
+export const serviceJobs: S['ServiceJobDetail'][] = [
+  jobOf(1, serviceCustomers[0], branchA, 'HP ProBook 450', 'received', 'No power'),
+  jobOf(2, serviceCustomers[1], branchA, 'Dell Latitude 5400', 'quoted', 'Slow and hot'),
+  jobOf(3, serviceCustomers[2], branchB, 'Lenovo ThinkPad T14', 'diagnosing', 'Broken hinge'),
 ];

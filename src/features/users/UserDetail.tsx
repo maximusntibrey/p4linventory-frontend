@@ -11,6 +11,7 @@ import { ApiProblem } from '../../components/ApiProblem';
 import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { SuccessNotice } from '../../components/focus';
 import { QueryGate } from '../../components/QueryGate';
+import { offeredPermissions, useAssignmentRules } from './assignmentRules';
 import { permissionCodes, permissionLabels, roleLabels, statusBadge } from './labels';
 import { OneTimePassword } from './OneTimePassword';
 import { UserForm } from './UserForm';
@@ -47,6 +48,7 @@ function PermissionsCard({ user }: { user: S['User'] }) {
             key={data.permissions.join(',')}
             initial={data.permissions}
             userId={user.id}
+            roles={user.roles}
             keys={keys}
             onSaved={() => qc.invalidateQueries({ queryKey: ['users'] })}
           />
@@ -59,16 +61,23 @@ function PermissionsCard({ user }: { user: S['User'] }) {
 function PermissionsForm({
   initial,
   userId,
+  roles,
   keys,
   onSaved,
 }: {
   initial: S['PersonPermission'][];
   userId: number;
+  roles: S['RoleCode'][];
   keys: ReturnType<typeof useIdempotencyKey>;
   onSaved: () => Promise<unknown>;
 }) {
   const [chosen, setChosen] = useState(new Set(initial));
   const [saved, setSaved] = useState(false);
+  const rulesQuery = useAssignmentRules();
+  // Only what the person's role offers; until the rules are known nothing is hidden (the server decides).
+  const offered = rulesQuery.data ? offeredPermissions(rulesQuery.data, roles) : undefined;
+  // A grant the person already holds stays visible so it can be taken away.
+  const shown = permissionCodes.filter((c) => !offered || offered.has(c) || initial.includes(c));
   const save = useMutation({
     mutationFn: (permissions: S['PersonPermission'][]) =>
       api('put', '/api/v1/users/{id}/permissions/', {
@@ -89,7 +98,7 @@ function PermissionsForm({
       onSubmit={(e) => {
         e.preventDefault();
         setSaved(false);
-        save.mutate(permissionCodes.filter((c) => chosen.has(c)));
+        save.mutate(shown.filter((c) => chosen.has(c)));
       }}
     >
       <ApiProblem error={save.error} at={save.submittedAt} />
@@ -100,7 +109,12 @@ function PermissionsForm({
         <Box component="legend" sx={{ mb: 0.5, p: 0, color: 'text.secondary' }}>
           Extra things this person may do.
         </Box>
-        {permissionCodes.map((code) => (
+        {shown.length === 0 && (
+          <Box component="p" sx={{ m: 0 }}>
+            This role has no extra permissions to give.
+          </Box>
+        )}
+        {shown.map((code) => (
           <CheckField
             key={code}
             label={permissionLabels[code]}

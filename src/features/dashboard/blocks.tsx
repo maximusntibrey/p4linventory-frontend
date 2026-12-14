@@ -9,8 +9,8 @@ import MainCard from 'components/MainCard';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { ApiError } from '../../api';
 
-/** What a card shows instead of numbers when the data is not here: loading, failed, or not built on the backend yet. */
-export type CardState = 'loading' | 'error' | 'planned' | 'ready';
+/** What a card shows instead of numbers when the data is not here: loading or failed. */
+export type CardState = 'loading' | 'error' | 'ready';
 
 const visuallyHidden = {
   position: 'absolute',
@@ -20,8 +20,6 @@ const visuallyHidden = {
   clip: 'rect(0 0 0 0)',
   whiteSpace: 'nowrap',
 } as const;
-
-export const NOT_AVAILABLE = 'Not available yet';
 
 export const stateOf = (q: Pick<UseQueryResult, 'isPending' | 'isError'>): CardState =>
   q.isPending ? 'loading' : q.isError ? 'error' : 'ready';
@@ -34,15 +32,13 @@ const errorText = (q?: Pick<UseQueryResult, 'error'>) =>
 type BodyProps = {
   state: CardState;
   query?: Pick<UseQueryResult, 'error' | 'refetch'>;
-  /** Why a planned card is empty: the backend data it needs. */
-  need?: string;
   empty?: string;
   children?: ReactNode;
   lines?: number;
 };
 
-/** Loading skeleton, error with retry, "Not available yet" without fake numbers, or the content. */
-export function CardBody({ state, query, need, empty, children, lines = 2 }: BodyProps) {
+/** Loading skeleton, error with retry, or the content. */
+export function CardBody({ state, query, empty, children, lines = 2 }: BodyProps) {
   if (state === 'loading')
     return (
       <Stack role="status" aria-busy="true" sx={{ gap: 0.5 }}>
@@ -63,24 +59,6 @@ export function CardBody({ state, query, need, empty, children, lines = 2 }: Bod
         <Button size="small" variant="outlined" onClick={() => void query?.refetch()}>
           Try again
         </Button>
-      </Stack>
-    );
-  if (state === 'planned')
-    return (
-      <Stack sx={{ gap: 0.25 }}>
-        <Typography
-          variant="subtitle1"
-          component="p"
-          color="text.secondary"
-          sx={{ overflowWrap: 'anywhere' }}
-        >
-          {NOT_AVAILABLE}
-        </Typography>
-        {need && (
-          <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-            Coming soon. Needs: {need}
-          </Typography>
-        )}
       </Stack>
     );
   if (empty)

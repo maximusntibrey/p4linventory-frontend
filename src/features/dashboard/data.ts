@@ -49,7 +49,7 @@ export function useDashboardData(has: Has, branch: number | undefined) {
     queryKey: ['dashboard-card', 'warehouses'],
     queryFn: async () =>
       rowsOf(
-        await api('get', '/api/v1/branches/', {
+        await api('get', '/api/v1/locations/', {
           query: { kind: 'warehouse', is_active: true, page_size: 100 },
         }),
       ),

@@ -30,8 +30,6 @@ const StockSplit = lazy(() => import('./Charts').then((m) => ({ default: m.Stock
 
 type Perm = Me['permissions'][number];
 
-const SALES_NEED = 'a daily sales summary from the sales API';
-
 /** Quick actions: direct links, each shown only when the server's permission list allows it. */
 const quickActions: { perm: Perm; to: string; label: string }[] = [
   { perm: 'sales.record', to: '/sell', label: 'Sell' },
@@ -70,7 +68,7 @@ const spacing = {
   columnSpacing: { xs: 1.5, md: 2.75 },
 } as const;
 
-/** The home dashboard: Mantis stat, chart and list cards. A card shows what the API gives; otherwise it says "Not available yet" and shows no numbers. */
+/** The home dashboard: Mantis stat, chart and list cards. A card shows what the API gives; a card with no data source is not shown (no placeholder cards). */
 export function Dashboard() {
   const me = useCurrentMe();
   const { branch } = useBranchFilter();
@@ -95,13 +93,7 @@ export function Dashboard() {
       done.filter((s) => s.sold_at.slice(0, 10) === day).reduce((n, s) => n + toCents(s.total), 0) /
       100,
   );
-  const salesState = q.sales.isPending
-    ? 'loading'
-    : q.sales.isError
-      ? 'error'
-      : salesComplete
-        ? 'ready'
-        : 'planned';
+  const salesState = q.sales.isPending ? 'loading' : q.sales.isError ? 'error' : 'ready';
 
   const locations = d?.stock_per_location;
   const warehouseIds = new Set((q.warehouses.data ?? []).map((w) => w.id));
@@ -144,7 +136,7 @@ export function Dashboard() {
         query={q.dashboard}
       />,
     );
-  if (has('sales.record'))
+  if (has('sales.record') && (salesComplete || salesState !== 'ready'))
     add(
       'today',
       <StatCard
@@ -155,7 +147,6 @@ export function Dashboard() {
         linkLabel="View sales"
         state={salesState}
         query={q.sales}
-        need={SALES_NEED}
       />,
     );
   if (has('dispatches.waiting'))
@@ -197,26 +188,6 @@ export function Dashboard() {
         query={q.dashboard}
       />,
     );
-  if (has('items.view_cost'))
-    add(
-      'value',
-      <StatCard
-        title="Stock value at cost"
-        value=""
-        state="planned"
-        need="a stock value total (cost x quantity) from the costed-stock API"
-      />,
-    );
-  if (has('items.manage'))
-    add(
-      'noprice',
-      <StatCard
-        title="Items without a selling price"
-        value=""
-        state="planned"
-        need="a count of active items with no selling price"
-      />,
-    );
 
   const charts: ReactNode[] = [];
   const addChart = (key: string, node: ReactNode) =>
@@ -225,10 +196,10 @@ export function Dashboard() {
         {node}
       </Grid>,
     );
-  if (has('sales.record'))
+  if (has('sales.record') && (salesComplete || salesState !== 'ready'))
     addChart(
       'sales7',
-      <PanelCard title="Sales last 7 days" state={salesState} query={q.sales} need={SALES_NEED}>
+      <PanelCard title="Sales last 7 days" state={salesState} query={q.sales}>
         <Box
           role="img"
           aria-label={`Sales last 7 days in GHS: ${days.map((d, i) => `${d} ${perDay[i]}`).join(', ')}`}
@@ -295,17 +266,6 @@ export function Dashboard() {
             </Suspense>
           </Box>
         </Box>
-      </PanelCard>,
-    );
-  if (has('sales.record') || has('dashboard.view'))
-    addChart(
-      'top',
-      <PanelCard
-        title="Top selling items"
-        state="planned"
-        need="sales totals per item from the sales API"
-      >
-        {null}
       </PanelCard>,
     );
 
@@ -414,7 +374,7 @@ export function Dashboard() {
       <PanelCard
         title="Recent sales"
         action={{ to: '/sales', label: 'View all' }}
-        state={salesState === 'planned' ? 'ready' : salesState}
+        state={salesState}
         query={q.sales}
         empty={q.sales.data && sales.length === 0 ? 'No sales in the last 7 days.' : undefined}
       >
@@ -435,17 +395,6 @@ export function Dashboard() {
             />
           ))}
         </List>
-      </PanelCard>,
-    );
-  if (has('sales.cancel'))
-    addList(
-      'cancelled',
-      <PanelCard
-        title="Cancelled sales today"
-        state="planned"
-        need="a list of today's cancelled sales with reasons from the sales API"
-      >
-        {null}
       </PanelCard>,
     );
 

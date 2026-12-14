@@ -334,6 +334,8 @@ One register per repository. Record every tool, package and skill installed. Not
 | UI run 1 | p4linventory-frontend | simplebar-react | 3.3.2 | Mantis drawer scrollbar | Owner decision: Mantis Free template, exact version from the template package.json; npm audit (high+) in check | MIT |
 | UI run 1 | p4linventory-frontend | swr | 2.4.1 | Mantis drawer open/closed state (api/menu.js) | Owner decision: Mantis Free template, exact version from the template package.json; npm audit (high+) in check | MIT |
 | UI run 1 | p4linventory-frontend | tailwindcss, @tailwindcss/vite, lucide-react | removed | Replaced by MUI/Mantis and @ant-design/icons | Owner decision | Removed in the UI migration (one UI system) |
+| 2026-12-07 | p4linventory-frontend | gitleaks | 8.30.1 | Secret scanning in CI (linux_x64 binary, sha256 551f6fc8...470eb verified) and pre-commit hook (O4.1) | Day 16; release checksums from github.com/gitleaks/gitleaks; seeded fake secret blocked (exit 1), repo scan clean | Docker image ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f used for local checks |
+| 2026-12-07 | p4linventory-frontend | pre-commit | 4.7.0 | Runs git hooks (developer machine, pip; not a project dependency) | Day 16; version listed on PyPI | `pip install pre-commit==4.7.0` |
 
 ## Appendix B: Glossary
 

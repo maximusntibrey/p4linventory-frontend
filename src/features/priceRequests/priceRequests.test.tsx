@@ -18,7 +18,7 @@ const seed = (over: Partial<(typeof mockStore.priceRequests)[number]> = {}) =>
     proposed_min: '1100.00',
     reason: 'Market moved',
     status: 'pending',
-    requested_by: 'USR-0002',
+    requested_by: 'BA-0001',
     requested_at: '2026-12-01T10:00:00Z',
     decided_by: null,
     decided_at: null,

@@ -16,7 +16,7 @@ export function useFilterBranches(enabled: boolean) {
     enabled,
     queryKey: ['branches', 'filter'],
     queryFn: () =>
-      api('get', '/api/v1/branches/', {
+      api('get', '/api/v1/locations/', {
         query: { kind: 'branch', is_active: true, page_size: 100 },
       }),
   });

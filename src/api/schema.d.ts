@@ -223,6 +223,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/locations/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List locations (branches and warehouses; same as `/branches/`)
+         * @description B17.6 (CR15, additive). Exactly the operation `/branches/` offers under the old name; both paths stay. Only SA may filter on `is_active=false`; everyone else always gets active ones.
+         */
+        get: operations["locationsList"];
+        put?: never;
+        /**
+         * Create a location (branch or warehouse)
+         * @description `branch_type` is required (v0.7.0): missing or unknown is 400 on `branch_type`. Several warehouses may exist.
+         */
+        post: operations["locationsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/locations/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read one location */
+        get: operations["locationsRead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a location */
+        patch: operations["locationsUpdate"];
+        trace?: never;
+    };
+    "/api/v1/locations/{id}/deactivate/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deactivate a location (history kept)
+         * @description The last active warehouse cannot be deactivated (409).
+         */
+        post: operations["locationsDeactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/locations/{id}/activate/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate a deactivated location */
+        post: operations["locationsActivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/": {
         parameters: {
             query?: never;
@@ -238,11 +319,33 @@ export interface paths {
         put?: never;
         /**
          * Create a user
-         * @description The login ID is generated (SA-0001 only for accounts created as Super Admin, otherwise
-         *     USR-0001) and never changes. The one-time password is returned once, here only, and is
+         * @description The login ID is generated from the role (CR13): SA-0001 Super Admin, WA-0001 Warehouse Admin,
+         *     BA-0001 Branch Admin, otherwise USR-0001; it never changes. The one-time password is returned once, here only, and is
          *     valid 72 hours. The user must change it at first login.
          */
         post: operations["usersCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/assignment-rules/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each role may be given (CR14)
+         * @description One row per role: the per-person permissions it may hold and the kind of permanent location it takes.
+         *     The user screens offer only this; the server enforces the same rules (a wrong-kind location or a
+         *     permission the role does not offer is 400).
+         */
+        get: operations["usersAssignmentRules"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -328,8 +431,10 @@ export interface paths {
         /**
          * Set the full list of per-person permissions
          * @description Missing codes are revoked, new codes are granted. Each grant and revoke is an audit event. A grant
-         *     never widens branch scope. `receive_stock` can be held only by a user with the Front Staff role
-         *     (table section 3), otherwise 400.
+         *     never widens branch scope. A permission the user's roles do not offer is 400 and nothing changes
+         *     (CR14, see `GET /users/assignment-rules/`: `receive_stock` Front Staff, `manage_prices` Super Admin and
+         *     Warehouse Admin, `discount` the four main roles). Changing a user's roles revokes the grants the new
+         *     roles do not offer.
          */
         put: operations["usersPermissionsSet"];
         post?: never;
@@ -1382,6 +1487,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/branch-adjustments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List branch stock adjustment and reversal requests
+         * @description B16.1 (CR7). SA all branches; BA the own branch; FS the requests they filed. Newest first, optional `status` filter.
+         */
+        get: operations["branchAdjustmentsList"];
+        put?: never;
+        /**
+         * File a branch stock adjustment or a reversal for approval
+         * @description B16.1 (CR7). Changes no stock. `reason_type` damage, loss, found or count_correction takes `lines` (same shape as
+         *     the warehouse adjustment); `reversal` takes `reverses_id` (a branch adjustment) and no lines. A branch adjustment
+         *     can be reversed once, and a reversal cannot be reversed (409). The branch is the caller's own (BA), the working
+         *     branch (FS) or `branch_id` (SA).
+         */
+        post: operations["branchAdjustmentsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branch-adjustments/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one branch adjustment request
+         * @description B16.1. A request outside the caller's scope is 404.
+         */
+        get: operations["branchAdjustmentsRead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branch-adjustments/{id}/decision/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or reject a branch adjustment request
+         * @description B16.1. Approve posts the adjustment (or the compensating reversal) atomically through the stock service with
+         *     ledger and audit rows; stock never goes negative or below what is reserved (409 `insufficient_stock`, the request
+         *     stays pending). Reject needs a `note`. A Branch Admin cannot decide their own request (403); a Super Admin may,
+         *     and it is flagged in the audit trail. Deciding twice is 409.
+         */
+        post: operations["branchAdjustmentsDecide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stock-adjustments/": {
         parameters: {
             query?: never;
@@ -1837,6 +2012,581 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/service-settings/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the Services settings and whether the module is switched on
+         * @description BSV1.1 (CR16, additive). Answers even while the module is off: `enabled` is the feature flag
+         *     `SERVICES_ENABLED` (default off). While it is off every other services operation answers 404 `not_found`
+         *     and nothing else in the system changes. Roles without `services.view` (central_warehouse, Website Admin)
+         *     are 403.
+         */
+        get: operations["serviceSettingsRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Services settings
+         * @description Super Admin only. Send at least one field. Every change is audited with the old and new values (`service_setting_changed`). 404 while the module is off.
+         */
+        patch: operations["serviceSettingsUpdate"];
+        trace?: never;
+    };
+    "/api/v1/public/categories/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public categories that hold at least one published item
+         * @description BST1.2 (CR17). Never lists a category whose items are all unpublished. `item_count` counts published items, not stock.
+         */
+        get: operations["publicCategoriesList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/branches/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public branches (pickup locations)
+         * @description BST1.2 (CR17). Active branches only, never a warehouse.
+         */
+        get: operations["publicBranchesList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/items/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public product detail with three-state availability per branch
+         * @description BST1.2 (CR17). An item that is not published, not Active or has no price is the same 404 as one that does not exist. `max_price` is the base maximum; each branch row carries that branch's maximum. Never the minimum, cost or a quantity.
+         */
+        get: operations["publicItemRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/online-items/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The online catalogue for staff (publish state, online fields, base maximum price)
+         * @description BST1.2 (CR17). Super Admin and Website Admin. Filters `published` (true or false) and `q`. Price is read-only; never cost, stock or the minimum.
+         */
+        get: operations["onlineItemsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/online-items/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One item's online state
+         * @description BST1.2 (CR17).
+         */
+        get: operations["onlineItemRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Publish or unpublish an item online and edit its online fields
+         * @description BST1.2 (CR17). This is the ONLY way to change the publish flag (the item form refuses it). Publishing needs an Active item with a price, else 409 `item_not_publishable`. Audited (`item_published_online`, `item_unpublished_online`, `item_online_fields_changed`).
+         */
+        patch: operations["onlineItemUpdate"];
+        trace?: never;
+    };
+    "/api/v1/api-keys/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List API keys (never the key itself)
+         * @description BST1.2 (CR17). Only a short prefix of each key is shown; the key is stored as a hash.
+         */
+        get: operations["apiKeysList"];
+        put?: never;
+        /**
+         * Create an API key for the storefront
+         * @description BST1.2 (CR17). The key is in the answer ONCE (and again on a retry with the same Idempotency-Key); only its SHA-256 hash is stored. Send it in the `X-Api-Key` header on public requests.
+         */
+        post: operations["apiKeyCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/api-keys/{id}/revoke/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke an API key
+         * @description BST1.2 (CR17). A revoked key answers 401 `invalid_api_key` from then on. Revoking twice is 409.
+         */
+        post: operations["apiKeyRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-customers/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List service customers
+         * @description BSV1.2 (CR16). The shared sales customer record plus address, notes and the archive flag. SA and WA see all; BA and FS only customers registered or served at their branch or with a sale there. `archived` is `false` (default), `true` or `all`. 404 while the module is off.
+         */
+        get: operations["serviceCustomersList"];
+        put?: never;
+        /**
+         * Register a service customer
+         * @description BSV1.2. The phone number is the identity. A known phone is 409 `duplicate_phone` (the message names the existing customer's reference); send `use_existing: true` to link that customer to your branch (200). An archived customer is 409 `customer_archived`.
+         */
+        post: operations["serviceCustomerCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-customers/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a service customer
+         * @description BSV1.2. Outside the caller's branch scope is 404.
+         */
+        get: operations["serviceCustomerRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a service customer
+         * @description BSV1.2. `name`, `email` and `archived` need `customers.edit` (SA, WA); `address` and `notes` need `services.manage` and the customer in scope. The phone cannot be edited. There is no delete. Audited by field names only.
+         */
+        patch: operations["serviceCustomerUpdate"];
+        trace?: never;
+    };
+    "/api/v1/service-types/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List service types
+         * @description BSV1.2. Filter `active`.
+         */
+        get: operations["serviceTypesList"];
+        put?: never;
+        /**
+         * Create a service type
+         * @description BSV1.2. Names are unique in any letter case (409). Suggested ranges are guidance only.
+         */
+        post: operations["serviceTypeCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-types/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a service type
+         * @description BSV1.2.
+         */
+        get: operations["serviceTypeRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit or deactivate a service type
+         * @description BSV1.2. No delete: set `is_active` false.
+         */
+        patch: operations["serviceTypeUpdate"];
+        trace?: never;
+    };
+    "/api/v1/service-jobs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List service jobs
+         * @description BSV1.3 (CR16). Newest first. Branch staff see only their branch; a `location_id` filter cannot widen it. `open=true` hides closed jobs. `search` matches the SJ number, the device and the customer's name or phone. 404 while the module is off.
+         */
+        get: operations["serviceJobsList"];
+        put?: never;
+        /**
+         * Receive a device: create a job
+         * @description BSV1.3. Numbered SJ-0001 in order, status `received`, version 1. The customer must be one the caller can see (register them first); Super Admin and Warehouse Admin name the branch with `location_id`, branch staff work in their own. A provider (technician or vendor) may be set here only by those who may assign (`services.assign`).
+         */
+        post: operations["serviceJobCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a job with its timeline
+         * @description BSV1.3. A job outside the caller's branch is 404. `charge`, `paid_total` and `balance` are what the customer owes and has paid; the job never carries cost or margin here. `allowed_transitions` lists the moves this role may attempt (guards decide at the moment of the call).
+         */
+        get: operations["serviceJobRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a job's fields or its provider
+         * @description BSV1.3. `version` is required; a stale one is 409 `version_conflict`. A closed job is 409 `job_closed`. Changing the provider needs `services.assign`, a `provider_reason` when one was already set, and is blocked while the device is at a vendor or vendor money was paid for the job. There is no status here: use the transition endpoint.
+         */
+        patch: operations["serviceJobUpdate"];
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/transition/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a job to another state
+         * @description BSV1.3. The ONLY way a status moves. Body: `target`, the job's `version`, a `reason` and a `payload` of decisions that depend on the move. Order of answers: 404 out of scope; 409 `version_conflict`; 409 `invalid_status_transition` for a move the state machine does not have; 403 for a role that may not take it; 400 for a missing reason or payload; 409 `transition_blocked` when a guard fails (provider, quote, approval, deposit, device back from the vendor, balance, parts, money paid, waiting period). A refused move changes nothing. Payload keys by move: declined `diagnostic_fee` (none_due, charged, waived) and `waiver_reason`; approved to in_progress or at_vendor `override_deposit` (admin, with a reason); approved to at_vendor `expected_back_on`; ready `warranty_days`; collected `collector_name` and `override_balance` (admin, with a reason); cancelled `deposit_decision` (refunded, retained); abandoned `contact_notes`.
+         */
+        post: operations["serviceJobTransition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/blocks/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List store content blocks
+         * @description BST5.1 (CR17). Banners, slider slides, promo blocks, the announcement bar, collections and static pages. `live_state` is draft, scheduled, live or expired.
+         */
+        get: operations["cmsBlocksList"];
+        put?: never;
+        /**
+         * Create a content block (as a draft)
+         * @description BST5.1. A page or collection needs a slug (unique per kind). Links are a store path or https only. Makes revision 1 and an audit row.
+         */
+        post: operations["cmsBlockCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/blocks/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a content block
+         * @description BST5.1.
+         */
+        get: operations["cmsBlockRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a content block
+         * @description BST5.1. `version` is required; a stale one is 409 `version_conflict`. Each change makes a revision. A published block cannot be edited into an incomplete one (409 `content_incomplete`). No delete: unpublish instead.
+         */
+        patch: operations["cmsBlockUpdate"];
+        trace?: never;
+    };
+    "/api/v1/cms/blocks/{id}/publish/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish or schedule a content block
+         * @description BST5.1. With no dates it goes live now. A `starts_at` in the future schedules it; `ends_at` takes it down. An incomplete block is 409 `content_incomplete`.
+         */
+        post: operations["cmsBlockPublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/blocks/{id}/unpublish/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a content block down (back to draft)
+         * @description BST5.1.
+         */
+        post: operations["cmsBlockUnpublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/blocks/{id}/image/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload the block's picture
+         * @description BST5.1. JPEG, PNG or WebP by content, at most 5 MB (413 over); stored under a random name. `alt_text` is required.
+         */
+        post: operations["cmsBlockImageSet"];
+        /**
+         * Remove the picture
+         * @description BST5.1. Clears the picture and its alt text; the file stays on disk.
+         */
+        delete: operations["cmsBlockImageRemove"];
+        options?: never;
+        head?: never;
+        /**
+         * Change the picture's alt text
+         * @description BST5.1. Alt text cannot be blank; 409 when there is no picture.
+         */
+        patch: operations["cmsBlockAltTextSet"];
+        trace?: never;
+    };
+    "/api/v1/cms/blocks/{id}/rollback/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Roll the content back to an earlier version
+         * @description BST5.1. Restores the previous version (or `version`) as a NEW revision; publish state and schedule are not touched. 409 when there is no earlier version.
+         */
+        post: operations["cmsBlockRollback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/blocks/{id}/preview-link/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a secret preview link for a draft
+         * @description BST5.1. The token is in the answer once (and again on a retry with the same Idempotency-Key); only its hash is stored; valid 24 hours; a new link replaces the old. Open it with `GET /public/preview/{token}/`.
+         */
+        post: operations["cmsBlockPreviewLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cms/blocks/{id}/revisions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a block's revisions
+         * @description BST5.1. Newest first.
+         */
+        get: operations["cmsBlockRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/content/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live store content
+         * @description BST5.1 (CR17). Only published blocks inside their schedule window. Collections list only published, priced items with their maximum price. Cacheable with an ETag. Never a draft, a staff field, a minimum price, cost or quantity.
+         */
+        get: operations["publicContentRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/pages/{slug}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A live static page by slug
+         * @description BST5.1. A page that is a draft, scheduled or expired is the same 404 as one that does not exist.
+         */
+        get: operations["publicPageRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/preview/{token}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview a draft with its secret link
+         * @description BST5.1. Never cached (`no-store`). An unknown or expired token is 404.
+         */
+        get: operations["publicPreviewRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/item-imports/": {
         parameters: {
             query?: never;
@@ -1856,12 +2606,672 @@ export interface paths {
          *     for a new SKU, created as Draft), any attribute key of that category as a column (a brand is one; a category
          *     without that attribute, or a value it does not allow, refuses the row), `min_price` and `max_price` (new
          *     items, SA and WA; a maximum alone leaves the item needing a minimum, a minimum alone is refused),
-         *     `reorder_level`, `bin_label` (warehouse only). The legacy columns `name`, `brand` and `selling_price` are
-         *     dropped (B14.10): they are refused as unknown unless a category defines an attribute of that key. The unit cost feeds the average cost before the opening balance is posted as
+         *     `reorder_level`, `bin_label` (warehouse only). `name` and `brand` are the built-in attributes of every category (B18.1) and are needed for a new item (a row
+         *     without them is an error on that column); the legacy `selling_price` column is dropped (B14.10). The unit cost feeds the average cost before the opening balance is posted as
          *     `opening_balance` ledger rows. At most 2 MB and 5000 rows.
          */
         post: operations["itemImportsCreate"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/item-imports/review/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review a CSV before importing (CR10, step 1)
+         * @description Same multipart file and columns as `POST /item-imports/`, but nothing is written. Every row lands in one
+         *     pile: `duplicates` (the same item as an existing item or an earlier row, dropped and listed with the
+         *     reason; the same SKU, or without a SKU the same category and attribute values, compared without case),
+         *     `to_fix` (missing or wrong data, returned whole with a message per field so the user can complete it) or
+         *     `ready`. Only a broken file (encoding, size, no rows, repeated or no header) is 400. Unknown columns are
+         *     ignored and listed in `ignored_columns`; a missing category, `name`, `brand`, `opening_quantity` or `unit_cost` column gives
+         *     every affected row an empty cell and a message in `to_fix` (`name` and `brand` only for a new item; a stock row
+         *     for an existing SKU needs neither). `name` and `brand` are never listed in `ignored_columns` (B18.1). A row that only names the SKU of an
+         *     existing item is a stock row for it, not a duplicate; a row that claims that SKU with other details is
+         *     `to_fix`.
+         */
+        post: operations["itemImportsReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/item-imports/confirm/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import the reviewed and corrected rows (CR10, step 2)
+         * @description The user sends back every row it wants imported (the ready rows and the corrected ones). The server
+         *     keeps nothing between the two steps and checks everything again: duplicates are dropped again; if any row
+         *     is still incomplete nothing is imported (`committed` false, the rows to fix come back); otherwise the
+         *     batch is committed in one transaction like the one-step import. Always 200 with a report.
+         */
+        post: operations["itemImportsConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store-settings/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the global store settings
+         * @description BST1.3 (CR17). Reservation window for unpaid online orders, the cash-on-pickup rules and the store's contact details. With no row yet the defaults are shown and nothing is written.
+         */
+        get: operations["storeSettingsRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the global store settings
+         * @description BST1.3 (CR17). Send at least one field. Every change is audited with the old and new values (`store_setting_changed`); a change that changes nothing writes no audit row.
+         */
+        patch: operations["storeSettingsUpdate"];
+        trace?: never;
+    };
+    "/api/v1/store-settings/branches/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pickup settings of every active branch
+         * @description BST1.3 (CR17). Warehouses and inactive branches are not listed. A branch with no saved row shows pickup off and no hours.
+         */
+        get: operations["branchStoreSettingsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store-settings/branches/{location_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pickup settings of one branch
+         * @description BST1.3 (CR17). 404 for a warehouse, an inactive branch or an unknown id.
+         */
+        get: operations["branchStoreSettingsRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change pickup and opening hours of one branch
+         * @description BST1.3 (CR17). Pickup can be switched on only while the branch has opening hours, and the hours cannot be emptied while pickup is on (400). Hours are kept in day order. Audited as `branch_store_setting_changed` in that branch.
+         */
+        patch: operations["branchStoreSettingsUpdate"];
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quote revisions of a job, newest first
+         * @description BSV1.4 (CR16). Every revision with its lines, state and approval record. `is_current` marks the one the job is waiting on or working under; `expired` is true for an issued revision past its validity date. Out-of-scope job is 404. 404 while the module is off.
+         */
+        get: operations["serviceQuotesList"];
+        put?: never;
+        /**
+         * Start a quote revision (a draft)
+         * @description BSV1.4 (CR16). Only while the job is diagnosing or quoted, and only one draft at a time (409 `draft_exists`). Revision 1 is numbered SQ-<job>-1; a later revision needs a `reason` and, unless `lines` are sent, copies the latest revision's lines. Lines are customer prices (labour, part, vendor fee pass-through, other); a negative price only on a discount line with a reason. Never carries cost.
+         */
+        post: operations["serviceQuoteCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/{revision}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One quote revision
+         * @description BSV1.4 (CR16). 404 for an unknown revision or an out-of-scope job.
+         */
+        get: operations["serviceQuoteRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a draft revision
+         * @description BSV1.4 (CR16). Draft only: `lines` replaces every line, and totals are recomputed (tax on taxable lines while tax is on in Services settings, rounded half up to the cent). An issued revision is frozen: 409 `quote_frozen`; write a new revision instead.
+         */
+        patch: operations["serviceQuoteUpdate"];
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/{revision}/issue/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a revision
+         * @description BSV1.4 (CR16). Freezes the revision and stores its totals as a snapshot. Needs at least one line; a zero total needs `no_charge` with a reason and every line at 0.00 (400). Validity defaults to today plus the quote validity days setting (Africa/Accra). Earlier issued or approved revisions become superseded. Audited as `service_quote_issued` and `service_quote_superseded`.
+         */
+        post: operations["serviceQuoteIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/{revision}/approve/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the customer''s approval of a revision
+         * @description BSV1.4 (CR16). Staff record who approved, how and when on the customer's behalf. Only the current issued revision of a quoted job; an expired one is 409 `quote_expired` (issue a new revision). `walk_in_verbal` needs a `note` and a total at or under the verbal approval threshold in Services settings (0 = off): 409 `verbal_not_allowed`. The audit row names the staff user and the method, never the customer's name. The job then moves with the transition endpoint.
+         */
+        post: operations["serviceQuoteApprove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/quotes/{revision}/decline/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that the customer declined a revision
+         * @description BSV1.4 (CR16). Current issued revision only; `reason` required. The job is then declined, or given a new revision, through its own endpoints.
+         */
+        post: operations["serviceQuoteDecline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/parts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Parts issued to a job
+         * @description BSV1.6 (CR16). Each part with its returns. `unit_cost` (the average cost when it was issued) and `line_cost` (the cost of what stayed on the job) are present for Super Admin, Warehouse Admin and Branch Admin only; for Front Staff the keys are absent.
+         */
+        get: operations["serviceJobPartsList"];
+        put?: never;
+        /**
+         * Issue a part from stock to a job
+         * @description BSV1.6 (CR16). Takes the quantity from the job's own branch through the stock service (movement `service_job_issue`, ledger and audit rows in one transaction). Short stock is 409 `insufficient_stock` and nothing is written; stock never goes negative. Only while the job is diagnosing, quoted, approved, in progress or at a vendor (409 `parts_not_allowed`). The cost is a snapshot of the average cost at issue.
+         */
+        post: operations["serviceJobPartIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/parts/{part_id}/return/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return an unused part to stock
+         * @description BSV1.6 (CR16). Puts the quantity back at the branch it came from (movement `service_job_return`, linked to the issue row). Never more than is still on the job: 409 `return_exceeds_issue`. A written-off part is 409 `part_written_off`; a collected job is 409 `job_closed`. A part can come back in several steps.
+         */
+        post: operations["serviceJobPartReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/parts/{part_id}/write-off/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write off what is left of a part
+         * @description BSV1.6 (CR16). Admin roles only, with a reason. The stock already left on issue, so nothing moves; the cost stays on the job and the part no longer blocks cancelling. 409 `nothing_to_write_off` when all of it was returned or written off.
+         */
+        post: operations["serviceJobPartWriteOff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/events/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The audit trail of one job
+         * @description BSV1.7 (CR16). The job's own events (created, status changed, edited, provider, parts), its quotes' events and the stock postings of its parts, newest first. Metadata only (who, role, what, when): never before or after values, cost or customer details. Needs the audit right as well as services: Front Staff, Central Warehouse and Website Admin get 403. Out-of-scope job is 404.
+         */
+        get: operations["serviceJobEventsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/payments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The customer payment ledger of a job
+         * @description BSV1.5 (CR16). Every entry, oldest first: payments, refunds and reversals, each with its receipt number (SR-0001), `signed_amount` (negative when money went out) and whether it was reversed. `summary` carries the job figures: charge (the approved quote), paid_total, balance and the deposit the service type asks for.
+         */
+        get: operations["serviceJobPaymentsList"];
+        put?: never;
+        /**
+         * Record a deposit, a payment or a refund
+         * @description BSV1.5 (CR16). Appends one ledger entry under the job lock; the response carries the entry and the new job figures. Needs an `Idempotency-Key`: a retry returns the first entry and never charges twice (the same key with another body is 409 `idempotency_conflict`). Rules: `deposit` needs an issued, approved or declined quote and may not take the total paid above its total; `part_payment` and `final_payment` need an approved quote (409 `quote_not_approved`) and may not pass the charge; a `final_payment` must equal the balance (409 `final_payment_not_balance`); anything above the cap is 409 `overpayment`, no quote is 409 `no_quote`; a collected, cancelled or abandoned job takes no new money (409 `job_closed`). A `refund` needs a reason, never exceeds the money paid (409 `refund_exceeds_paid`), is refused for Front Staff (403) and, for a Branch Admin, once work has started (403 `refund_needs_admin`: status in progress or later, a part issued or a vendor handoff). Each entry has a frozen snapshot the receipt PDF is drawn from.
+         */
+        post: operations["serviceJobPaymentRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/payments/{payment_id}/reverse/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reverse a ledger entry
+         * @description BSV1.5 (CR16). A mistake is corrected by a new reversing entry (same kind and method, `reversed_of` the original, a reason), never by editing. An entry can be reversed once (409 `already_reversed`) and a reversal cannot be reversed (409 `already_a_reversal`). A reversal may not leave less than nothing paid (409 `reversal_exceeds_paid`) or take the total above the cap (409 `overpayment`). Same role rule as a refund: not Front Staff; a Branch Admin only before work starts. Needs an `Idempotency-Key`.
+         */
+        post: operations["serviceJobPaymentReverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/payments/{payment_id}/receipt/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The receipt of one ledger entry as a PDF
+         * @description BSV1.5 (CR16). Drawn only from the entry's frozen snapshot (number, branch, customer, device, type, method, amount, figures after the entry, time in Africa/Accra), so later changes never alter it and it can be printed again. A refund prints as a refund voucher, a reversal names the receipt it reverses. Never shows cost or margin. Every download writes a `service_receipt_downloaded` audit event (who, which document; no customer details). `application/pdf`, attachment, `Cache-Control: no-store`.
+         */
+        get: operations["serviceJobPaymentReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/intake-receipt/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The intake receipt of a job as a PDF
+         * @description BSV1.5 (CR16). What the customer is given on leaving a device: job number, customer, device, accessories, condition, fault, a flag whether a password or PIN is held by the customer (never the password itself, which is never stored), expected ready date and the terms (the draft abandoned-device wording with the days from Services settings; plan 5.6). No cost, vendor or margin. Audited like the payment receipt.
+         */
+        get: operations["serviceJobIntakeReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/auth/request-code/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a sign-in code by SMS
+         * @description BST2.1 (CR17). Sign-in is a phone number plus a 6 digit SMS code; there is no password. The answer is the same 202 for a new, a known and a verified number, so it never says whether an account exists. A number never seen before gets an unverified account (purged after 30 days if it is never verified). A code lives 10 minutes, allows 5 wrong guesses and works once. Limits: one send per phone per minute and 5 per phone per hour; past either limit the answer is still the same 202 and nothing is sent (so it never shows recent activity on a number); the per-address limit answers 429. The SMS goes through an adapter (`SHOP_SMS_BACKEND`: `fake` by default; the Hubtel adapter needs the owner's keys); a send failure is 503 `sms_unavailable` and leaves nothing behind. No `Idempotency-Key` is needed.
+         */
+        post: operations["shopAuthRequestCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/auth/verify-code/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the code and sign in
+         * @description BST2.1 (CR17). Every failure (unknown number, wrong, expired or used code, locked account) is the same 400 `invalid_code`, so nothing reveals whether an account exists. Five wrong codes in a row lock the account for 15 minutes; during a lockout even the right code is refused with the same answer. A new account must send `name` (400 on `name`, and the code is kept). A good code verifies the phone, links the in-store customer with the same number (`in_store_customer`) and returns a session `token` (shown once; send it as `Authorization: Customer <token>`; 30 days). BST2.2: an optional `guest_cart_token` merges that guest cart into the customer's cart and the answer carries the merged `cart`; an unknown token is ignored.
+         */
+        post: operations["shopAuthVerifyCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/auth/logout/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out (revoke this session)
+         * @description BST2.1 (CR17). The session token stops working at once.
+         */
+        post: operations["shopAuthLogout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/me/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in customer's profile
+         * @description BST2.1 (CR17). Only this customer's own record.
+         */
+        get: operations["shopMeRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change name or email
+         * @description BST2.1 (CR17). The phone number cannot be changed here (it is the identity); other fields are ignored. Audited without the values.
+         */
+        patch: operations["shopMeUpdate"];
+        trace?: never;
+    };
+    "/api/v1/shop/me/delete/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete my account
+         * @description BST2.1 (CR17). Send `{"confirm": "DELETE"}`. The name, email, saved addresses, cart and sessions are removed and the phone is replaced by a placeholder; the row stays so orders keep their link. The same number can sign up again as a new account. The in-store customer record is untouched and follows its own retention.
+         */
+        post: operations["shopMeDelete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/me/export/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export everything held about me
+         * @description BST2.1 (CR17). Profile, saved addresses, the linked in-store customer reference and the cart, as JSON. Audited.
+         */
+        get: operations["shopMeExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/me/addresses/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My saved addresses
+         * @description BST2.1 (CR17). The default address first.
+         */
+        get: operations["shopAddressesList"];
+        put?: never;
+        /**
+         * Save an address
+         * @description BST2.1 (CR17). Up to 10 (409 `address_limit`). The first one is the default; `is_default` moves the default.
+         */
+        post: operations["shopAddressCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/me/addresses/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a saved address
+         * @description BST2.1 (CR17). Deleting the default makes the oldest remaining one the default.
+         */
+        delete: operations["shopAddressDelete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a saved address
+         * @description BST2.1 (CR17). The default cannot be switched off directly (409 `default_address`): make another one the default instead. Another customer's address is 404.
+         */
+        patch: operations["shopAddressUpdate"];
+        trace?: never;
+    };
+    "/api/v1/shop/guest-carts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a guest cart
+         * @description BST2.2 (CR17). For a visitor who has not signed in: returns a secret `token` (only its hash is stored), sent afterwards as the `X-Guest-Cart` header. A guest cart is merged into the customer's cart at sign-in and deleted after 30 days without a change. Per-address limit (429).
+         */
+        post: operations["shopGuestCartCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/cart/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The cart, re-validated now
+         * @description BST2.2 (CR17). Every read checks the live catalogue: only a published item can be bought; the unit price is the MAXIMUM of the effective range at the pickup branch (before a branch is chosen, the base maximum); availability is the three-state value at the pickup branch, never a quantity. A line carries `issues` (`unavailable`, `out_of_stock`, `quantity_unavailable`); a line with an issue is left out of `subtotal`. `issues` on the cart: `cart_empty`, `pickup_branch_required`. `can_checkout` is true only when every line can be bought at the chosen branch. Nothing is reserved by the cart; the order step (BST3.1) re-validates and reserves. A signed-in customer sees their own cart; a guest sends `X-Guest-Cart`. No credentials is 401; an unknown guest token is 404.
+         */
+        get: operations["shopCartRetrieve"];
+        put?: never;
+        post?: never;
+        /**
+         * Empty the cart
+         * @description BST2.2 (CR17). Removes every line and the pickup branch.
+         */
+        delete: operations["shopCartClear"];
+        options?: never;
+        head?: never;
+        /**
+         * Choose the pickup branch
+         * @description BST2.2 (CR17). `pickup_branch_id` must be an active branch (400 on `pickup_branch_id`); `null` clears it.
+         */
+        patch: operations["shopCartSetPickup"];
+        trace?: never;
+    };
+    "/api/v1/shop/cart/merge/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge a guest cart into mine
+         * @description BST2.2 (CR17). Quantities add up to 10 per item, a cart holds at most 20 different items, the customer's pickup branch wins, and the guest cart is deleted. An unknown, used or empty token changes nothing and gives no hint, so merging twice never doubles anything. (Sign-in does this too when `guest_cart_token` is sent.)
+         */
+        post: operations["shopCartMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/cart/lines/{item_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add an item or change its quantity
+         * @description BST2.2 (CR17). Quantity 1 to 10 (400 on `quantity`). Only a published item (an unpublished or unknown one is 404). At most 20 different items (409 `cart_full`).
+         */
+        put: operations["shopCartSetLine"];
+        post?: never;
+        /**
+         * Remove an item from the cart
+         * @description BST2.2 (CR17). Removing a line that is not there is fine.
+         */
+        delete: operations["shopCartRemoveLine"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1918,10 +3328,15 @@ export interface components {
          * @example 1250.00
          */
         Money: string;
-        /** @example USR-0001 */
+        /**
+         * @description CR13 (B17.4): the prefix follows the role at creation: SA Super Admin, WA Warehouse Admin, BA Branch Admin,
+         *     USR everyone else. Existing Warehouse and Branch Admins were renamed from USR- (the old ID no longer
+         *     signs in and is never issued again).
+         * @example WA-0001
+         */
         LoginId: string;
         /** @enum {string} */
-        RoleCode: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff";
+        RoleCode: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff" | "website_admin";
         /**
          * @description Code to status word (SKILLS "Account"): `active` = Active, `pending_activation` =
          *     Pending activation, `suspended` = Suspended, `deactivated` = Deactivated.
@@ -1956,7 +3371,7 @@ export interface components {
          *     `dispatches.view`. The per-person grants `receive_stock` and `manage_prices` add no action any more.
          * @enum {string}
          */
-        ActionPermission: "users.manage" | "users.view" | "branches.manage" | "branches.view" | "working_branch.select" | "items.view" | "items.manage" | "items.view_cost" | "prices.manage" | "stock.view" | "stock.lookup_other_branches" | "goods_receipts.manage" | "dispatches.create" | "dispatches.view" | "dispatches.waiting" | "dispatches.receive" | "sales.record" | "activity.view" | "find.use" | "dashboard.view" | "sales.cancel" | "items.import" | "shortfalls.resolve" | "design_system.view" | "goods_receipts.view" | "prices.view_all_ranges" | "warehouse.view" | "warehouse.adjust" | "transfers.branch_to_branch" | "receipts.download" | "reports.sales" | "reports.stock" | "price_requests.submit" | "price_requests.decide" | "price_requests.view" | "notifications.view" | "customers.view" | "customers.edit";
+        ActionPermission: "users.manage" | "users.view" | "branches.manage" | "branches.view" | "working_branch.select" | "items.view" | "items.manage" | "items.view_cost" | "prices.manage" | "stock.view" | "stock.lookup_other_branches" | "goods_receipts.manage" | "dispatches.create" | "dispatches.view" | "dispatches.waiting" | "dispatches.receive" | "sales.record" | "activity.view" | "find.use" | "dashboard.view" | "sales.cancel" | "items.import" | "shortfalls.resolve" | "design_system.view" | "goods_receipts.view" | "prices.view_all_ranges" | "warehouse.view" | "warehouse.adjust" | "transfers.branch_to_branch" | "receipts.download" | "reports.sales" | "reports.stock" | "price_requests.submit" | "price_requests.decide" | "price_requests.view" | "notifications.view" | "customers.view" | "customers.edit" | "adjustments.request" | "adjustments.approve" | "shop.content.manage" | "shop.catalogue.publish" | "shop.orders.view" | "shop.orders.manage" | "shop.orders.fulfil" | "shop.reports.view" | "shop.settings.manage" | "services.view" | "services.manage" | "services.assign" | "services.catalog.manage" | "services.settings.manage";
         /**
          * @description Code to status word (SKILLS "Item"): `draft` = Draft, `active` = Active,
          *     `discontinued` = Discontinued. Discontinued is final.
@@ -1978,10 +3393,15 @@ export interface components {
              */
             kind: "branch" | "warehouse";
             /**
-             * @description branch = Normal Branch, warehouse = Warehouse.
+             * @description branch = Normal Branch, warehouse = Warehouse. Kept for compatibility; same value as `location_type`.
              * @enum {string}
              */
             branch_type: "branch" | "warehouse";
+            /**
+             * @description B17.6 (CR15): the same value as `branch_type`, under the name that does not call a warehouse a branch.
+             * @enum {string}
+             */
+            location_type: "branch" | "warehouse";
             code: string;
             name: string;
             is_active: boolean;
@@ -1990,12 +3410,17 @@ export interface components {
             /** Format: date-time */
             updated_at?: string;
         };
-        /** @description Create body (v0.7.0). `branch_type` is required: missing or unknown is 400 on `branch_type`. */
+        /** @description Create body (v0.7.0). The type is required, as `branch_type` or (B17.6) its alias `location_type`: missing or unknown is 400 on `branch_type`. Both given must agree. */
         BranchCreate: {
             code: string;
             name: string;
             /** @enum {string} */
-            branch_type: "branch" | "warehouse";
+            branch_type?: "branch" | "warehouse";
+            /**
+             * @description B17.6: alias of `branch_type`.
+             * @enum {string}
+             */
+            location_type?: "branch" | "warehouse";
         };
         /**
          * @description Edit body (PATCH): every field optional, at least one. Code and name stay unique. A branch may become a
@@ -2007,6 +3432,11 @@ export interface components {
             name?: string;
             /** @enum {string} */
             branch_type?: "branch" | "warehouse";
+            /**
+             * @description B17.6: alias of `branch_type`.
+             * @enum {string}
+             */
+            location_type?: "branch" | "warehouse";
         };
         User: {
             id: number;
@@ -2125,6 +3555,10 @@ export interface components {
             user_role: string;
             branch_id: number | null;
             branch_name: string | null;
+            /** @description B17.6: same as `branch_id`. */
+            location_id: number | null;
+            /** @description B17.6: same as `branch_name`. */
+            location_name: string | null;
             /**
              * @description Open-ended list.
              * @example dispatch_created
@@ -2197,6 +3631,13 @@ export interface components {
             is_searchable: boolean;
             /** @description Shown as a column in item lists (B13.13). */
             show_in_list: boolean;
+            /** @description B18.1 (CR18): true for the built-in Name and Brand of every category. A locked attribute is required and active for good, its label, key and type are fixed, and it has no options (a change that weakens it is 400 on that field); unit, help text, searchable and shown-in-lists may still change. It cannot be created or deleted through the API. */
+            is_locked: boolean;
+            /**
+             * @description B18.1: which built-in attribute this is; null for every other attribute.
+             * @enum {string|null}
+             */
+            locked_role: "name" | "brand" | null;
         };
         /** @description Create needs name and data_type; internal_key is generated from the name when omitted (lowercase words joined by underscores, a numbered suffix _2, _3 on a clash in the category). PATCH accepts name, options, required, is_active, unit, help_text, is_searchable, show_in_list; sending internal_key or data_type on PATCH is 400. */
         AttributeWrite: {
@@ -2220,11 +3661,17 @@ export interface components {
             display_order: number;
             attributes: components["schemas"]["Attribute"][];
         };
-        /** @description Create needs internal_key and name. PATCH accepts name and is_active; sending internal_key on PATCH is 400. */
+        /**
+         * @description CR11 (B17.3): a category is a name plus its attributes. Create needs `name` and may carry `attributes`
+         *     (each as in AttributeWrite; all or nothing). The `internal_key` is derived from the name, fixed once
+         *     created, and read-only: a key sent by a client is ignored. PATCH accepts `name` and `is_active` only
+         *     (a body with neither is 400).
+         */
         CategoryWrite: {
-            internal_key?: string;
             name?: string;
             is_active?: boolean;
+            /** @description Create only. Names must differ from each other. */
+            attributes?: components["schemas"]["AttributeWrite"][];
         };
         Reorder: {
             ids: number[];
@@ -2253,7 +3700,12 @@ export interface components {
             id: number;
             /** @example SKU-000001 */
             sku: string;
+            /** @description B18.1 (CR18): the typed Name (`dynamic_attributes.name`), as typed. */
             name: string;
+            /** @description B18.1: the typed Brand (`dynamic_attributes.brand`); null for an item that has none yet (an item that existed before CR18). */
+            brand: string | null;
+            /** @description B18.1: the name shown with the brand, for example `Dell Latitude 5420`; the brand is not repeated when the name already starts with it. */
+            display_name: string;
             category_id: number;
             description?: string;
             /** @enum {string} */
@@ -2296,12 +3748,13 @@ export interface components {
             average_cost: components["schemas"]["Money"] | null;
         };
         /**
-         * @description The item form (B13.20, B13.21): a category, its attribute values and the price range, nothing else. Required on
-         *     create: `category_id`. All optional on PATCH. Changing `category_id` clears `dynamic_attributes`. The name is
-         *     derived by the server from the category and its main attributes (the SKU when there are none) and recomputed on
-         *     every save. `name`, `description`, `show_on_website`, `search_keywords`, `key_specs` and `selling_price` are
-         *     refused (400 naming the field), and so is `brand_id`: the brand is an ordinary attribute now (B14.3), sent in
-         *     `dynamic_attributes`.
+         * @description The item form (B13.20, B18.1): a category, its attribute values and the price range, nothing else. Required on
+         *     create: `category_id` and, in `dynamic_attributes`, the built-in `name` and `brand` (blank is 400 on
+         *     `dynamic_attributes.name` or `dynamic_attributes.brand`). All optional on PATCH, but a PATCH that sends
+         *     `dynamic_attributes` replaces them all and so must carry `name` and `brand` too. Changing `category_id` clears
+         *     `dynamic_attributes`. The item name is the typed `dynamic_attributes.name`, saved with every write (the
+         *     system no longer makes it, B13.21 reversed). `name` as a top-level field, `description`, `show_on_website`,
+         *     `search_keywords`, `key_specs` and `selling_price` are refused (400 naming the field), and so is `brand_id`.
          */
         ItemWrite: {
             /** @description Optional on create (an imported SKU is kept unchanged). Rejected on PATCH once used. */
@@ -2326,6 +3779,10 @@ export interface components {
             /** @description The location id (branch or warehouse). */
             branch_id: number;
             branch_name: string;
+            /** @description B17.6 (CR15): same as `branch_id`. */
+            location_id: number;
+            /** @description B17.6 (CR15): same as `branch_name`. */
+            location_name: string;
             /**
              * @description v0.8.0.
              * @enum {string}
@@ -2337,7 +3794,7 @@ export interface components {
             max_price: components["schemas"]["Money"] | null;
         };
         /** @enum {string} */
-        MovementType: "supplier_receipt" | "opening_balance" | "dispatch" | "dispatch_receipt" | "resolution_return" | "resolution_loss" | "resolution_damage" | "sale" | "sale_cancellation" | "dispatch_return" | "adjustment_damage" | "adjustment_loss" | "adjustment_found" | "adjustment_count";
+        MovementType: "supplier_receipt" | "opening_balance" | "dispatch" | "dispatch_receipt" | "resolution_return" | "resolution_loss" | "resolution_damage" | "sale" | "sale_cancellation" | "dispatch_return" | "adjustment_damage" | "adjustment_loss" | "adjustment_found" | "adjustment_count" | "adjustment_reversal" | "service_job_issue" | "service_job_return";
         StockMovement: {
             id: number;
             /** Format: date-time */
@@ -2354,7 +3811,7 @@ export interface components {
             balance_after: number;
             movement_type: components["schemas"]["MovementType"];
             /** @enum {string} */
-            source_type: "goods_receipt" | "dispatch" | "dispatch_resolution" | "sale" | "sale_cancellation" | "csv_import" | "stock_adjustment";
+            source_type: "goods_receipt" | "dispatch" | "dispatch_resolution" | "sale" | "sale_cancellation" | "csv_import" | "stock_adjustment" | "service_job";
             /** @description Public reference of the source, e.g. GRN-000001. May be empty. */
             source_ref: string;
             /** @description Empty for system postings. */
@@ -2439,6 +3896,65 @@ export interface components {
                 quantity: number;
             }[];
         };
+        BranchAdjustmentCreate: {
+            /** @description Super Admin only; others act in their own or working branch. */
+            branch_id?: number;
+            /** @enum {string} */
+            reason_type: "damage" | "loss" | "found" | "count_correction" | "reversal";
+            reason: string;
+            /** @description Only with reason_type reversal: the branch adjustment to reverse. */
+            reverses_id?: number;
+            /** @description Required (at least one) unless reason_type is reversal. Same shape as StockAdjustmentCreate lines. */
+            lines?: {
+                item_id: number;
+                quantity?: number;
+                counted_quantity?: number;
+            }[];
+        };
+        BranchAdjustmentDecisionInput: {
+            /** @enum {string} */
+            decision: "approved" | "rejected";
+            /** @description Required to reject. */
+            note?: string;
+        };
+        BranchAdjustmentRequest: {
+            id: number;
+            /** @example ADQ-000001 */
+            reference: string;
+            branch_id: number;
+            branch_name: string;
+            /** @enum {string} */
+            reason_type: "damage" | "loss" | "found" | "count_correction" | "reversal";
+            reason: string;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected";
+            reverses_id: number | null;
+            reverses_reference: string | null;
+            lines: {
+                id: number;
+                item_id: number;
+                sku: string;
+                item_name: string;
+                quantity: number | null;
+                counted_quantity: number | null;
+            }[];
+            requested_by: components["schemas"]["LoginId"];
+            requested_role: string;
+            /** Format: date-time */
+            created_at: string;
+            decision: {
+                /** @enum {string} */
+                decision: "approved" | "rejected";
+                note: string;
+                decided_by: components["schemas"]["LoginId"];
+                decided_role: string;
+                /** Format: date-time */
+                decided_at: string;
+                is_self_approval: boolean;
+                adjustment_id: number | null;
+                adjustment_reference: string | null;
+            } | null;
+        };
         StockAdjustmentCreate: {
             /** @description Only with several warehouses. */
             warehouse_id?: number;
@@ -2457,9 +3973,14 @@ export interface components {
             /** @example ADJ-000001 */
             reference: string;
             location_id: number;
-            /** @enum {string} */
-            reason_type: "damage" | "loss" | "found" | "count_correction";
+            /**
+             * @description `reversal` only on branch adjustments posted by an approved reversal request (B16.1).
+             * @enum {string}
+             */
+            reason_type: "damage" | "loss" | "found" | "count_correction" | "reversal";
             reason: string;
+            /** @description B16.1: the adjustment this one reverses; null otherwise. */
+            reverses_id: number | null;
             lines: {
                 id: number;
                 item_id: number;
@@ -2531,6 +4052,170 @@ export interface components {
                 qty_accepted: number;
                 line_note?: string;
             }[];
+        };
+        ShopCodeRequest: {
+            /**
+             * @description Ghana number in any usual writing, or an international number with +. Stored as +233241234567.
+             * @example 024 123 4567
+             */
+            phone: string;
+            /** @description Optional here; a new account must give it at the verify step at the latest. */
+            name?: string;
+        };
+        ShopCodeRequested: {
+            /** @example code_sent */
+            status: string;
+            message: string;
+        };
+        ShopVerify: {
+            phone: string;
+            code: string;
+            /** @description Required for a new account. */
+            name?: string;
+            /** @description BST2.2: a guest cart to merge into the customer's cart. */
+            guest_cart_token?: string;
+        };
+        ShopCustomer: {
+            /** @example SHC-000001 */
+            reference: string;
+            /** @example +233241234567 */
+            phone: string;
+            name: string;
+            email: string;
+            phone_verified: boolean;
+            /** @description Reference (CUS-000001) of the in-store customer with the same verified number. */
+            in_store_customer: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ShopSignedIn: {
+            /** @description Shown once. Send as `Authorization: Customer <token>`. */
+            token: string;
+            /** Format: date-time */
+            expires_at: string;
+            customer: components["schemas"]["ShopCustomer"];
+            /** @description Present only when a `guest_cart_token` was sent. */
+            cart?: components["schemas"]["ShopCart"];
+        };
+        ShopProfileUpdate: {
+            name?: string;
+            /** Format: email */
+            email?: string;
+        };
+        ShopDelete: {
+            /** @enum {string} */
+            confirm: "DELETE";
+        };
+        ShopAddress: {
+            readonly id?: number;
+            label?: string;
+            recipient_name: string;
+            phone?: string;
+            line1: string;
+            line2?: string;
+            city: string;
+            region?: string;
+            is_default?: boolean;
+        };
+        ShopCartLine: {
+            item_id: number;
+            sku: string;
+            name: string;
+            image_url: string | null;
+            quantity: number;
+            /**
+             * @description The maximum price at the pickup branch (never the minimum); null when the line is unavailable.
+             * @example 1000.00
+             */
+            unit_price: string | null;
+            /** @example 2000.00 */
+            line_total: string | null;
+            /**
+             * @description Three states only, never a quantity. Null when unavailable.
+             * @enum {string|null}
+             */
+            availability: "in_stock" | "few" | "out_of_stock" | null;
+            issues: ("unavailable" | "out_of_stock" | "quantity_unavailable")[];
+        };
+        ShopPickupBranch: {
+            id: number;
+            name: string;
+        };
+        ShopCart: {
+            pickup_branch: components["schemas"]["ShopPickupBranch"] | null;
+            /** @example GHS */
+            currency: string;
+            lines: components["schemas"]["ShopCartLine"][];
+            line_count: number;
+            /**
+             * @description Lines that can be bought only.
+             * @example 4500.00
+             */
+            subtotal: string;
+            issues: ("cart_empty" | "pickup_branch_required")[];
+            can_checkout: boolean;
+        };
+        ShopGuestCartCreated: {
+            /** @description Shown once. Send as the `X-Guest-Cart` header. */
+            token: string;
+            cart: components["schemas"]["ShopCart"];
+        };
+        ShopPickup: {
+            pickup_branch_id: number | null;
+        };
+        ShopQuantity: {
+            quantity: number;
+        };
+        ShopMerge: {
+            guest_cart_token: string;
+        };
+        ServicePaymentInput: {
+            kind: components["schemas"]["ServicePaymentKind"];
+            payment_method: components["schemas"]["PaymentMethodCode"];
+            /**
+             * @description GHS, 2 decimal places, more than zero.
+             * @example 300.00
+             */
+            amount: string;
+            /** @description For example a mobile money transaction ID. */
+            reference?: string;
+            /** @description Required for a refund. */
+            reason?: string;
+        };
+        ServicePaymentReverse: {
+            reason: string;
+        };
+        ServicePaymentSummary: {
+            charge: components["schemas"]["Money"];
+            paid_total: components["schemas"]["Money"];
+            balance: components["schemas"]["Money"];
+            deposit_required: components["schemas"]["Money"];
+        };
+        ServicePayment: {
+            id: number;
+            job_id: number;
+            /** @example SR-0001 */
+            receipt_number: string;
+            kind: components["schemas"]["ServicePaymentKind"];
+            /** @enum {string} */
+            entry: "payment" | "refund" | "reversal";
+            payment_method: components["schemas"]["PaymentMethodCode"];
+            amount: components["schemas"]["Money"];
+            /**
+             * @description Negative when money went out (a refund, or the reversal of a payment).
+             * @example -50.00
+             */
+            signed_amount: string;
+            reference: string;
+            reason: string;
+            received_by_name: string;
+            /** Format: date-time */
+            received_at: string;
+            reverses_receipt_number: string | null;
+            reversed: boolean;
+        };
+        ServicePaymentWithSummary: components["schemas"]["ServicePayment"] & {
+            summary: components["schemas"]["ServicePaymentSummary"];
         };
         /**
          * @description Configurable list; these three are seeded.
@@ -2713,6 +4398,73 @@ export interface components {
                 message: string;
             }[];
         };
+        RoleAssignmentRule: {
+            role: components["schemas"]["RoleCode"];
+            permissions: components["schemas"]["PersonPermission"][];
+            /** @enum {string} */
+            location_kind: "branch" | "warehouse" | "none";
+            location_required: boolean;
+        };
+        /** @description One CSV row as column name to text (`category`, `sku`, `opening_quantity`, `unit_cost`, `min_price`, `max_price`, `reorder_level`, `bin_label`, or an attribute key). */
+        ImportCells: {
+            [key: string]: string;
+        };
+        ImportReviewRow: {
+            /** @description CSV row number; the header is row 1. */
+            row: number;
+            cells: components["schemas"]["ImportCells"];
+        };
+        ImportFixRow: components["schemas"]["ImportReviewRow"] & {
+            errors: {
+                /** @description Column name; empty for a whole-row problem. */
+                field: string;
+                message: string;
+            }[];
+        };
+        ImportDuplicateRow: components["schemas"]["ImportReviewRow"] & {
+            reason: string;
+            /** @description The earlier row of this file it repeats. */
+            of_row: number | null;
+            /** @description The existing item it repeats. */
+            of_sku: string | null;
+        };
+        ItemImportReviewRequest: {
+            /**
+             * Format: binary
+             * @description UTF-8 CSV.
+             */
+            file: string;
+            /** @description Required for SA. WA may only load its own location. */
+            location_id?: number;
+        };
+        ItemImportReview: {
+            location_id: number;
+            /** @description Rows read from the file. */
+            rows: number;
+            /** @description Header columns the import does not know. They are dropped from the cells, not an error. A legacy column (selling_price) carries its hint in brackets. Always empty on a confirm. */
+            ignored_columns: string[];
+            ready: components["schemas"]["ImportReviewRow"][];
+            to_fix: components["schemas"]["ImportFixRow"][];
+            duplicates: components["schemas"]["ImportDuplicateRow"][];
+            /** @description Always false on a review. */
+            committed: boolean;
+            /** @description Always null on a review. */
+            batch_reference: string | null;
+        };
+        ItemImportConfirmRequest: {
+            rows: components["schemas"]["ImportReviewRow"][];
+            location_id?: number;
+            /** @description Kept on the batch. */
+            file_name?: string;
+        };
+        ItemImportConfirmReport: components["schemas"]["ItemImportReview"] & {
+            /** @description Null unless committed. */
+            batch_reference?: string | null;
+            imported: number;
+            items_created: number;
+            items_existing: number;
+            opening_quantity_total: number;
+        };
         /** @description `Sale` plus `unit_cost` on each line. Returned only by `/costed-sales/` (SA). */
         CostedSale: components["schemas"]["Sale"] & {
             lines: {
@@ -2818,6 +4570,8 @@ export interface components {
             image_url: string | null;
             /** @description The visible pictures in order (B15.9); image_url is the first. */
             image_urls: string[];
+            availability: components["schemas"]["PublicAvailability"];
+            featured: boolean;
             in_stock: boolean;
             max_price: components["schemas"]["Money"];
             name: string;
@@ -3056,6 +4810,650 @@ export interface components {
         ReconciliationFlag: "opening_balance" | "cancel_credit";
         /** @enum {string} */
         ReceiptKind: "receipt" | "credit_note";
+        ServiceSettings: {
+            /** @description The feature flag `SERVICES_ENABLED`; read-only. */
+            enabled: boolean;
+            /**
+             * @description How far the final charge may differ from the approved quote without admin approval (percent).
+             * @example 10.00
+             */
+            tolerance_percent: string;
+            tax_enabled: boolean;
+            /**
+             * @description Percent; shown on quotes, invoices and receipts only when tax is enabled.
+             * @example 0.00
+             */
+            tax_rate: string;
+            quote_validity_days: number;
+            verbal_approval_threshold: components["schemas"]["Money"];
+            /** @description A device ready this many days is flagged and may be marked abandoned. */
+            abandoned_days: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ServiceSettingsUpdate: {
+            /** @example 10.00 */
+            tolerance_percent?: string;
+            tax_enabled?: boolean;
+            /** @example 0.00 */
+            tax_rate?: string;
+            quote_validity_days?: number;
+            verbal_approval_threshold?: components["schemas"]["Money"];
+            abandoned_days?: number;
+        };
+        /**
+         * @description Job state (plan section 4). `received`, `diagnosing`, `quoted`, `approved`, `in_progress` (in-house), `at_vendor`, `ready`, `collected` and the side states `declined`, `cancelled`, `abandoned`, `unrepairable`. Terminal: collected, declined, cancelled, abandoned, unrepairable.
+         * @enum {string}
+         */
+        ServiceJobStatus: "received" | "diagnosing" | "quoted" | "approved" | "in_progress" | "at_vendor" | "ready" | "collected" | "declined" | "cancelled" | "abandoned" | "unrepairable";
+        /** @enum {string} */
+        ServiceProviderType: "in_house" | "vendor";
+        /** @enum {string} */
+        ServicePriority: "normal" | "urgent";
+        /** @enum {string} */
+        ServiceQuoteState: "draft" | "issued" | "approved" | "declined" | "superseded";
+        /** @enum {string} */
+        ServicePaymentKind: "deposit" | "part_payment" | "final_payment" | "refund";
+        PublicCategoryWithCount: {
+            id: number;
+            name: string;
+            /** @description Published items in the category. */
+            item_count: number;
+        };
+        PublicBranch: {
+            id: number;
+            name: string;
+            code: string;
+        };
+        /**
+         * @description `in_stock` = In stock, `few` = Only a few left (at or below the reorder level, or 3 when none is set), `out_of_stock` = Out of stock. Never a quantity.
+         * @enum {string}
+         */
+        PublicAvailability: "in_stock" | "few" | "out_of_stock";
+        PublicBranchAvailability: {
+            branch_id: number;
+            branch_name: string;
+            availability: components["schemas"]["PublicAvailability"];
+            /** @example 1000.00 */
+            max_price: string | null;
+        };
+        PublicItemDetail: {
+            id: number;
+            sku: string;
+            name: string;
+            description: string;
+            category: components["schemas"]["PublicCategory"];
+            attributes: {
+                [key: string]: unknown;
+            };
+            image_url: string | null;
+            image_urls: string[];
+            seo_title: string;
+            seo_description: string;
+            featured: boolean;
+            /** @example 1000.00 */
+            max_price: string | null;
+            availability: components["schemas"]["PublicAvailability"];
+            branches: components["schemas"]["PublicBranchAvailability"][];
+        };
+        OnlineItem: {
+            id: number;
+            sku: string;
+            name: string;
+            category_id: number;
+            status: components["schemas"]["ItemStatus"];
+            published: boolean;
+            featured: boolean;
+            seo_title: string;
+            seo_description: string;
+            /** @example 1000.00 */
+            max_price: string | null;
+            /** @description True when the item is Active and has a price. */
+            publishable: boolean;
+            /** Format: date-time */
+            published_at: string | null;
+        };
+        OnlineItemUpdate: {
+            published?: boolean;
+            featured?: boolean;
+            seo_title?: string;
+            seo_description?: string;
+        };
+        ApiKey: {
+            id: number;
+            name: string;
+            /** @description The first characters of the key, to recognise it. */
+            prefix: string;
+            /**
+             * @description Empty = the default key rate.
+             * @example 600/min
+             */
+            rate_limit: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+        };
+        ApiKeyCreate: {
+            name: string;
+            /**
+             * @description Optional, `<count>/<sec|min|hour|day>`.
+             * @example 600/min
+             */
+            rate_limit?: string;
+        };
+        ApiKeyCreated: components["schemas"]["ApiKey"] & {
+            /** @description The secret key, shown once. Only its hash is stored. */
+            key: string;
+        };
+        ServiceCustomer: {
+            id: number;
+            /** @example CUS-000001 */
+            reference: string;
+            name: string;
+            /** @example +233241234567 */
+            phone: string;
+            email: string;
+            address: string;
+            notes: string;
+            archived: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ServiceCustomerCreate: {
+            name: string;
+            phone: string;
+            email?: string;
+            address?: string;
+            notes?: string;
+            consent_text?: string;
+            /** @default false */
+            use_existing: boolean;
+        };
+        ServiceCustomerUpdate: {
+            name?: string;
+            /** Format: email */
+            email?: string;
+            address?: string;
+            notes?: string;
+            archived?: boolean;
+        };
+        ServiceType: {
+            id: number;
+            name: string;
+            description: string;
+            default_warranty_days: number;
+            is_active: boolean;
+            /** @example 50.00 */
+            suggested_min: string | null;
+            /** @example 300.00 */
+            suggested_max: string | null;
+            taxable: boolean;
+            /** @example 0.00 */
+            min_deposit_percent: string;
+        };
+        ServiceTypeCreate: {
+            name: string;
+            description?: string;
+            default_warranty_days?: number;
+            is_active?: boolean;
+            suggested_min?: string | null;
+            suggested_max?: string | null;
+            taxable?: boolean;
+            min_deposit_percent?: string;
+        };
+        ServiceTypeUpdate: {
+            name?: string;
+            description?: string;
+            default_warranty_days?: number;
+            is_active?: boolean;
+            suggested_min?: string | null;
+            suggested_max?: string | null;
+            taxable?: boolean;
+            min_deposit_percent?: string;
+        };
+        ServiceTimelineEntry: {
+            id: number;
+            /** @enum {string} */
+            kind: "created" | "status" | "provider" | "edit" | "note" | "quote" | "part";
+            from_status: string;
+            to_status: string;
+            reason: string;
+            data: {
+                [key: string]: unknown;
+            };
+            actor_name: string;
+            actor_role: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ServiceJobCustomer: {
+            id: number;
+            reference: string;
+            name: string;
+            phone: string;
+        };
+        ServiceJob: {
+            id: number;
+            /** @example SJ-0001 */
+            reference: string;
+            location_id: number;
+            location_name: string;
+            customer: components["schemas"]["ServiceJobCustomer"];
+            service_type_id: number;
+            service_type_name: string;
+            device_description: string;
+            device_brand: string;
+            device_model: string;
+            accessories: string;
+            intake_condition: string;
+            /** @description A flag only: a password or PIN is never stored. */
+            password_held: boolean;
+            fault_reported: string;
+            diagnosis: string;
+            priority: components["schemas"]["ServicePriority"];
+            /** Format: date */
+            expected_ready_date: string | null;
+            /**
+             * @description Empty until a provider is assigned.
+             * @enum {string}
+             */
+            provider_type: "" | "in_house" | "vendor";
+            technician_id: number | null;
+            technician_name: string | null;
+            vendor_id: number | null;
+            vendor_name: string | null;
+            status: components["schemas"]["ServiceJobStatus"];
+            /** @description Optimistic check: send it back on every change. */
+            version: number;
+            /** Format: date-time */
+            ready_at: string | null;
+            /** Format: date-time */
+            collected_at: string | null;
+            collector_name: string;
+            warranty_days: number | null;
+            /** Format: date */
+            warranty_expires_on: string | null;
+            charge: components["schemas"]["Money"];
+            paid_total: components["schemas"]["Money"];
+            balance: components["schemas"]["Money"];
+            allowed_transitions: components["schemas"]["ServiceJobStatus"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ServiceJobDetail: components["schemas"]["ServiceJob"] & {
+            timeline: components["schemas"]["ServiceTimelineEntry"][];
+            /** @description Absent for Front Staff and every role without cost rights. `other_costs` (job cost lines) is Super Admin and Warehouse Admin only. */
+            cost?: components["schemas"]["ServiceJobCost"];
+        };
+        ServiceJobCreate: {
+            customer_id: number;
+            service_type_id: number;
+            /** @description Required for Super Admin and Warehouse Admin; branch staff may only name their own branch. */
+            location_id?: number;
+            item_id?: number;
+            device_description: string;
+            device_brand?: string;
+            device_model?: string;
+            accessories?: string;
+            intake_condition?: string;
+            password_held?: boolean;
+            fault_reported: string;
+            diagnosis?: string;
+            priority?: components["schemas"]["ServicePriority"];
+            /** Format: date */
+            expected_ready_date?: string | null;
+            provider_type?: components["schemas"]["ServiceProviderType"];
+            technician_id?: number | null;
+            vendor_id?: number | null;
+        };
+        ServiceJobUpdate: {
+            version: number;
+            device_description?: string;
+            device_brand?: string;
+            device_model?: string;
+            accessories?: string;
+            intake_condition?: string;
+            password_held?: boolean;
+            fault_reported?: string;
+            diagnosis?: string;
+            priority?: components["schemas"]["ServicePriority"];
+            /** Format: date */
+            expected_ready_date?: string | null;
+            provider_type?: components["schemas"]["ServiceProviderType"];
+            technician_id?: number | null;
+            vendor_id?: number | null;
+            provider_reason?: string;
+        };
+        ServiceTransition: {
+            target: components["schemas"]["ServiceJobStatus"];
+            version: number;
+            reason?: string;
+            payload?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @enum {string} */
+        CmsKind: "banner" | "slide" | "promo" | "announcement" | "collection" | "page";
+        CmsBlock: {
+            id: number;
+            kind: components["schemas"]["CmsKind"];
+            slug: string;
+            title: string;
+            subtitle: string;
+            /** @description Plain text; the storefront escapes it. */
+            body: string;
+            link_url: string;
+            button_label: string;
+            image_url: string | null;
+            /** @description Required whenever there is a picture. */
+            alt_text: string;
+            seo_title: string;
+            seo_description: string;
+            position: number;
+            /** @enum {string} */
+            status: "draft" | "published";
+            /** @enum {string} */
+            live_state: "draft" | "scheduled" | "live" | "expired";
+            /** Format: date-time */
+            starts_at: string | null;
+            /** Format: date-time */
+            ends_at: string | null;
+            version: number;
+            /** @description A collection's items in order. */
+            item_ids: number[];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CmsBlockCreate: {
+            kind: components["schemas"]["CmsKind"];
+            slug?: string;
+            title?: string;
+            subtitle?: string;
+            body?: string;
+            link_url?: string;
+            button_label?: string;
+            seo_title?: string;
+            seo_description?: string;
+            position?: number;
+            item_ids?: number[];
+        };
+        CmsBlockUpdate: {
+            version: number;
+            slug?: string;
+            title?: string;
+            subtitle?: string;
+            body?: string;
+            link_url?: string;
+            button_label?: string;
+            seo_title?: string;
+            seo_description?: string;
+            position?: number;
+            item_ids?: number[];
+        };
+        CmsPublish: {
+            /** Format: date-time */
+            starts_at?: string | null;
+            /** Format: date-time */
+            ends_at?: string | null;
+        };
+        CmsImageUpload: {
+            /** Format: binary */
+            image: string;
+            alt_text: string;
+        };
+        CmsAlt: {
+            alt_text: string;
+        };
+        CmsRollback: {
+            version?: number;
+        };
+        CmsPreviewLink: {
+            /** @description Shown once. Only its hash is stored. */
+            token: string;
+            /** Format: date-time */
+            expires_at: string | null;
+        };
+        CmsRevision: {
+            version: number;
+            reason: string;
+            actor_name: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PublicCmsItem: {
+            id: number;
+            sku: string;
+            name: string;
+            image_url: string | null;
+            /** @example 1000.00 */
+            max_price: string | null;
+        };
+        PublicCmsBlock: {
+            id: number;
+            kind: components["schemas"]["CmsKind"];
+            slug: string;
+            title: string;
+            subtitle: string;
+            body: string;
+            link_url: string;
+            button_label: string;
+            image_url: string | null;
+            alt_text: string;
+            seo_title: string;
+            seo_description: string;
+            position: number;
+            items: components["schemas"]["PublicCmsItem"][];
+        };
+        PublicContent: {
+            announcement: components["schemas"]["PublicCmsBlock"] | null;
+            banners: components["schemas"]["PublicCmsBlock"][];
+            slides: components["schemas"]["PublicCmsBlock"][];
+            promos: components["schemas"]["PublicCmsBlock"][];
+            collections: components["schemas"]["PublicCmsBlock"][];
+            /** @description Without their body: read a page at /public/pages/{slug}/. */
+            pages: components["schemas"]["PublicCmsBlock"][];
+        };
+        StoreSettings: {
+            /** @description How long an unpaid online-payment order holds stock (default 120). */
+            unpaid_hold_minutes: number;
+            cash_requires_verified_account: boolean;
+            /** @description Open cash-on-pickup orders one customer may have (default 2). */
+            cash_max_open_orders: number;
+            /** @description No-shows after which cash on pickup is removed for a customer (default 3; open question OQ-BST1-3). */
+            cash_no_show_strike_limit: number;
+            contact_phone: string;
+            contact_email: string;
+            contact_address: string;
+            /** Format: date-time */
+            updated_at: string | null;
+        };
+        StoreSettingsUpdate: {
+            unpaid_hold_minutes?: number;
+            cash_requires_verified_account?: boolean;
+            cash_max_open_orders?: number;
+            cash_no_show_strike_limit?: number;
+            contact_phone?: string;
+            /** Format: email */
+            contact_email?: string;
+            contact_address?: string;
+        };
+        OpeningHoursEntry: {
+            /** @description 0 Monday to 6 Sunday. */
+            day: number;
+            /**
+             * @description HH:MM, 24 hours, Africa/Accra.
+             * @example 09:00
+             */
+            opens: string;
+            /**
+             * @description Later than `opens`.
+             * @example 18:00
+             */
+            closes: string;
+        };
+        BranchStoreSettings: {
+            location_id: number;
+            location_name: string;
+            pickup_enabled: boolean;
+            /** @description One entry per open day; a day without an entry is closed. */
+            opening_hours: components["schemas"]["OpeningHoursEntry"][];
+            /** Format: date-time */
+            updated_at: string | null;
+        };
+        BranchStoreSettingsUpdate: {
+            pickup_enabled?: boolean;
+            opening_hours?: components["schemas"]["OpeningHoursEntry"][];
+        };
+        ServiceQuoteLineInput: {
+            /** @enum {string} */
+            line_type: "labour" | "part" | "vendor_fee_passthrough" | "other";
+            description: string;
+            quantity: number;
+            /**
+             * @description Up to 9 digits, 2 decimals. Negative only when `is_discount` is true.
+             * @example 400.00
+             */
+            unit_price: string;
+            /** @description Optional stock item for a part line. */
+            item_id?: number | null;
+            /** @default true */
+            taxable: boolean;
+            /** @default false */
+            is_discount: boolean;
+            /** @description Required on a discount line. */
+            discount_reason?: string;
+        };
+        ServiceQuoteLine: {
+            id: number;
+            /** @enum {string} */
+            line_type: "labour" | "part" | "vendor_fee_passthrough" | "other";
+            description: string;
+            quantity: number;
+            /** @example 400.00 */
+            unit_price: string;
+            /** @example 400.00 */
+            line_total: string;
+            item_id: number | null;
+            taxable: boolean;
+            is_discount: boolean;
+            discount_reason: string;
+        };
+        ServiceQuoteCreate: {
+            /** @description Required from revision 2; for a no-charge quote, why. */
+            reason?: string;
+            /** Format: date */
+            valid_until?: string | null;
+            no_charge?: boolean;
+            lines?: components["schemas"]["ServiceQuoteLineInput"][];
+        };
+        ServiceQuoteUpdate: {
+            reason?: string;
+            /** Format: date */
+            valid_until?: string | null;
+            no_charge?: boolean;
+            lines?: components["schemas"]["ServiceQuoteLineInput"][];
+        };
+        ServiceQuoteApprove: {
+            approved_by_name: string;
+            /** @enum {string} */
+            method: "in_person" | "phone" | "message" | "written" | "walk_in_verbal";
+            note?: string;
+        };
+        ServiceQuoteDecline: {
+            reason: string;
+        };
+        ServiceQuote: {
+            id: number;
+            /** @example SQ-0001-1 */
+            number: string;
+            job_id: number;
+            revision: number;
+            state: components["schemas"]["ServiceQuoteState"];
+            is_current: boolean;
+            expired: boolean;
+            reason: string;
+            no_charge: boolean;
+            subtotal: components["schemas"]["Money"];
+            tax: components["schemas"]["Money"];
+            total: components["schemas"]["Money"];
+            /** Format: date */
+            valid_until: string | null;
+            created_by_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            issued_at: string | null;
+            approved_by_name: string;
+            /** @enum {string} */
+            approval_method: "" | "in_person" | "phone" | "message" | "written" | "walk_in_verbal";
+            approval_recorded_by_name: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            approval_note: string;
+            lines: components["schemas"]["ServiceQuoteLine"][];
+        };
+        ServiceJobPartIssue: {
+            item_id: number;
+            quantity: number;
+        };
+        ServiceJobPartReturnInput: {
+            quantity: number;
+            reason?: string;
+        };
+        ServiceJobPartWriteOff: {
+            reason: string;
+        };
+        ServiceJobPartReturn: {
+            id: number;
+            quantity: number;
+            reason: string;
+            returned_by_name: string;
+            /** Format: date-time */
+            returned_at: string;
+        };
+        ServiceJobPart: {
+            id: number;
+            job_id: number;
+            item_id: number;
+            sku: string;
+            item_name: string;
+            location_id: number;
+            location_name: string;
+            /** @description Issued quantity. */
+            quantity: number;
+            returned_quantity: number;
+            /** @description Still on the job (0 once written off). */
+            outstanding_quantity: number;
+            written_off: boolean;
+            written_off_reason: string;
+            issued_by_name: string;
+            /** Format: date-time */
+            issued_at: string;
+            returns: components["schemas"]["ServiceJobPartReturn"][];
+            unit_cost?: components["schemas"]["Money"];
+            line_cost?: components["schemas"]["Money"];
+            /** @description False when the item had no cost row at issue: unit_cost and line_cost 0.00 are then a placeholder, not a real cost. Present with unit_cost and line_cost only. */
+            cost_known?: boolean;
+        };
+        /** @description Cost and margin of a job: margin = charge - parts cost - vendor fees - job cost lines. Labour has no cost (plan decision 5). Present only for Super Admin, Warehouse Admin and Branch Admin (own-branch jobs). */
+        ServiceJobCost: {
+            parts_cost: components["schemas"]["Money"];
+            vendor_fee: components["schemas"]["Money"];
+            other_costs?: components["schemas"]["Money"];
+            total_cost: components["schemas"]["Money"];
+            /**
+             * @description Charge minus total cost; may be negative (a warranty return is negative by design).
+             * @example 638.78
+             */
+            margin: string;
+        };
     };
     responses: {
         /** @description The report as JSON, or as a file when `export` is given. */
@@ -3136,6 +5534,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description BST2.2: the guest cart token (when not signed in). */
+        GuestCart: string;
         Id: number;
         /** @description Receipt or credit note number, for example RCP-000001 or CRN-000001. */
         ReceiptNumber: string;
@@ -3387,6 +5787,8 @@ export interface operations {
                 kind?: "branch" | "warehouse";
                 /** @description Same filter as `kind`; when both are given, both apply. */
                 branch_type?: "branch" | "warehouse";
+                /** @description B17.6: same filter as `kind` and `branch_type`. */
+                location_type?: "branch" | "warehouse";
                 is_active?: boolean;
                 /**
                  * @description Optional view filter for the Super Admin, who works across all branches and sees all of them by
@@ -3563,6 +5965,192 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    locationsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                kind?: "branch" | "warehouse";
+                /** @description Same filter as `kind`; when both are given, both apply. */
+                branch_type?: "branch" | "warehouse";
+                /** @description B17.6: same filter as `kind` and `branch_type`. */
+                location_type?: "branch" | "warehouse";
+                is_active?: boolean;
+                /**
+                 * @description Optional view filter for the Super Admin, who works across all branches and sees all of them by
+                 *     default. Ignored for roles with a fixed location (the server scope applies).
+                 */
+                branch?: components["parameters"]["BranchFilter"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of locations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        results?: components["schemas"]["Branch"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    locationsCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchCreate"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branch"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    locationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The location. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branch"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    locationsUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchWrite"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branch"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    locationsDeactivate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deactivated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branch"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    locationsActivate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Activated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branch"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     usersList: {
         parameters: {
             query?: {
@@ -3628,6 +6216,28 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    usersAssignmentRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One rule per role. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleAssignmentRule"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     usersRead: {
@@ -3898,7 +6508,7 @@ export interface operations {
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description internal_key or name already in use, or Idempotency-Key reused. */
+            /** @description Name already in use, or Idempotency-Key reused. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4951,6 +7561,8 @@ export interface operations {
             query?: {
                 /** @description Filter on a searchable attribute. */
                 "attr[key]"?: string;
+                /** @description Only items marked featured online (BST1.2). */
+                featured?: "true";
                 branch_id?: number;
                 category_id?: number;
                 in_stock?: "true" | "false";
@@ -4958,7 +7570,10 @@ export interface operations {
                 page_size?: components["parameters"]["PageSize"];
                 q?: string;
             };
-            header?: never;
+            header?: {
+                /** @description BST1.2: the storefront's API key; a valid key is counted per key, a wrong or revoked one is 401. */
+                "X-Api-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4974,6 +7589,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -5738,6 +8354,125 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    branchAdjustmentsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                status?: "pending" | "approved" | "rejected";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        results?: components["schemas"]["BranchAdjustmentRequest"][];
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    branchAdjustmentsCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchAdjustmentCreate"];
+            };
+        };
+        responses: {
+            /** @description The pending request. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchAdjustmentRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    branchAdjustmentsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request with its decision, if any. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchAdjustmentRequest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    branchAdjustmentsDecide: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchAdjustmentDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The request with its decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchAdjustmentRequest"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     stockAdjustmentsList: {
         parameters: {
             query?: {
@@ -5980,8 +8715,10 @@ export interface operations {
                 page_size?: components["parameters"]["PageSize"];
                 user_id?: number;
                 branch_id?: number;
+                /** @description B17.6: alias of `branch_id`. */
+                location_id?: number;
                 action?: string;
-                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff";
+                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff" | "website_admin";
                 target_type?: string;
                 search?: string;
                 ordering?: "timestamp" | "-timestamp" | "user" | "-user" | "action" | "-action";
@@ -6015,8 +8752,10 @@ export interface operations {
             query?: {
                 user_id?: number;
                 branch_id?: number;
+                /** @description B17.6: alias of `branch_id`. */
+                location_id?: number;
                 action?: string;
-                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff";
+                role?: "super_admin" | "warehouse_admin" | "central_warehouse" | "branch_admin" | "front_staff" | "website_admin";
                 target_type?: string;
                 search?: string;
                 ordering?: "timestamp" | "-timestamp" | "user" | "-user" | "action" | "-action";
@@ -6432,6 +9171,1257 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    serviceSettingsRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings row (created with its defaults on first read). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    serviceSettingsUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceSettings"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    publicCategoriesList: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The storefront's API key. Without it the per-address limit applies; with it the key's own limit. */
+                "X-Api-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer. Cacheable (`Cache-Control`, `ETag`); a matching `If-None-Match` gets 304 with no body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCategoryWithCount"][];
+                };
+            };
+            /** @description Not modified (the caller's `If-None-Match` matches). */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The `X-Api-Key` is wrong or revoked (`invalid_api_key`). No key at all is allowed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    publicBranchesList: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The storefront's API key. Without it the per-address limit applies; with it the key's own limit. */
+                "X-Api-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer. Cacheable (`Cache-Control`, `ETag`); a matching `If-None-Match` gets 304 with no body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicBranch"][];
+                };
+            };
+            /** @description Not modified (the caller's `If-None-Match` matches). */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The `X-Api-Key` is wrong or revoked (`invalid_api_key`). No key at all is allowed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    publicItemRetrieve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The storefront's API key. Without it the per-address limit applies; with it the key's own limit. */
+                "X-Api-Key"?: string;
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer. Cacheable (`Cache-Control`, `ETag`); a matching `If-None-Match` gets 304 with no body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicItemDetail"];
+                };
+            };
+            /** @description Not modified (the caller's `If-None-Match` matches). */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The `X-Api-Key` is wrong or revoked (`invalid_api_key`). No key at all is allowed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    onlineItemsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                published?: "true" | "false";
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["OnlineItem"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    onlineItemRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item's online state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnlineItem"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    onlineItemUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnlineItemUpdate"];
+            };
+        };
+        responses: {
+            /** @description The item's online state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnlineItem"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    apiKeysList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ApiKey"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    apiKeyCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiKeyCreate"];
+            };
+        };
+        responses: {
+            /** @description The new key, with its secret shown once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyCreated"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    apiKeyRevoke: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revoked key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKey"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceCustomersList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                search?: string;
+                archived?: "false" | "true" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ServiceCustomer"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceCustomerCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceCustomerCreate"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceCustomer"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceCustomerRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceCustomer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceCustomerUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceCustomerUpdate"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceCustomer"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceTypesList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                active?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ServiceType"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceTypeCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceTypeCreate"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceType"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceTypeRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceType"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceTypeUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceTypeUpdate"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceType"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                status?: components["schemas"]["ServiceJobStatus"];
+                provider_type?: components["schemas"]["ServiceProviderType"];
+                priority?: components["schemas"]["ServicePriority"];
+                vendor_id?: number;
+                customer_id?: number;
+                location_id?: number;
+                open?: "true" | "false";
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ServiceJob"][];
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceJobCreate"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobDetail"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceJobUpdate"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobDetail"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobTransition: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceTransition"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobDetail"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cmsBlocksList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+                kind?: components["schemas"]["CmsKind"];
+                status?: "draft" | "published";
+                live_state?: "draft" | "scheduled" | "live" | "expired";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["CmsBlock"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    cmsBlockCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CmsBlockCreate"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsBlock"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cmsBlockRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsBlock"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    cmsBlockUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CmsBlockUpdate"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsBlock"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cmsBlockPublish: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CmsPublish"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsBlock"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cmsBlockUnpublish: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsBlock"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cmsBlockImageSet: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["CmsImageUpload"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsBlock"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+        };
+    };
+    cmsBlockImageRemove: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsBlock"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cmsBlockAltTextSet: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CmsAlt"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsBlock"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cmsBlockRollback: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CmsRollback"];
+            };
+        };
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsBlock"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cmsBlockPreviewLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmsPreviewLink"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cmsBlockRevisions: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["CmsRevision"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    publicContentRetrieve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The storefront API key (BST1.2). */
+                "X-Api-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicContent"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    publicPageRetrieve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The storefront API key (BST1.2). */
+                "X-Api-Key"?: string;
+            };
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCmsBlock"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    publicPreviewRetrieve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The storefront API key (BST1.2). */
+                "X-Api-Key"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCmsBlock"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     itemImportsCreate: {
         parameters: {
             query?: never;
@@ -6462,6 +10452,1244 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+        };
+    };
+    itemImportsReview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ItemImportReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The three piles. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemImportReview"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+        };
+    };
+    itemImportsConfirm: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemImportConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description The import result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemImportConfirmReport"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    storeSettingsRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    storeSettingsUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description The settings after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreSettings"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    branchStoreSettingsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of branches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["BranchStoreSettings"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    branchStoreSettingsRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                location_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The branch's settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchStoreSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    branchStoreSettingsUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                location_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchStoreSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description The branch's settings after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchStoreSettings"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuotesList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of revisions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ServiceQuote"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceQuoteCreate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ServiceQuoteCreate"];
+            };
+        };
+        responses: {
+            /** @description The new draft. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuoteRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceQuoteUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceQuoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description The draft after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuoteIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The issued revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuoteApprove: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceQuoteApprove"];
+            };
+        };
+        responses: {
+            /** @description The approved revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceQuoteDecline: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceQuoteDecline"];
+            };
+        };
+        responses: {
+            /** @description The declined revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceQuote"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPartsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of parts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ServiceJobPart"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobPartIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceJobPartIssue"];
+            };
+        };
+        responses: {
+            /** @description The part on the job. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobPart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPartReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                part_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceJobPartReturnInput"];
+            };
+        };
+        responses: {
+            /** @description The part after the return. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobPart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPartWriteOff: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                part_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceJobPartWriteOff"];
+            };
+        };
+        responses: {
+            /** @description The written-off part. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceJobPart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobEventsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ActivityEvent"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobPaymentsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of ledger entries plus the job figures. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ServicePayment"][];
+                        summary: components["schemas"]["ServicePaymentSummary"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobPaymentRecord: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServicePaymentInput"];
+            };
+        };
+        responses: {
+            /** @description The new ledger entry with the job figures. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServicePaymentWithSummary"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPaymentReverse: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                payment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServicePaymentReverse"];
+            };
+        };
+        responses: {
+            /** @description The reversing entry with the job figures. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServicePaymentWithSummary"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPaymentReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                payment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The receipt PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobIntakeReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The intake receipt PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopAuthRequestCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description A code is on its way (always, for any valid number). */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCodeRequested"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
+            /** @description The SMS could not be sent. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    shopAuthVerifyCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopVerify"];
+            };
+        };
+        responses: {
+            /** @description Signed in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopSignedIn"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not used by this step; listed so every sign-in answer is documented. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    shopAuthLogout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopMeRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCustomer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopMeUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCustomer"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopMeDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopDelete"];
+            };
+        };
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopMeExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The data. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopAddressesList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The addresses. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAddress"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopAddressCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopAddress"];
+            };
+        };
+        responses: {
+            /** @description The saved address. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAddress"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    shopAddressDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopAddressUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopAddress"];
+            };
+        };
+        responses: {
+            /** @description The address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAddress"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    shopGuestCartCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A new empty guest cart and its token. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopGuestCartCreated"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    shopCartRetrieve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopCartClear: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The empty cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopCartSetPickup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopPickup"];
+            };
+        };
+        responses: {
+            /** @description The cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopCartMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopMerge"];
+            };
+        };
+        responses: {
+            /** @description My cart after the merge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopCartSetLine: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopQuantity"];
+            };
+        };
+        responses: {
+            /** @description The cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    shopCartRemoveLine: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

@@ -144,7 +144,7 @@ function MultiSelect({
 
 /**
  * Category-driven item form (CR1, owner 2026-12-01): the category, that category's active attributes, and the
- * base price range (minimum and maximum). Nothing else: the name is derived by the server. Saving always makes
+ * base price range (minimum and maximum). Nothing else: Name and Brand are the built-in, required attributes of every category (B18.1). Saving always makes
  * or keeps a Draft; what an item needs to be active is the server's decision, shown as errors on
  * `dynamic_attributes.<key>`.
  */
@@ -227,7 +227,14 @@ export function ItemForm({ item, pending, error, activationError, onSubmit, subm
       fieldError(field);
     // The attribute's own help text first, then the activation rule.
     const hint =
-      [a.help_text?.trim(), a.required ? 'Needed to activate this item.' : undefined]
+      [
+        a.help_text?.trim(),
+        a.is_locked
+          ? 'Needed to save this item.'
+          : a.required
+            ? 'Needed to activate this item.'
+            : undefined,
+      ]
         .filter(Boolean)
         .join(' ') || undefined;
     const label = attributeLabel(a);
