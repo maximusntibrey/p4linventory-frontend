@@ -2929,6 +2929,354 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/service-jobs/{id}/payments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The customer payment ledger of a job
+         * @description BSV1.5 (CR16). Every entry, oldest first: payments, refunds and reversals, each with its receipt number (SR-0001), `signed_amount` (negative when money went out) and whether it was reversed. `summary` carries the job figures: charge (the approved quote), paid_total, balance and the deposit the service type asks for.
+         */
+        get: operations["serviceJobPaymentsList"];
+        put?: never;
+        /**
+         * Record a deposit, a payment or a refund
+         * @description BSV1.5 (CR16). Appends one ledger entry under the job lock; the response carries the entry and the new job figures. Needs an `Idempotency-Key`: a retry returns the first entry and never charges twice (the same key with another body is 409 `idempotency_conflict`). Rules: `deposit` needs an issued, approved or declined quote and may not take the total paid above its total; `part_payment` and `final_payment` need an approved quote (409 `quote_not_approved`) and may not pass the charge; a `final_payment` must equal the balance (409 `final_payment_not_balance`); anything above the cap is 409 `overpayment`, no quote is 409 `no_quote`; a collected, cancelled or abandoned job takes no new money (409 `job_closed`). A `refund` needs a reason, never exceeds the money paid (409 `refund_exceeds_paid`), is refused for Front Staff (403) and, for a Branch Admin, once work has started (403 `refund_needs_admin`: status in progress or later, a part issued or a vendor handoff). Each entry has a frozen snapshot the receipt PDF is drawn from.
+         */
+        post: operations["serviceJobPaymentRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/payments/{payment_id}/reverse/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reverse a ledger entry
+         * @description BSV1.5 (CR16). A mistake is corrected by a new reversing entry (same kind and method, `reversed_of` the original, a reason), never by editing. An entry can be reversed once (409 `already_reversed`) and a reversal cannot be reversed (409 `already_a_reversal`). A reversal may not leave less than nothing paid (409 `reversal_exceeds_paid`) or take the total above the cap (409 `overpayment`). Same role rule as a refund: not Front Staff; a Branch Admin only before work starts. Needs an `Idempotency-Key`.
+         */
+        post: operations["serviceJobPaymentReverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/payments/{payment_id}/receipt/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The receipt of one ledger entry as a PDF
+         * @description BSV1.5 (CR16). Drawn only from the entry's frozen snapshot (number, branch, customer, device, type, method, amount, figures after the entry, time in Africa/Accra), so later changes never alter it and it can be printed again. A refund prints as a refund voucher, a reversal names the receipt it reverses. Never shows cost or margin. Every download writes a `service_receipt_downloaded` audit event (who, which document; no customer details). `application/pdf`, attachment, `Cache-Control: no-store`.
+         */
+        get: operations["serviceJobPaymentReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-jobs/{id}/intake-receipt/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The intake receipt of a job as a PDF
+         * @description BSV1.5 (CR16). What the customer is given on leaving a device: job number, customer, device, accessories, condition, fault, a flag whether a password or PIN is held by the customer (never the password itself, which is never stored), expected ready date and the terms (the draft abandoned-device wording with the days from Services settings; plan 5.6). No cost, vendor or margin. Audited like the payment receipt.
+         */
+        get: operations["serviceJobIntakeReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/auth/request-code/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a sign-in code by SMS
+         * @description BST2.1 (CR17). Sign-in is a phone number plus a 6 digit SMS code; there is no password. The answer is the same 202 for a new, a known and a verified number, so it never says whether an account exists. A number never seen before gets an unverified account (purged after 30 days if it is never verified). A code lives 10 minutes, allows 5 wrong guesses and works once. Limits: one send per phone per minute and 5 per phone per hour; past either limit the answer is still the same 202 and nothing is sent (so it never shows recent activity on a number); the per-address limit answers 429. The SMS goes through an adapter (`SHOP_SMS_BACKEND`: `fake` by default; the Hubtel adapter needs the owner's keys); a send failure is 503 `sms_unavailable` and leaves nothing behind. No `Idempotency-Key` is needed.
+         */
+        post: operations["shopAuthRequestCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/auth/verify-code/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the code and sign in
+         * @description BST2.1 (CR17). Every failure (unknown number, wrong, expired or used code, locked account) is the same 400 `invalid_code`, so nothing reveals whether an account exists. Five wrong codes in a row lock the account for 15 minutes; during a lockout even the right code is refused with the same answer. A new account must send `name` (400 on `name`, and the code is kept). A good code verifies the phone, links the in-store customer with the same number (`in_store_customer`) and returns a session `token` (shown once; send it as `Authorization: Customer <token>`; 30 days). BST2.2: an optional `guest_cart_token` merges that guest cart into the customer's cart and the answer carries the merged `cart`; an unknown token is ignored.
+         */
+        post: operations["shopAuthVerifyCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/auth/logout/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out (revoke this session)
+         * @description BST2.1 (CR17). The session token stops working at once.
+         */
+        post: operations["shopAuthLogout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/me/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in customer's profile
+         * @description BST2.1 (CR17). Only this customer's own record.
+         */
+        get: operations["shopMeRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change name or email
+         * @description BST2.1 (CR17). The phone number cannot be changed here (it is the identity); other fields are ignored. Audited without the values.
+         */
+        patch: operations["shopMeUpdate"];
+        trace?: never;
+    };
+    "/api/v1/shop/me/delete/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete my account
+         * @description BST2.1 (CR17). Send `{"confirm": "DELETE"}`. The name, email, saved addresses, cart and sessions are removed and the phone is replaced by a placeholder; the row stays so orders keep their link. The same number can sign up again as a new account. The in-store customer record is untouched and follows its own retention.
+         */
+        post: operations["shopMeDelete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/me/export/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export everything held about me
+         * @description BST2.1 (CR17). Profile, saved addresses, the linked in-store customer reference and the cart, as JSON. Audited.
+         */
+        get: operations["shopMeExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/me/addresses/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My saved addresses
+         * @description BST2.1 (CR17). The default address first.
+         */
+        get: operations["shopAddressesList"];
+        put?: never;
+        /**
+         * Save an address
+         * @description BST2.1 (CR17). Up to 10 (409 `address_limit`). The first one is the default; `is_default` moves the default.
+         */
+        post: operations["shopAddressCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/me/addresses/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a saved address
+         * @description BST2.1 (CR17). Deleting the default makes the oldest remaining one the default.
+         */
+        delete: operations["shopAddressDelete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a saved address
+         * @description BST2.1 (CR17). The default cannot be switched off directly (409 `default_address`): make another one the default instead. Another customer's address is 404.
+         */
+        patch: operations["shopAddressUpdate"];
+        trace?: never;
+    };
+    "/api/v1/shop/guest-carts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a guest cart
+         * @description BST2.2 (CR17). For a visitor who has not signed in: returns a secret `token` (only its hash is stored), sent afterwards as the `X-Guest-Cart` header. A guest cart is merged into the customer's cart at sign-in and deleted after 30 days without a change. Per-address limit (429).
+         */
+        post: operations["shopGuestCartCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/cart/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The cart, re-validated now
+         * @description BST2.2 (CR17). Every read checks the live catalogue: only a published item can be bought; the unit price is the MAXIMUM of the effective range at the pickup branch (before a branch is chosen, the base maximum); availability is the three-state value at the pickup branch, never a quantity. A line carries `issues` (`unavailable`, `out_of_stock`, `quantity_unavailable`); a line with an issue is left out of `subtotal`. `issues` on the cart: `cart_empty`, `pickup_branch_required`. `can_checkout` is true only when every line can be bought at the chosen branch. Nothing is reserved by the cart; the order step (BST3.1) re-validates and reserves. A signed-in customer sees their own cart; a guest sends `X-Guest-Cart`. No credentials is 401; an unknown guest token is 404.
+         */
+        get: operations["shopCartRetrieve"];
+        put?: never;
+        post?: never;
+        /**
+         * Empty the cart
+         * @description BST2.2 (CR17). Removes every line and the pickup branch.
+         */
+        delete: operations["shopCartClear"];
+        options?: never;
+        head?: never;
+        /**
+         * Choose the pickup branch
+         * @description BST2.2 (CR17). `pickup_branch_id` must be an active branch (400 on `pickup_branch_id`); `null` clears it.
+         */
+        patch: operations["shopCartSetPickup"];
+        trace?: never;
+    };
+    "/api/v1/shop/cart/merge/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge a guest cart into mine
+         * @description BST2.2 (CR17). Quantities add up to 10 per item, a cart holds at most 20 different items, the customer's pickup branch wins, and the guest cart is deleted. An unknown, used or empty token changes nothing and gives no hint, so merging twice never doubles anything. (Sign-in does this too when `guest_cart_token` is sent.)
+         */
+        post: operations["shopCartMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shop/cart/lines/{item_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add an item or change its quantity
+         * @description BST2.2 (CR17). Quantity 1 to 10 (400 on `quantity`). Only a published item (an unpublished or unknown one is 404). At most 20 different items (409 `cart_full`).
+         */
+        put: operations["shopCartSetLine"];
+        post?: never;
+        /**
+         * Remove an item from the cart
+         * @description BST2.2 (CR17). Removing a line that is not there is fine.
+         */
+        delete: operations["shopCartRemoveLine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3704,6 +4052,170 @@ export interface components {
                 qty_accepted: number;
                 line_note?: string;
             }[];
+        };
+        ShopCodeRequest: {
+            /**
+             * @description Ghana number in any usual writing, or an international number with +. Stored as +233241234567.
+             * @example 024 123 4567
+             */
+            phone: string;
+            /** @description Optional here; a new account must give it at the verify step at the latest. */
+            name?: string;
+        };
+        ShopCodeRequested: {
+            /** @example code_sent */
+            status: string;
+            message: string;
+        };
+        ShopVerify: {
+            phone: string;
+            code: string;
+            /** @description Required for a new account. */
+            name?: string;
+            /** @description BST2.2: a guest cart to merge into the customer's cart. */
+            guest_cart_token?: string;
+        };
+        ShopCustomer: {
+            /** @example SHC-000001 */
+            reference: string;
+            /** @example +233241234567 */
+            phone: string;
+            name: string;
+            email: string;
+            phone_verified: boolean;
+            /** @description Reference (CUS-000001) of the in-store customer with the same verified number. */
+            in_store_customer: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ShopSignedIn: {
+            /** @description Shown once. Send as `Authorization: Customer <token>`. */
+            token: string;
+            /** Format: date-time */
+            expires_at: string;
+            customer: components["schemas"]["ShopCustomer"];
+            /** @description Present only when a `guest_cart_token` was sent. */
+            cart?: components["schemas"]["ShopCart"];
+        };
+        ShopProfileUpdate: {
+            name?: string;
+            /** Format: email */
+            email?: string;
+        };
+        ShopDelete: {
+            /** @enum {string} */
+            confirm: "DELETE";
+        };
+        ShopAddress: {
+            readonly id?: number;
+            label?: string;
+            recipient_name: string;
+            phone?: string;
+            line1: string;
+            line2?: string;
+            city: string;
+            region?: string;
+            is_default?: boolean;
+        };
+        ShopCartLine: {
+            item_id: number;
+            sku: string;
+            name: string;
+            image_url: string | null;
+            quantity: number;
+            /**
+             * @description The maximum price at the pickup branch (never the minimum); null when the line is unavailable.
+             * @example 1000.00
+             */
+            unit_price: string | null;
+            /** @example 2000.00 */
+            line_total: string | null;
+            /**
+             * @description Three states only, never a quantity. Null when unavailable.
+             * @enum {string|null}
+             */
+            availability: "in_stock" | "few" | "out_of_stock" | null;
+            issues: ("unavailable" | "out_of_stock" | "quantity_unavailable")[];
+        };
+        ShopPickupBranch: {
+            id: number;
+            name: string;
+        };
+        ShopCart: {
+            pickup_branch: components["schemas"]["ShopPickupBranch"] | null;
+            /** @example GHS */
+            currency: string;
+            lines: components["schemas"]["ShopCartLine"][];
+            line_count: number;
+            /**
+             * @description Lines that can be bought only.
+             * @example 4500.00
+             */
+            subtotal: string;
+            issues: ("cart_empty" | "pickup_branch_required")[];
+            can_checkout: boolean;
+        };
+        ShopGuestCartCreated: {
+            /** @description Shown once. Send as the `X-Guest-Cart` header. */
+            token: string;
+            cart: components["schemas"]["ShopCart"];
+        };
+        ShopPickup: {
+            pickup_branch_id: number | null;
+        };
+        ShopQuantity: {
+            quantity: number;
+        };
+        ShopMerge: {
+            guest_cart_token: string;
+        };
+        ServicePaymentInput: {
+            kind: components["schemas"]["ServicePaymentKind"];
+            payment_method: components["schemas"]["PaymentMethodCode"];
+            /**
+             * @description GHS, 2 decimal places, more than zero.
+             * @example 300.00
+             */
+            amount: string;
+            /** @description For example a mobile money transaction ID. */
+            reference?: string;
+            /** @description Required for a refund. */
+            reason?: string;
+        };
+        ServicePaymentReverse: {
+            reason: string;
+        };
+        ServicePaymentSummary: {
+            charge: components["schemas"]["Money"];
+            paid_total: components["schemas"]["Money"];
+            balance: components["schemas"]["Money"];
+            deposit_required: components["schemas"]["Money"];
+        };
+        ServicePayment: {
+            id: number;
+            job_id: number;
+            /** @example SR-0001 */
+            receipt_number: string;
+            kind: components["schemas"]["ServicePaymentKind"];
+            /** @enum {string} */
+            entry: "payment" | "refund" | "reversal";
+            payment_method: components["schemas"]["PaymentMethodCode"];
+            amount: components["schemas"]["Money"];
+            /**
+             * @description Negative when money went out (a refund, or the reversal of a payment).
+             * @example -50.00
+             */
+            signed_amount: string;
+            reference: string;
+            reason: string;
+            received_by_name: string;
+            /** Format: date-time */
+            received_at: string;
+            reverses_receipt_number: string | null;
+            reversed: boolean;
+        };
+        ServicePaymentWithSummary: components["schemas"]["ServicePayment"] & {
+            summary: components["schemas"]["ServicePaymentSummary"];
         };
         /**
          * @description Configurable list; these three are seeded.
@@ -5022,6 +5534,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description BST2.2: the guest cart token (when not signed in). */
+        GuestCart: string;
         Id: number;
         /** @description Receipt or credit note number, for example RCP-000001 or CRN-000001. */
         ReceiptNumber: string;
@@ -10549,6 +11063,632 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobPaymentsList: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of ledger entries plus the job figures. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        page: number;
+                        page_size: number;
+                        next: string | null;
+                        previous: string | null;
+                        results: components["schemas"]["ServicePayment"][];
+                        summary: components["schemas"]["ServicePaymentSummary"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobPaymentRecord: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServicePaymentInput"];
+            };
+        };
+        responses: {
+            /** @description The new ledger entry with the job figures. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServicePaymentWithSummary"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPaymentReverse: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID per user action. Resend the same value when retrying. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                payment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServicePaymentReverse"];
+            };
+        };
+        responses: {
+            /** @description The reversing entry with the job figures. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServicePaymentWithSummary"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    serviceJobPaymentReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                payment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The receipt PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    serviceJobIntakeReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The intake receipt PDF. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopAuthRequestCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description A code is on its way (always, for any valid number). */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCodeRequested"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
+            /** @description The SMS could not be sent. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    shopAuthVerifyCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopVerify"];
+            };
+        };
+        responses: {
+            /** @description Signed in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopSignedIn"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not used by this step; listed so every sign-in answer is documented. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    shopAuthLogout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopMeRetrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCustomer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopMeUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCustomer"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopMeDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopDelete"];
+            };
+        };
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopMeExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The data. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopAddressesList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The addresses. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAddress"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopAddressCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopAddress"];
+            };
+        };
+        responses: {
+            /** @description The saved address. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAddress"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    shopAddressDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopAddressUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopAddress"];
+            };
+        };
+        responses: {
+            /** @description The address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopAddress"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    shopGuestCartCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A new empty guest cart and its token. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopGuestCartCreated"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    shopCartRetrieve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopCartClear: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The empty cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopCartSetPickup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopPickup"];
+            };
+        };
+        responses: {
+            /** @description The cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    shopCartMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopMerge"];
+            };
+        };
+        responses: {
+            /** @description My cart after the merge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    shopCartSetLine: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShopQuantity"];
+            };
+        };
+        responses: {
+            /** @description The cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    shopCartRemoveLine: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description BST2.2: the guest cart token (when not signed in). */
+                "X-Guest-Cart"?: components["parameters"]["GuestCart"];
+            };
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCart"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
         };
     };

@@ -25,12 +25,16 @@ describe('MSW handlers cover the contract', () => {
     expect(contractOperations().length).toBeGreaterThan(40);
   });
 
-  // Contract 1.8.0 to 1.11.0 (online store, CMS, API keys) have no screen yet; the services paths are mocked with FSV1.1. Each family gets its mock handlers
+  // Contract 1.8.0 to 1.11.0 (online store, API keys) have no screen yet (the CMS has one since FST5.1); the services paths are mocked with FSV1.1. Each family gets its mock handlers
   // with the step that builds its screens, and then leaves this list (the test below keeps the list honest).
   const notYetMocked = (op: string) =>
-    /\/api\/v1\/(api-keys|cms|online-items|store-settings)\//.test(op) ||
+    /\/api\/v1\/(api-keys|online-items|store-settings)\//.test(op) ||
     // Contract 1.15.0: service job quotes, parts and events have no screen yet.
     /\/api\/v1\/service-jobs\/:id\/(quotes|parts|events)\//.test(op) ||
+    // Contract 1.17.0 to 1.19.0: payments and receipts come with FSV1.2 (Day 21); the customer
+    // account and cart paths (/shop/) are used only by the storefront, never by the staff app.
+    /\/api\/v1\/service-jobs\/:id\/(payments|intake-receipt)\//.test(op) ||
+    /\/api\/v1\/shop\/(auth|me|cart|guest-carts)\//.test(op) ||
     /\/api\/v1\/public\/(branches|categories|content|items\/:id|pages|preview)\//.test(op);
 
   it.each(contractOperations().filter((op) => !notYetMocked(op)))('has a handler for %s', (op) => {
@@ -1077,20 +1081,17 @@ describe('contract 1.2.0 mocks: import confirm and assignment rules', () => {
     ).toBe(403);
   });
 
-  it('a Website Admin has no mock session: sign-in is refused, never turned into Super Admin', async () => {
-    const { users } = await import('./data');
-    users.push({ ...users[1], id: 99, login_id: 'WEB-0001', roles: ['website_admin'] });
-    try {
-      mockSession.loggedIn = false;
-      const res = await call('POST', '/api/v1/auth/login/', {
-        login_id: 'WEB-0001',
-        password: 'long-enough-1',
-      });
-      expect(res.status).toBe(403);
-      expect(mockSession.loggedIn).toBe(false);
-    } finally {
-      users.pop();
-    }
+  it('a Website Admin signs in as Website Admin (WEB-0001), never as Super Admin', async () => {
+    mockSession.loggedIn = false;
+    const res = await call('POST', '/api/v1/auth/login/', {
+      login_id: 'WEB-0001',
+      password: 'long-enough-1',
+    });
+    expect(res.status).toBe(200);
+    const me = await res.json();
+    expect(me.active_role).toBe('website_admin');
+    expect(me.permissions).toEqual(['shop.content.manage']);
+    expect(mockSession.role).toBe('website_admin');
   });
 
   it('users: a wrong-kind or missing location and an out-of-role permission are 400; the login ID prefix follows the role', async () => {
