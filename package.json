@@ -34,7 +34,7 @@
     "@mui/system": "9.0.1",
     "@mui/x-charts": "9.2.0",
     "@tanstack/react-query": "5.108.4",
-    "framer-motion": "12.39.0",
+    "framer-motion": "15.0.2",
     "lodash-es": "4.18.1",
     "prop-types": "15.8.1",
     "react": "19.3.1",
