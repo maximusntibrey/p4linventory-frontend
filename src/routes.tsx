@@ -129,6 +129,22 @@ const ServiceCustomersPage = lazy(() =>
 const NewJobWizard = lazy(() =>
   import('./features/services/NewJobWizard').then((m) => ({ default: m.NewJobWizard })),
 );
+const JobDetail = lazy(() =>
+  import('./features/services/JobDetail').then((m) => ({ default: m.JobDetail })),
+);
+const OnlineCataloguePage = lazy(() =>
+  import('./features/shopCatalogue/OnlineCataloguePage').then((m) => ({
+    default: m.OnlineCataloguePage,
+  })),
+);
+const OnlineItemEditor = lazy(() =>
+  import('./features/shopCatalogue/OnlineItemEditor').then((m) => ({
+    default: m.OnlineItemEditor,
+  })),
+);
+const ApiKeysPage = lazy(() =>
+  import('./features/shopCatalogue/ApiKeysPage').then((m) => ({ default: m.ApiKeysPage })),
+);
 const StoreContentPage = lazy(() =>
   import('./features/store/StoreContentPage').then((m) => ({ default: m.StoreContentPage })),
 );
@@ -370,6 +386,31 @@ export function AppRoutes() {
                 </RequirePermission>
               }
             />
+            {/* Online catalogue and API keys (CR19, FST6.1): opened by the server's shop.catalogue.publish and shop.settings.manage actions. */}
+            <Route
+              path="online-catalogue"
+              element={
+                <RequirePermission permission="shop.catalogue.publish">
+                  <OnlineCataloguePage />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="online-catalogue/:id"
+              element={
+                <RequirePermission permission="shop.catalogue.publish">
+                  <OnlineItemEditor />
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="api-keys"
+              element={
+                <RequirePermission permission="shop.settings.manage">
+                  <ApiKeysPage />
+                </RequirePermission>
+              }
+            />
             {/* Services (CR16): behind the SERVICES_ENABLED flag the settings endpoint reports; flag off is a not-found page. */}
             <Route
               path="services"
@@ -392,6 +433,14 @@ export function AppRoutes() {
               element={
                 <ServicesRoute permission="services.manage">
                   <NewJobWizard />
+                </ServicesRoute>
+              }
+            />
+            <Route
+              path="services/jobs/:id"
+              element={
+                <ServicesRoute>
+                  <JobDetail />
                 </ServicesRoute>
               }
             />

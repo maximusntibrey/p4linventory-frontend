@@ -21,6 +21,7 @@ The menu shows only what your role may do. The top bar shows the active branch a
 7. **Find:** search an item and compare branch quantities without seeing costs.
 8. **Audit log and shortfalls:** authorised users open them from the menu. A shortfall cannot be resolved without a note.
 9. **Import:** upload a CSV, preview, fix the row errors and confirm.
+10. **Services (when switched on):** Services > a job number opens the job screen. It shows the status in words, what the customer owes and has paid, the device and fault, and the quote revisions (edit the draft, issue it, record the customer's approval or decline). Parts are taken from the branch stock and can be returned or written off with a reason. Payments are recorded as a deposit, part payment, final payment or refund; a mistake is corrected with a reversing entry, never by editing. Each payment has a receipt PDF and the job has an intake receipt PDF, both drawn by the server. "Move this job" lists only the moves the system offers you; if one is refused, the reason is shown. Cost, margin and the audit trail appear only for people the system allows to see them.
 
 ## Planned flows (Sprint 3, `v1.1.0`)
 

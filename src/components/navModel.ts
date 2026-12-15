@@ -63,6 +63,14 @@ const actionEntries: { permission: Me['permissions'][number]; entry: Entry }[] =
     entry: { key: 'store', label: 'Store', path: '/store' },
   },
   {
+    permission: 'shop.catalogue.publish',
+    entry: { key: 'online_catalogue', label: 'Online catalogue', path: '/online-catalogue' },
+  },
+  {
+    permission: 'shop.settings.manage',
+    entry: { key: 'api_keys', label: 'API keys', path: '/api-keys' },
+  },
+  {
     permission: 'notifications.view',
     entry: { key: 'notifications', label: 'Notifications', path: '/notifications' },
   },
@@ -103,6 +111,8 @@ const sectionOf: Record<string, Section> = {
   price_requests: 'Sales',
   services: 'Services',
   store: 'Store',
+  online_catalogue: 'Store',
+  api_keys: 'Store',
   warehouse: 'Warehouse',
   receive_stock: 'Warehouse',
   dispatch: 'Warehouse',

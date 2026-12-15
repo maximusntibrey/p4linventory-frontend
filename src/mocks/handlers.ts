@@ -159,6 +159,9 @@ const freshServices = () => ({
   types: structuredClone(d.serviceTypes),
   customers: structuredClone(d.serviceCustomers),
   jobs: structuredClone(d.serviceJobs),
+  quotes: structuredClone(d.serviceQuotes),
+  parts: [] as S['ServiceJobPart'][],
+  payments: [] as (S['ServicePayment'] & { job_id: number })[],
 });
 
 type CmsContent = Pick<
@@ -198,6 +201,13 @@ const cmsRow = (b: Partial<S['CmsBlock']> & Pick<S['CmsBlock'], 'id' | 'kind'>):
     body: '',
     link_url: '',
     button_label: '',
+    badge: '',
+    title_accent: '',
+    title_end: '',
+    accent_text: '',
+    icon: '',
+    group: '',
+    category_id: null,
     image_url: null,
     alt_text: '',
     seo_title: '',
@@ -227,6 +237,31 @@ const cmsRow = (b: Partial<S['CmsBlock']> & Pick<S['CmsBlock'], 'id' | 'kind'>):
     ],
   };
 };
+/** Online catalogue overrides per item id and the API keys (contract 1.20.0; FST6.1). */
+const freshShop = () => ({
+  online: {} as Record<number, Partial<S['OnlineItem']>>,
+  keys: [
+    {
+      id: 1,
+      name: 'Storefront',
+      prefix: 'p4l_live_ab',
+      rate_limit: '',
+      created_at: d.t,
+      last_used_at: d.t,
+      revoked_at: null,
+    },
+    {
+      id: 2,
+      name: 'Old storefront',
+      prefix: 'p4l_live_cd',
+      rate_limit: '600/min',
+      created_at: d.t,
+      last_used_at: null,
+      revoked_at: d.t,
+    },
+  ] as S['ApiKey'][],
+  keyCounter: 2,
+});
 const freshCms = () => ({
   counter: 10,
   blocks: [
@@ -298,6 +333,8 @@ export const mockStore = {
   services: freshServices(),
   /** Store content blocks (contract 1.11.0, CMS editors FST5.1). */
   cms: freshCms(),
+  /** Online catalogue and API keys (FST6.1). */
+  shop: freshShop(),
 };
 /** A share as the list shows it: never the secret token. */
 const stripToken = (x: S['ReceiptShare'] & { token: string }): S['ReceiptShare'] =>
@@ -321,6 +358,7 @@ export const resetMockStore = () => {
   mockStore.notifications = [];
   mockStore.services = freshServices();
   mockStore.cms = freshCms();
+  mockStore.shop = freshShop();
   mockStore.resolutions = {};
   mockStore.resolutionCount = 0;
   mockStore.imports = 0;
@@ -1034,13 +1072,33 @@ const NEXT_JOB: Record<S['ServiceJobStatus'], S['ServiceJobStatus'][]> = {
   unrepairable: [],
 };
 const NEEDS_REASON = ['declined', 'cancelled', 'unrepairable', 'abandoned'];
-const jobView = (j: S['ServiceJobDetail']): S['ServiceJobDetail'] => ({
-  ...j,
-  allowed_transitions: NEXT_JOB[j.status],
-});
+/** Cost is for Super Admin, Warehouse Admin and Branch Admin (plan 6, decision 11); other roles get no key at all. */
+const seesCost = () =>
+  ['super_admin', 'warehouse_admin', 'branch_admin'].includes(mockSession.role);
+const centsOf = (m: string) => Math.round(Number(m) * 100);
+const moneyOf = (c: number) => (c / 100).toFixed(2);
+const jobView = (j: S['ServiceJobDetail']): S['ServiceJobDetail'] => {
+  const view: S['ServiceJobDetail'] = { ...j, allowed_transitions: NEXT_JOB[j.status] };
+  delete view.cost;
+  if (seesCost()) {
+    const parts = mockStore.services.parts
+      .filter((p) => p.job_id === j.id)
+      .reduce((n, p) => n + centsOf(p.line_cost ?? '0.00'), 0);
+    const other = mockSession.role === 'branch_admin' ? undefined : '0.00';
+    view.cost = {
+      parts_cost: moneyOf(parts),
+      vendor_fee: '0.00',
+      ...(other && { other_costs: other }),
+      total_cost: moneyOf(parts),
+      margin: moneyOf(centsOf(j.charge) - parts),
+    };
+  }
+  return view;
+};
 const jobRow = (j: S['ServiceJobDetail']): S['ServiceJob'] => {
-  const { timeline: _timeline, ...row } = jobView(j);
+  const { timeline: _timeline, cost: _cost, ...row } = jobView(j);
   void _timeline;
+  void _cost;
   return row;
 };
 const customerView = (c: d.MockServiceCustomer): S['ServiceCustomer'] => {
@@ -1464,11 +1522,648 @@ const serviceHandlers: RequestHandler[] = [
       const reason = text(b.reason, '').trim();
       if (NEEDS_REASON.includes(target) && !reason)
         return invalid([{ field: 'reason', message: 'Give a reason.' }]);
-      row.timeline.push(timelineEntry('status', row.status, target, reason));
+      const payload = (b.payload && typeof b.payload === 'object' ? b.payload : {}) as Record<
+        string,
+        unknown
+      >;
+      if (target === 'collected' && !text(payload.collector_name, '').trim())
+        return invalid([{ field: 'payload.collector_name', message: 'Enter who collected it.' }]);
+      const blocked = (message: string) => err(409, 'transition_blocked', message);
+      const quotes = mockStore.services.quotes.filter((q) => q.job_id === row.id);
+      if (
+        target === 'quoted' &&
+        row.status === 'diagnosing' &&
+        !quotes.some((q) => q.state === 'issued')
+      )
+        return blocked('Issue a quote with at least one line first.');
+      if (target === 'approved' && !quotes.some((q) => q.state === 'approved'))
+        return blocked('Record the customer approval on the current quote first.');
+      if (target === 'collected' && centsOf(row.balance) > 0 && payload.override_balance !== true)
+        return blocked('The balance is not paid.');
+      if (
+        target === 'cancelled' &&
+        mockStore.services.parts.some((p) => p.job_id === row.id && p.outstanding_quantity > 0)
+      )
+        return blocked('Return or write off the parts on this job first.');
+      row.timeline.push(timelineEntry('status', row.status, target, reason, payload));
+      if (target === 'ready') {
+        row.ready_at = new Date().toISOString();
+        if (typeof payload.warranty_days === 'number') row.warranty_days = payload.warranty_days;
+      }
+      if (target === 'collected') {
+        row.collected_at = new Date().toISOString();
+        row.collector_name = text(payload.collector_name, '').trim();
+      }
       row.status = target;
       row.version += 1;
       row.updated_at = d.t;
       return HttpResponse.json(jobView(row));
+    }),
+  ),
+];
+
+// ---- Service job detail (contract 1.17.0): quotes, parts, events, payments and the two PDFs. ----
+const pdf = (name: string) =>
+  new HttpResponse('%PDF-1.4\n% mock receipt\n%%EOF\n', {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${name}"`,
+      'Cache-Control': 'no-store',
+    },
+  });
+const signedMoney = /^-?\d+\.\d{2}$/;
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const jobOf = (id: unknown) => {
+  const row = byId(mockStore.services.jobs, id);
+  return row && jobInScope(row) ? row : undefined;
+};
+const quotesOf = (jobId: number) =>
+  mockStore.services.quotes
+    .filter((q) => q.job_id === jobId)
+    .sort((a, b) => b.revision - a.revision);
+const quoteView = (q: S['ServiceQuote']): S['ServiceQuote'] => ({
+  ...q,
+  expired: q.state === 'issued' && q.valid_until !== null && q.valid_until < todayIso(),
+});
+const paymentsOf = (jobId: number) => mockStore.services.payments.filter((p) => p.job_id === jobId);
+const paidCents = (jobId: number) =>
+  paymentsOf(jobId).reduce((n, p) => n + centsOf(p.signed_amount), 0);
+/** The job's money figures follow the ledger and the approved quote (the server computes them; the mock mirrors that). */
+const syncMoney = (job: S['ServiceJobDetail']) => {
+  const approved = quotesOf(job.id).find((q) => q.state === 'approved');
+  job.charge = approved ? approved.total : '0.00';
+  job.paid_total = moneyOf(paidCents(job.id));
+  job.balance = moneyOf(Math.max(0, centsOf(job.charge) - paidCents(job.id)));
+  job.updated_at = new Date().toISOString();
+};
+const summaryOf = (job: S['ServiceJobDetail']): S['ServicePaymentSummary'] => {
+  const type = mockStore.services.types.find((t) => t.id === job.service_type_id);
+  const pct = Number(type?.min_deposit_percent ?? 0);
+  return {
+    charge: job.charge,
+    paid_total: job.paid_total,
+    balance: job.balance,
+    deposit_required: moneyOf(Math.round((centsOf(job.charge) * pct) / 100)),
+  };
+};
+const BLANK_LINE_ERR = 'Check the quote lines.';
+type LineResult = { lines: S['ServiceQuoteLine'][] } | { errors: S['Error']['errors'] };
+const buildLines = (input: unknown): LineResult => {
+  if (!Array.isArray(input)) return { errors: [{ field: 'lines', message: BLANK_LINE_ERR }] };
+  const errors: S['Error']['errors'] = [];
+  const lines: S['ServiceQuoteLine'][] = input.map((raw, i) => {
+    const l = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const at = (f: string) => `lines[${i}].${f}`;
+    const type = l.line_type as S['ServiceQuoteLine']['line_type'];
+    if (!['labour', 'part', 'vendor_fee_passthrough', 'other'].includes(type))
+      errors.push({ field: at('line_type'), message: 'Choose a line type.' });
+    const description = text(l.description, '').trim();
+    if (!description) errors.push({ field: at('description'), message: 'Describe the line.' });
+    const quantity = Number(l.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1)
+      errors.push({
+        field: at('quantity'),
+        message: 'Quantity must be a whole number, 1 or more.',
+      });
+    const price = typeof l.unit_price === 'string' ? l.unit_price : '';
+    if (!signedMoney.test(price))
+      errors.push({ field: at('unit_price'), message: 'Enter the price with two decimals.' });
+    const discount = l.is_discount === true;
+    if (signedMoney.test(price) && price.startsWith('-') && !discount)
+      errors.push({ field: at('unit_price'), message: 'Only a discount line can be negative.' });
+    const discountReason = text(l.discount_reason, '').trim();
+    if (discount && !discountReason)
+      errors.push({ field: at('discount_reason'), message: 'Give a reason for the discount.' });
+    const unit = signedMoney.test(price) ? centsOf(price) : 0;
+    return {
+      id: i + 1,
+      line_type: type,
+      description,
+      quantity,
+      unit_price: price,
+      line_total: moneyOf(unit * (Number.isInteger(quantity) ? quantity : 0)),
+      item_id: typeof l.item_id === 'number' ? l.item_id : null,
+      taxable: flag(l.taxable, true),
+      is_discount: discount,
+      discount_reason: discountReason,
+    };
+  });
+  return errors.length ? { errors } : { lines };
+};
+const retotal = (q: S['ServiceQuote']) => {
+  const { tax_enabled, tax_rate } = mockStore.services.settings;
+  const sub = q.lines.reduce((n, l) => n + centsOf(l.line_total), 0);
+  const taxable = q.lines.filter((l) => l.taxable).reduce((n, l) => n + centsOf(l.line_total), 0);
+  const tax = tax_enabled ? Math.round((taxable * Number(tax_rate)) / 100) : 0;
+  q.subtotal = moneyOf(sub);
+  q.tax = moneyOf(tax);
+  q.total = moneyOf(sub + tax);
+};
+const applyQuoteBody = (q: S['ServiceQuote'], b: Record<string, unknown>) => {
+  if (typeof b.reason === 'string') q.reason = b.reason.trim();
+  if (b.valid_until !== undefined)
+    q.valid_until = typeof b.valid_until === 'string' ? b.valid_until : null;
+  if (typeof b.no_charge === 'boolean') q.no_charge = b.no_charge;
+  if (b.lines !== undefined) {
+    const built = buildLines(b.lines);
+    if ('errors' in built) return built.errors;
+    q.lines = built.lines;
+  }
+  retotal(q);
+  return undefined;
+};
+const touchJob = (job: S['ServiceJobDetail'], note: string, data: Record<string, unknown> = {}) => {
+  job.timeline.push(timelineEntry('quote', job.status, job.status, note, data));
+  job.updated_at = new Date().toISOString();
+};
+const partView = (p: S['ServiceJobPart']): S['ServiceJobPart'] => {
+  if (seesCost()) return p;
+  const { unit_cost: _u, line_cost: _l, cost_known: _k, ...rest } = p;
+  void [_u, _l, _k];
+  return rest;
+};
+const PARTS_OPEN: S['ServiceJobStatus'][] = [
+  'diagnosing',
+  'quoted',
+  'approved',
+  'in_progress',
+  'at_vendor',
+];
+const partLine = (p: S['ServiceJobPart']) => {
+  p.outstanding_quantity = p.written_off ? 0 : p.quantity - p.returned_quantity;
+  p.line_cost = moneyOf((p.quantity - p.returned_quantity) * centsOf(p.unit_cost ?? '0.00'));
+};
+const moneyIn = (v: unknown) => typeof v === 'string' && /^\d+\.\d{2}$/.test(v) && Number(v) > 0;
+const PAID_STOP: S['ServiceJobStatus'][] = ['collected', 'cancelled', 'abandoned'];
+const WORK_STARTED: S['ServiceJobStatus'][] = ['in_progress', 'at_vendor', 'ready', 'collected'];
+const refundBlock = (job: S['ServiceJobDetail']) =>
+  mockSession.role === 'front_staff'
+    ? forbidden()
+    : mockSession.role === 'branch_admin' &&
+        (WORK_STARTED.includes(job.status) ||
+          mockStore.services.parts.some((p) => p.job_id === job.id))
+      ? err(
+          403,
+          'refund_needs_admin',
+          'Work has started: a Warehouse Admin or Super Admin must do this.',
+        )
+      : undefined;
+const receiptNumber = () => `SR-${String(mockStore.services.payments.length + 1).padStart(4, '0')}`;
+const withSummary = (p: S['ServicePayment'], job: S['ServiceJobDetail']) =>
+  HttpResponse.json({ ...p, summary: summaryOf(job) }, { status: 201 });
+
+const serviceJobDetailHandlers: RequestHandler[] = [
+  // Quotes
+  http.get(
+    '/api/v1/service-jobs/:id/quotes/',
+    svcRead(({ params, request }) => {
+      const job = jobOf(params.id);
+      return job ? paged(request, quotesOf(job.id).map(quoteView)) : notFound();
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/quotes/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const job = jobOf(params.id);
+      if (!job) return notFound();
+      const raw = await request.text();
+      const b = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+      const all = quotesOf(job.id);
+      if (!['diagnosing', 'quoted'].includes(job.status))
+        return err(
+          409,
+          'quote_not_allowed',
+          'A quote can only be started while diagnosing or quoted.',
+        );
+      if (all.some((q) => q.state === 'draft'))
+        return err(409, 'draft_exists', 'Finish or issue the draft revision first.');
+      const revision = all.length + 1;
+      if (revision > 1 && !text(b.reason, '').trim())
+        return invalid([{ field: 'reason', message: 'Say why the quote changes.' }]);
+      const q: S['ServiceQuote'] = {
+        id: nextRef(mockStore.services.quotes),
+        number: `SQ-${String(job.id).padStart(4, '0')}-${revision}`,
+        job_id: job.id,
+        revision,
+        state: 'draft',
+        is_current: false,
+        expired: false,
+        reason: '',
+        no_charge: false,
+        subtotal: '0.00',
+        tax: '0.00',
+        total: '0.00',
+        valid_until: null,
+        created_by_name: me().user.full_name,
+        created_at: new Date().toISOString(),
+        issued_at: null,
+        approved_by_name: '',
+        approval_method: '',
+        approval_recorded_by_name: null,
+        approved_at: null,
+        approval_note: '',
+        lines: structuredClone(all[0]?.lines ?? []),
+      };
+      const problems = applyQuoteBody(q, b);
+      if (problems) return invalid(problems);
+      mockStore.services.quotes.push(q);
+      touchJob(job, '', { quote: q.number, event: 'created' });
+      return HttpResponse.json(quoteView(q), { status: 201 });
+    }),
+  ),
+  http.get(
+    '/api/v1/service-jobs/:id/quotes/:revision/',
+    svcRead(({ params }) => {
+      const job = jobOf(params.id);
+      const q = job && quotesOf(job.id).find((x) => x.revision === Number(params.revision));
+      return q ? HttpResponse.json(quoteView(q)) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/service-jobs/:id/quotes/:revision/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const job = jobOf(params.id);
+      const q = job && quotesOf(job.id).find((x) => x.revision === Number(params.revision));
+      if (!job || !q) return notFound();
+      if (q.state !== 'draft')
+        return err(409, 'quote_frozen', 'An issued quote cannot change. Write a new revision.');
+      const problems = applyQuoteBody(q, await readJson(request));
+      return problems ? invalid(problems) : HttpResponse.json(quoteView(q));
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/quotes/:revision/issue/',
+    svcWrite('services.manage', ({ params }) => {
+      const job = jobOf(params.id);
+      const q = job && quotesOf(job.id).find((x) => x.revision === Number(params.revision));
+      if (!job || !q) return notFound();
+      if (q.state !== 'draft') return err(409, 'quote_frozen', 'This revision is already issued.');
+      if (q.lines.length === 0)
+        return invalid([{ field: 'lines', message: 'Add at least one line.' }]);
+      if (centsOf(q.total) === 0 && !(q.no_charge && q.reason))
+        return invalid([
+          { field: 'no_charge', message: 'A zero total needs "No charge" and a reason.' },
+        ]);
+      for (const old of quotesOf(job.id))
+        if (old.state === 'issued' || old.state === 'approved') {
+          old.state = 'superseded';
+          old.is_current = false;
+        }
+      const days = mockStore.services.settings.quote_validity_days;
+      q.state = 'issued';
+      q.is_current = true;
+      q.issued_at = new Date().toISOString();
+      q.valid_until ??= new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      syncMoney(job);
+      touchJob(job, '', { quote: q.number, event: 'issued' });
+      return HttpResponse.json(quoteView(q));
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/quotes/:revision/approve/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const job = jobOf(params.id);
+      const q = job && quotesOf(job.id).find((x) => x.revision === Number(params.revision));
+      if (!job || !q) return notFound();
+      const b = await readJson(request);
+      const errors: S['Error']['errors'] = [];
+      if (!text(b.approved_by_name, '').trim())
+        errors.push({ field: 'approved_by_name', message: 'Enter who approved.' });
+      const method = b.method as S['ServiceQuote']['approval_method'];
+      if (!['in_person', 'phone', 'message', 'written', 'walk_in_verbal'].includes(method))
+        errors.push({ field: 'method', message: 'Choose how it was approved.' });
+      if (errors.length) return invalid(errors);
+      if (q.state !== 'issued' || !q.is_current || job.status !== 'quoted')
+        return err(
+          409,
+          'quote_not_current',
+          'Only the current issued quote of a quoted job can be approved.',
+        );
+      if (quoteView(q).expired)
+        return err(409, 'quote_expired', 'This quote has expired. Issue a new revision.');
+      const limit = centsOf(mockStore.services.settings.verbal_approval_threshold);
+      if (
+        method === 'walk_in_verbal' &&
+        (!text(b.note, '').trim() || limit === 0 || centsOf(q.total) > limit)
+      )
+        return err(
+          409,
+          'verbal_not_allowed',
+          'A verbal approval needs a note and a total at or under the threshold.',
+        );
+      q.state = 'approved';
+      q.approved_by_name = text(b.approved_by_name, '').trim();
+      q.approval_method = method;
+      q.approval_recorded_by_name = me().user.full_name;
+      q.approved_at = new Date().toISOString();
+      q.approval_note = text(b.note, '').trim();
+      syncMoney(job);
+      touchJob(job, '', { quote: q.number, event: 'approved' });
+      return HttpResponse.json(quoteView(q));
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/quotes/:revision/decline/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const job = jobOf(params.id);
+      const q = job && quotesOf(job.id).find((x) => x.revision === Number(params.revision));
+      if (!job || !q) return notFound();
+      const reason = text((await readJson(request)).reason, '').trim();
+      if (!reason) return invalid([{ field: 'reason', message: 'Give a reason.' }]);
+      if (q.state !== 'issued' || !q.is_current)
+        return err(409, 'quote_not_current', 'Only the current issued quote can be declined.');
+      q.state = 'declined';
+      q.is_current = false;
+      q.approval_note = reason;
+      touchJob(job, reason, { quote: q.number, event: 'declined' });
+      return HttpResponse.json(quoteView(q));
+    }),
+  ),
+
+  // Parts
+  http.get(
+    '/api/v1/service-jobs/:id/parts/',
+    svcRead(({ params, request }) => {
+      const job = jobOf(params.id);
+      return job
+        ? paged(request, mockStore.services.parts.filter((p) => p.job_id === job.id).map(partView))
+        : notFound();
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/parts/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const job = jobOf(params.id);
+      if (!job) return notFound();
+      const b = await readJson(request);
+      const item = mockStore.items.find((i) => i.id === b.item_id);
+      const quantity = Number(b.quantity);
+      const errors: S['Error']['errors'] = [];
+      if (!item) errors.push({ field: 'item_id', message: 'Choose an item.' });
+      if (!Number.isInteger(quantity) || quantity < 1)
+        errors.push({ field: 'quantity', message: 'Quantity must be a whole number, 1 or more.' });
+      if (errors.length) return invalid(errors);
+      if (!PARTS_OPEN.includes(job.status))
+        return err(409, 'parts_not_allowed', 'Parts cannot be issued to a job in this status.');
+      const row = mockStore.stock.find(
+        (s) => s.location_id === job.location_id && s.item_id === item!.id,
+      );
+      if (!row || row.available < quantity)
+        return err(
+          409,
+          'insufficient_stock',
+          `Only ${row?.available ?? 0} in stock at ${job.location_name}.`,
+        );
+      row.on_hand -= quantity;
+      row.available -= quantity;
+      const cost = item!.average_cost;
+      const part: S['ServiceJobPart'] = {
+        id: nextRef(mockStore.services.parts),
+        job_id: job.id,
+        item_id: item!.id,
+        sku: item!.sku,
+        item_name: item!.name,
+        location_id: job.location_id,
+        location_name: job.location_name,
+        quantity,
+        returned_quantity: 0,
+        outstanding_quantity: quantity,
+        written_off: false,
+        written_off_reason: '',
+        issued_by_name: me().user.full_name,
+        issued_at: new Date().toISOString(),
+        returns: [],
+        unit_cost: cost ?? '0.00',
+        line_cost: '0.00',
+        cost_known: cost !== null,
+      };
+      partLine(part);
+      mockStore.services.parts.push(part);
+      job.timeline.push(
+        timelineEntry('part', job.status, job.status, '', { sku: item!.sku, quantity }),
+      );
+      return HttpResponse.json(partView(part), { status: 201 });
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/parts/:part_id/return/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const job = jobOf(params.id);
+      const part =
+        job &&
+        byId(
+          mockStore.services.parts.filter((p) => p.job_id === job.id),
+          params.part_id,
+        );
+      if (!job || !part) return notFound();
+      const b = await readJson(request);
+      const quantity = Number(b.quantity);
+      if (!Number.isInteger(quantity) || quantity < 1)
+        return invalid([
+          { field: 'quantity', message: 'Quantity must be a whole number, 1 or more.' },
+        ]);
+      if (job.status === 'collected') return err(409, 'job_closed', 'This job is closed.');
+      if (part.written_off) return err(409, 'part_written_off', 'This part was written off.');
+      if (quantity > part.outstanding_quantity)
+        return err(
+          409,
+          'return_exceeds_issue',
+          `Only ${part.outstanding_quantity} is still on the job.`,
+        );
+      const row = mockStore.stock.find(
+        (s) => s.location_id === part.location_id && s.item_id === part.item_id,
+      );
+      if (row) {
+        row.on_hand += quantity;
+        row.available += quantity;
+      }
+      part.returned_quantity += quantity;
+      part.returns.push({
+        id: part.returns.length + 1,
+        quantity,
+        reason: text(b.reason, '').trim(),
+        returned_by_name: me().user.full_name,
+        returned_at: new Date().toISOString(),
+      });
+      partLine(part);
+      return HttpResponse.json(partView(part));
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/parts/:part_id/write-off/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const job = jobOf(params.id);
+      const part =
+        job &&
+        byId(
+          mockStore.services.parts.filter((p) => p.job_id === job.id),
+          params.part_id,
+        );
+      if (!job || !part) return notFound();
+      if (mockSession.role === 'front_staff') return forbidden();
+      const reason = text((await readJson(request)).reason, '').trim();
+      if (!reason) return invalid([{ field: 'reason', message: 'Give a reason.' }]);
+      if (part.outstanding_quantity === 0)
+        return err(409, 'nothing_to_write_off', 'Nothing is left to write off.');
+      part.written_off = true;
+      part.written_off_reason = reason;
+      partLine(part);
+      return HttpResponse.json(partView(part));
+    }),
+  ),
+
+  // The audit trail: needs the audit right as well (Front Staff 403).
+  http.get(
+    '/api/v1/service-jobs/:id/events/',
+    svcRead(({ params, request }) => {
+      const job = jobOf(params.id);
+      if (!job) return notFound();
+      if (!svcCan('activity.view')) return forbidden();
+      const rows: S['ActivityEvent'][] = [...job.timeline].reverse().map((e) => ({
+        id: e.id,
+        occurred_at: e.created_at,
+        user_id: null,
+        user_login_id: e.actor_name,
+        user_role: e.actor_role,
+        branch_id: job.location_id,
+        branch_name: job.location_name,
+        location_id: job.location_id,
+        location_name: job.location_name,
+        action: e.kind === 'status' ? 'service_job_status_changed' : `service_job_${e.kind}`,
+        target_type: 'service_job',
+        target_ref: job.reference,
+        is_self_approval: false,
+      }));
+      return paged(request, rows);
+    }),
+  ),
+
+  // Customer payments ledger
+  http.get(
+    '/api/v1/service-jobs/:id/payments/',
+    svcRead(async ({ params, request }) => {
+      const job = jobOf(params.id);
+      if (!job) return notFound();
+      const body = (await paged(request, paymentsOf(job.id)).json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...body, summary: summaryOf(job) });
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/payments/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const job = jobOf(params.id);
+      if (!job) return notFound();
+      const b = await readJson(request);
+      const kind = b.kind as S['ServicePaymentKind'];
+      const errors: S['Error']['errors'] = [];
+      if (!['deposit', 'part_payment', 'final_payment', 'refund'].includes(kind))
+        errors.push({ field: 'kind', message: 'Choose what kind of payment this is.' });
+      if (!['cash', 'mobile_money', 'card'].includes(b.payment_method as string))
+        errors.push({ field: 'payment_method', message: 'Choose a payment method.' });
+      if (!moneyIn(b.amount))
+        errors.push({ field: 'amount', message: 'Enter an amount above zero, with two decimals.' });
+      const reason = text(b.reason, '').trim();
+      if (kind === 'refund' && !reason)
+        errors.push({ field: 'reason', message: 'Give a reason for the refund.' });
+      if (errors.length) return invalid(errors);
+      if (PAID_STOP.includes(job.status))
+        return err(409, 'job_closed', 'This job takes no new money.');
+      const amount = centsOf(b.amount as string);
+      const paid = paidCents(job.id);
+      const quotes = quotesOf(job.id).filter(
+        (q) => q.state !== 'draft' && q.state !== 'superseded',
+      );
+      if (kind === 'refund') {
+        const blocked = refundBlock(job);
+        if (blocked) return blocked;
+        if (amount > paid)
+          return err(409, 'refund_exceeds_paid', 'A refund cannot be more than was paid.');
+      } else if (kind === 'deposit') {
+        if (quotes.length === 0) return err(409, 'no_quote', 'Issue a quote first.');
+        if (paid + amount > centsOf(quotes[0].total))
+          return err(409, 'overpayment', 'That would take the total paid above the quote.');
+      } else {
+        if (quotes.length === 0) return err(409, 'no_quote', 'Issue a quote first.');
+        if (!quotes.some((q) => q.state === 'approved'))
+          return err(409, 'quote_not_approved', 'The customer has not approved the quote.');
+        if (paid + amount > centsOf(job.charge))
+          return err(409, 'overpayment', 'That would take the total paid above the charge.');
+        if (kind === 'final_payment' && amount !== centsOf(job.balance))
+          return err(409, 'final_payment_not_balance', 'A final payment must equal the balance.');
+      }
+      const entry = {
+        id: nextRef(mockStore.services.payments),
+        job_id: job.id,
+        receipt_number: receiptNumber(),
+        kind,
+        entry: kind === 'refund' ? ('refund' as const) : ('payment' as const),
+        payment_method: b.payment_method as S['PaymentMethodCode'],
+        amount: b.amount as string,
+        signed_amount: moneyOf(kind === 'refund' ? -amount : amount),
+        reference: text(b.reference, '').trim(),
+        reason,
+        received_by_name: me().user.full_name,
+        received_at: new Date().toISOString(),
+        reverses_receipt_number: null,
+        reversed: false,
+      };
+      mockStore.services.payments.push(entry);
+      syncMoney(job);
+      return withSummary(entry, job);
+    }),
+  ),
+  post(
+    '/api/v1/service-jobs/:id/payments/:payment_id/reverse/',
+    svcWrite('services.manage', async ({ params, request }) => {
+      const job = jobOf(params.id);
+      const orig = job && byId(paymentsOf(job.id), params.payment_id);
+      if (!job || !orig) return notFound();
+      const reason = text((await readJson(request)).reason, '').trim();
+      if (!reason) return invalid([{ field: 'reason', message: 'Give a reason.' }]);
+      const blocked = refundBlock(job);
+      if (blocked) return blocked;
+      if (orig.entry === 'reversal')
+        return err(409, 'already_a_reversal', 'A reversal cannot be reversed.');
+      if (orig.reversed) return err(409, 'already_reversed', 'This entry was already reversed.');
+      const signed = -centsOf(orig.signed_amount);
+      const after = paidCents(job.id) + signed;
+      if (after < 0)
+        return err(409, 'reversal_exceeds_paid', 'That would leave less than nothing paid.');
+      const cap = centsOf(job.charge);
+      if (signed > 0 && cap > 0 && after > cap)
+        return err(409, 'overpayment', 'That would take the total paid above the charge.');
+      orig.reversed = true;
+      const entry = {
+        ...orig,
+        id: nextRef(mockStore.services.payments),
+        receipt_number: receiptNumber(),
+        entry: 'reversal' as const,
+        signed_amount: moneyOf(signed),
+        reason,
+        received_by_name: me().user.full_name,
+        received_at: new Date().toISOString(),
+        reverses_receipt_number: orig.receipt_number,
+        reversed: false,
+      };
+      mockStore.services.payments.push(entry);
+      syncMoney(job);
+      return withSummary(entry, job);
+    }),
+  ),
+  http.get(
+    '/api/v1/service-jobs/:id/payments/:payment_id/receipt/',
+    svcRead(({ params }) => {
+      const job = jobOf(params.id);
+      const p = job && byId(paymentsOf(job.id), params.payment_id);
+      return p ? pdf(`${p.receipt_number}.pdf`) : notFound();
+    }),
+  ),
+  http.get(
+    '/api/v1/service-jobs/:id/intake-receipt/',
+    svcRead(({ params }) => {
+      const job = jobOf(params.id);
+      return job ? pdf(`${job.reference}-intake.pdf`) : notFound();
     }),
   ),
 ];
@@ -1794,9 +2489,198 @@ const cmsHandlers: RequestHandler[] = [
   ),
 ];
 
+/** Online catalogue and API keys (contract 1.20.0, FST6.1). Mock rules follow the contract text; the server decides in real mode. */
+const catalogueAllowed = () => me().permissions.includes('shop.catalogue.publish');
+const keysAllowed = () => me().permissions.includes('shop.settings.manage');
+const slugOf = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+const onlineOut = (item: S['ItemWithCost']): S['OnlineItem'] => {
+  const o = mockStore.shop.online[item.id] ?? {};
+  const published = o.published ?? item.show_on_website;
+  return {
+    id: item.id,
+    sku: item.sku,
+    name: item.display_name || item.name,
+    category_id: item.category_id,
+    status: item.status,
+    published,
+    featured: o.featured ?? false,
+    best_seller: o.best_seller ?? false,
+    new_arrival: o.new_arrival ?? false,
+    featured_order: o.featured_order ?? 0,
+    best_seller_order: o.best_seller_order ?? 0,
+    new_arrival_order: o.new_arrival_order ?? 0,
+    slug: o.slug ?? (published ? slugOf(item.display_name || item.name) : ''),
+    seo_title: o.seo_title ?? '',
+    seo_description: o.seo_description ?? '',
+    max_price: item.max_price ?? null,
+    publishable: item.status === 'active' && item.max_price != null,
+    published_at: published ? (o.published_at ?? d.t) : null,
+  };
+};
+const refusedOnline = [
+  'max_price',
+  'min_price',
+  'price',
+  'cost',
+  'quantity',
+  'on_hand',
+  'stock',
+  'sku',
+  'name',
+];
+const onlineHandlers: RequestHandler[] = [
+  http.get(
+    '/api/v1/online-items/',
+    authed(({ request }) => {
+      if (!catalogueAllowed()) return forbidden();
+      const p = new URL(request.url).searchParams;
+      const q = (p.get('q') ?? '').trim().toLowerCase();
+      const rows = mockStore.items
+        .map(onlineOut)
+        .filter(
+          (r) =>
+            (!p.get('published') || String(r.published) === p.get('published')) &&
+            (!q || `${r.name} ${r.sku} ${r.slug}`.toLowerCase().includes(q)),
+        );
+      return paged(request, rows);
+    }),
+  ),
+  http.get(
+    '/api/v1/online-items/:id/',
+    authed(({ params }) => {
+      if (!catalogueAllowed()) return forbidden();
+      const item = byId(mockStore.items, params.id);
+      return item ? HttpResponse.json(onlineOut(item)) : notFound();
+    }),
+  ),
+  patch(
+    '/api/v1/online-items/:id/',
+    writeAuthed(async ({ request, params }) => {
+      if (!catalogueAllowed()) return forbidden();
+      const item = byId(mockStore.items, params.id);
+      if (!item) return notFound();
+      const b = await readJson(request);
+      const bad = refusedOnline.filter((k) => k in b);
+      if (bad.length)
+        return invalid(bad.map((field) => ({ field, message: 'This cannot be changed here.' })));
+      const errors: S['Error']['errors'] = [];
+      if (typeof b.seo_title === 'string' && b.seo_title.length > 70)
+        errors.push({ field: 'seo_title', message: 'Use 70 characters or fewer.' });
+      if (typeof b.seo_description === 'string' && b.seo_description.length > 160)
+        errors.push({ field: 'seo_description', message: 'Use 160 characters or fewer.' });
+      if (
+        b.slug !== undefined &&
+        (typeof b.slug !== 'string' ||
+          b.slug.length > 80 ||
+          !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(b.slug) ||
+          !/[a-z]/.test(b.slug))
+      )
+        errors.push({
+          field: 'slug',
+          message: 'Use lower-case letters, digits and single dashes, with at least one letter.',
+        });
+      if (errors.length) return invalid(errors);
+      const before = onlineOut(item);
+      if (typeof b.slug === 'string' && b.slug !== before.slug) {
+        const taken = mockStore.items.some((x) => x.id !== item.id && onlineOut(x).slug === b.slug);
+        if (taken)
+          return err(409, 'conflict', 'This slug is already taken by another item.', [
+            { field: 'slug', message: 'This slug is already taken by another item.' },
+          ]);
+      }
+      if (b.published === true && !before.published && !before.publishable)
+        return err(
+          409,
+          'item_not_publishable',
+          'Only an Active item with a price can be published.',
+        );
+      const next = { ...(mockStore.shop.online[item.id] ?? {}) } as Record<string, unknown>;
+      for (const k of [
+        'published',
+        'featured',
+        'best_seller',
+        'new_arrival',
+        'featured_order',
+        'best_seller_order',
+        'new_arrival_order',
+        'slug',
+        'seo_title',
+        'seo_description',
+      ])
+        if (k in b) next[k] = b[k];
+      if (b.published === true && !before.published) {
+        next.published_at = new Date().toISOString();
+        if (!before.slug) next.slug ??= slugOf(item.display_name || item.name);
+        saveItem({ ...item, show_on_website: true });
+      }
+      if (b.published === false) saveItem({ ...item, show_on_website: false });
+      mockStore.shop.online[item.id] = next as Partial<S['OnlineItem']>;
+      return HttpResponse.json(onlineOut(byId(mockStore.items, item.id)!));
+    }),
+  ),
+  http.get(
+    '/api/v1/api-keys/',
+    authed(({ request }) => {
+      if (!keysAllowed()) return forbidden();
+      return paged(request, [...mockStore.shop.keys].reverse());
+    }),
+  ),
+  post(
+    '/api/v1/api-keys/',
+    writeAuthed(async ({ request }) => {
+      if (!keysAllowed()) return forbidden();
+      const b = await readJson(request);
+      const name = text(b.name, '').trim();
+      const rate = text(b.rate_limit, '').trim();
+      const errors: S['Error']['errors'] = [];
+      if (!name || name.length > 80)
+        errors.push({ field: 'name', message: 'Give the key a name of 1 to 80 characters.' });
+      if (rate && !/^\d+\/(sec|min|hour|day)$/.test(rate))
+        errors.push({
+          field: 'rate_limit',
+          message: 'Use the form 600/min (sec, min, hour or day).',
+        });
+      if (errors.length) return invalid(errors);
+      const n = ++mockStore.shop.keyCounter;
+      const made: S['ApiKey'] = {
+        id: n,
+        name,
+        prefix: `p4l_live_${String(n).padStart(2, '0')}`,
+        rate_limit: rate,
+        created_at: new Date().toISOString(),
+        last_used_at: null,
+        revoked_at: null,
+      };
+      mockStore.shop.keys.push(made);
+      return HttpResponse.json(
+        { ...made, key: `${made.prefix}_MOCK-SECRET-SHOWN-ONCE-${n}` } satisfies S['ApiKeyCreated'],
+        { status: 201 },
+      );
+    }),
+  ),
+  post(
+    '/api/v1/api-keys/:id/revoke/',
+    writeAuthed(({ params }) => {
+      if (!keysAllowed()) return forbidden();
+      const row = byId(mockStore.shop.keys, params.id);
+      if (!row) return notFound();
+      if (row.revoked_at) return err(409, 'conflict', 'This key is already revoked.');
+      row.revoked_at = new Date().toISOString();
+      return HttpResponse.json(row);
+    }),
+  ),
+];
+
 export const handlers: RequestHandler[] = [
   ...serviceHandlers,
+  ...serviceJobDetailHandlers,
   ...cmsHandlers,
+  ...onlineHandlers,
   // ---- Contract 0.11.0 additions: assignments list, minimum prices, public catalogue, receipts, reports,
   // reconciliation and the warehouse summary. ----
   http.get(
@@ -1947,6 +2831,9 @@ export const handlers: RequestHandler[] = [
         in_stock: inStock(i.id),
         availability: inStock(i.id) ? 'in_stock' : 'out_of_stock',
         featured: false,
+        best_seller: false,
+        new_arrival: false,
+        slug: mockStore.shop.online[i.id]?.slug ?? '',
         max_price: i.max_price as string,
       }));
     return paged(request, rows);

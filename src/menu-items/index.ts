@@ -8,6 +8,7 @@ import DashboardOutlined from '@ant-design/icons/DashboardOutlined';
 import DatabaseOutlined from '@ant-design/icons/DatabaseOutlined';
 import FileDoneOutlined from '@ant-design/icons/FileDoneOutlined';
 import InboxOutlined from '@ant-design/icons/InboxOutlined';
+import KeyOutlined from '@ant-design/icons/KeyOutlined';
 import ToolOutlined from '@ant-design/icons/ToolOutlined';
 import SearchOutlined from '@ant-design/icons/SearchOutlined';
 import ShopOutlined from '@ant-design/icons/ShopOutlined';
@@ -43,6 +44,8 @@ const byKey: Record<string, ComponentType> = {
   reports: BarChartOutlined,
   price_requests: TagsOutlined,
   services: ToolOutlined,
+  online_catalogue: TagsOutlined,
+  api_keys: KeyOutlined,
   notifications: AppstoreOutlined,
 };
 

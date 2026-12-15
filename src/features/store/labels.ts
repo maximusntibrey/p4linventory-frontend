@@ -24,6 +24,11 @@ export const kindWords: Record<CmsKind, string> = {
   announcement: 'Announcement bar',
   collection: 'Collection',
   page: 'Static page',
+  category_tile: 'Category tile',
+  menu: 'Menu link',
+  footer: 'Footer text',
+  social: 'Social link',
+  trust: 'Trust item',
 };
 
 /** Live state in words; status is always text as well as colour. */

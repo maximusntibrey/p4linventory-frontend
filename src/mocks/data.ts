@@ -224,6 +224,8 @@ export const me: S['Me'] = {
   must_change_password: false,
   permissions: [
     'shop.content.manage',
+    'shop.catalogue.publish',
+    'shop.settings.manage',
     'users.manage',
     'users.view',
     'branches.manage',
@@ -444,7 +446,7 @@ export const meByRole: Record<MockRole, S['Me']> = {
     active_role: 'website_admin',
     working_branch: null,
     catalog: { has_active_category: true, can_create_categories: false },
-    permissions: ['shop.content.manage'],
+    permissions: ['shop.content.manage', 'shop.catalogue.publish', 'shop.settings.manage'],
   },
 };
 /** The mock session role for a login ID (WEB-0001 is the Website Admin; an unknown ID is the Super Admin). */
@@ -1115,4 +1117,57 @@ export const serviceJobs: S['ServiceJobDetail'][] = [
   jobOf(1, serviceCustomers[0], branchA, 'HP ProBook 450', 'received', 'No power'),
   jobOf(2, serviceCustomers[1], branchA, 'Dell Latitude 5400', 'quoted', 'Slow and hot'),
   jobOf(3, serviceCustomers[2], branchB, 'Lenovo ThinkPad T14', 'diagnosing', 'Broken hinge'),
+];
+
+/** An issued quote revision for the quoted job (SJ-0002), so the quote screens have something to approve. */
+export const serviceQuotes: S['ServiceQuote'][] = [
+  {
+    id: 1,
+    number: 'SQ-0002-1',
+    job_id: 2,
+    revision: 1,
+    state: 'issued',
+    is_current: true,
+    expired: false,
+    reason: '',
+    no_charge: false,
+    subtotal: '400.00',
+    tax: '0.00',
+    total: '400.00',
+    valid_until: '2099-01-01',
+    created_by_name: 'Front Staff',
+    created_at: t,
+    issued_at: t,
+    approved_by_name: '',
+    approval_method: '',
+    approval_recorded_by_name: null,
+    approved_at: null,
+    approval_note: '',
+    lines: [
+      {
+        id: 1,
+        line_type: 'labour',
+        description: 'Clean fans and repaste',
+        quantity: 1,
+        unit_price: '150.00',
+        line_total: '150.00',
+        item_id: null,
+        taxable: true,
+        is_discount: false,
+        discount_reason: '',
+      },
+      {
+        id: 2,
+        line_type: 'part',
+        description: 'Thermal paste kit',
+        quantity: 1,
+        unit_price: '250.00',
+        line_total: '250.00',
+        item_id: 1,
+        taxable: true,
+        is_discount: false,
+        discount_reason: '',
+      },
+    ],
+  },
 ];
