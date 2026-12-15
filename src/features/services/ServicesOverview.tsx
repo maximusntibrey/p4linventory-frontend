@@ -16,7 +16,8 @@ import {
 import type { Column } from '../../components/ui';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useCurrentMe } from '../../auth/guards';
-import { priorityWords, statusOrder, statusTone, statusWords } from './labels';
+import { Link } from 'react-router-dom';
+import { jobPath, priorityWords, statusOrder, statusTone, statusWords } from './labels';
 import { ServicesNav } from './ServicesNav';
 
 type Job = components['schemas']['ServiceJob'];
@@ -28,7 +29,12 @@ const columns: Column<Job>[] = [
     header: 'Job',
     cell: (j) => (
       <Box component="span" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-        <Box component="span" sx={{ typography: 'subtitle1' }}>
+        <Box
+          component={Link}
+          to={jobPath(j.id)}
+          aria-label={`Open job ${j.reference}`}
+          sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+        >
           {j.reference}
         </Box>
         {j.priority === 'urgent' && (

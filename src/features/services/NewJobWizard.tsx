@@ -23,7 +23,7 @@ import {
   TextField,
 } from '../../components/ui';
 import { useFilterBranches } from '../workingBranch/BranchFilter';
-import { priorityWords, SERVICES_PATH, statusWords } from './labels';
+import { jobPath, priorityWords, SERVICES_PATH, statusWords } from './labels';
 import { RegisterCustomerForm } from './ServiceCustomersPage';
 import { ServicesNav } from './ServicesNav';
 
@@ -366,6 +366,7 @@ export function NewJobWizard() {
           </Typography>
         </ResultCard>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          <LinkButton to={jobPath(created.id)}>{`Open job ${created.reference}`}</LinkButton>
           <LinkButton to={SERVICES_PATH} variant="secondary">
             Back to Services
           </LinkButton>
