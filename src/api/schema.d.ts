@@ -2068,7 +2068,7 @@ export interface paths {
         };
         /**
          * Public branches (pickup locations)
-         * @description BST1.2 (CR17). Active branches only, never a warehouse.
+         * @description BST1.2 (CR17). Active branches only, never a warehouse. BST6.1 adds address, phone, map link, opening hours and whether pickup is offered (empty until an admin enters them).
          */
         get: operations["publicBranchesList"];
         put?: never;
@@ -2088,9 +2088,29 @@ export interface paths {
         };
         /**
          * Public product detail with three-state availability per branch
-         * @description BST1.2 (CR17). An item that is not published, not Active or has no price is the same 404 as one that does not exist. `max_price` is the base maximum; each branch row carries that branch's maximum. Never the minimum, cost or a quantity.
+         * @description BST1.2 (CR17). An item that is not published, not Active or has no price is the same 404 as one that does not exist. `max_price` is the base maximum; each branch row carries that branch's maximum. Never the minimum, cost or a quantity. BST6.1 adds that an item that has a slug answers 301 to `/public/items/by-slug/{slug}/` (an empty body); only an item without a slug is served here.
          */
         get: operations["publicItemRetrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/items/by-slug/{slug}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public product detail by its readable address
+         * @description BST6.1 (CR19). The same answer as `/public/items/{id}/`. A slug the item used before answers 301 to its current slug; a missing or unpublished item is the same 404 as any other miss. A slug is lower-case letters, digits and single dashes, at most 80, always with a letter.
+         */
+        get: operations["publicItemBySlugRetrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4572,6 +4592,10 @@ export interface components {
             image_urls: string[];
             availability: components["schemas"]["PublicAvailability"];
             featured: boolean;
+            best_seller: boolean;
+            new_arrival: boolean;
+            /** @description The readable address of the item (empty for an item online before slugs). */
+            slug: string;
             in_stock: boolean;
             max_price: components["schemas"]["Money"];
             name: string;
@@ -4864,6 +4888,14 @@ export interface components {
             id: number;
             name: string;
             code: string;
+            /** @description Empty until an admin enters it. */
+            address: string;
+            phone: string;
+            /** @description An https link, or empty. */
+            map_url: string;
+            /** @description One entry per open day; empty until set. */
+            opening_hours: components["schemas"]["OpeningHoursEntry"][];
+            pickup_enabled: boolean;
         };
         /**
          * @description `in_stock` = In stock, `few` = Only a few left (at or below the reorder level, or 3 when none is set), `out_of_stock` = Out of stock. Never a quantity.
@@ -4880,6 +4912,8 @@ export interface components {
         PublicItemDetail: {
             id: number;
             sku: string;
+            /** @description The readable address; empty only for an item put online before slugs existed. */
+            slug: string;
             name: string;
             description: string;
             category: components["schemas"]["PublicCategory"];
@@ -4891,6 +4925,8 @@ export interface components {
             seo_title: string;
             seo_description: string;
             featured: boolean;
+            best_seller: boolean;
+            new_arrival: boolean;
             /** @example 1000.00 */
             max_price: string | null;
             availability: components["schemas"]["PublicAvailability"];
@@ -4904,18 +4940,37 @@ export interface components {
             status: components["schemas"]["ItemStatus"];
             published: boolean;
             featured: boolean;
+            best_seller: boolean;
+            new_arrival: boolean;
+            /** @description Place in the featured shelf, lowest first (ties by name). */
+            featured_order: number;
+            best_seller_order: number;
+            new_arrival_order: number;
+            /** @description Made once from the display name when the item is first published; empty before that. */
+            slug: string;
             seo_title: string;
             seo_description: string;
-            /** @example 1000.00 */
+            /**
+             * @description Read-only here. The minimum, cost and stock are never shown.
+             * @example 1000.00
+             */
             max_price: string | null;
             /** @description True when the item is Active and has a price. */
             publishable: boolean;
             /** Format: date-time */
             published_at: string | null;
         };
+        /** @description Price (`max_price`, `min_price`, `price`), `cost`, stock (`quantity`, `on_hand`, `stock`), `sku` and `name` are refused with 400 naming the field. */
         OnlineItemUpdate: {
             published?: boolean;
             featured?: boolean;
+            best_seller?: boolean;
+            new_arrival?: boolean;
+            featured_order?: number;
+            best_seller_order?: number;
+            new_arrival_order?: number;
+            /** @description Lower-case letters, digits and single dashes, with at least one letter. Taken (now or as an old slug of any item) is 409 `conflict`; the item's previous slug keeps redirecting. */
+            slug?: string;
             seo_title?: string;
             seo_description?: string;
         };
@@ -5139,8 +5194,11 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** @enum {string} */
-        CmsKind: "banner" | "slide" | "promo" | "announcement" | "collection" | "page";
+        /**
+         * @description BST6.1 adds category_tile (needs `category_id`, one per category), menu (a link; `group` is `header` or a footer column), footer (a text; slug names it), social (slug is the network; link must be https) and trust (one trust-strip item with an `icon`).
+         * @enum {string}
+         */
+        CmsKind: "banner" | "slide" | "promo" | "announcement" | "collection" | "page" | "category_tile" | "menu" | "footer" | "social" | "trust";
         CmsBlock: {
             id: number;
             kind: components["schemas"]["CmsKind"];
@@ -5151,6 +5209,18 @@ export interface components {
             body: string;
             link_url: string;
             button_label: string;
+            /** @description Small label on a slide or promo. */
+            badge: string;
+            /** @description The highlighted part of a headline. */
+            title_accent: string;
+            /** @description The headline after the accent. */
+            title_end: string;
+            /** @description The handwritten accent line. */
+            accent_text: string;
+            icon: string;
+            group: string;
+            /** @description Only a category_tile has one. */
+            category_id: number | null;
             image_url: string | null;
             /** @description Required whenever there is a picture. */
             alt_text: string;
@@ -5179,6 +5249,18 @@ export interface components {
             body?: string;
             link_url?: string;
             button_label?: string;
+            /** @description Small label on a slide or promo. */
+            badge?: string;
+            /** @description The highlighted part of a headline. */
+            title_accent?: string;
+            /** @description The headline after the accent. */
+            title_end?: string;
+            /** @description The handwritten accent line. */
+            accent_text?: string;
+            icon?: string;
+            group?: string;
+            /** @description Required for, and only allowed on, a category_tile. */
+            category_id?: number;
             seo_title?: string;
             seo_description?: string;
             position?: number;
@@ -5192,6 +5274,17 @@ export interface components {
             body?: string;
             link_url?: string;
             button_label?: string;
+            /** @description Small label on a slide or promo. */
+            badge?: string;
+            /** @description The highlighted part of a headline. */
+            title_accent?: string;
+            /** @description The headline after the accent. */
+            title_end?: string;
+            /** @description The handwritten accent line. */
+            accent_text?: string;
+            icon?: string;
+            group?: string;
+            category_id?: number;
             seo_title?: string;
             seo_description?: string;
             position?: number;
@@ -5244,6 +5337,14 @@ export interface components {
             body: string;
             link_url: string;
             button_label: string;
+            badge: string;
+            title_accent: string;
+            title_end: string;
+            accent_text: string;
+            icon: string;
+            group: string;
+            category_id: number | null;
+            category_name: string | null;
             image_url: string | null;
             alt_text: string;
             seo_title: string;
@@ -5259,6 +5360,16 @@ export interface components {
             collections: components["schemas"]["PublicCmsBlock"][];
             /** @description Without their body: read a page at /public/pages/{slug}/. */
             pages: components["schemas"]["PublicCmsBlock"][];
+            /** @description BST6.1. A tile is listed only while its category holds a published item. */
+            category_tiles: components["schemas"]["PublicCmsBlock"][];
+            /** @description BST6.1. Links in `position` order; `group` says header or footer column. */
+            menu: components["schemas"]["PublicCmsBlock"][];
+            /** @description BST6.1. Footer texts (slug names each). */
+            footer: components["schemas"]["PublicCmsBlock"][];
+            /** @description BST6.1. One per network; `link_url` is https. */
+            social: components["schemas"]["PublicCmsBlock"][];
+            /** @description BST6.1. The trust strip: icon, title, subtitle. */
+            trust: components["schemas"]["PublicCmsBlock"][];
         };
         StoreSettings: {
             /** @description How long an unpaid online-payment order holds stock (default 120). */
@@ -5304,12 +5415,20 @@ export interface components {
             pickup_enabled: boolean;
             /** @description One entry per open day; a day without an entry is closed. */
             opening_hours: components["schemas"]["OpeningHoursEntry"][];
+            address: string;
+            phone: string;
+            /** @description An https link, or empty. */
+            map_url: string;
             /** Format: date-time */
             updated_at: string | null;
         };
         BranchStoreSettingsUpdate: {
             pickup_enabled?: boolean;
             opening_hours?: components["schemas"]["OpeningHoursEntry"][];
+            address?: string;
+            phone?: string;
+            /** @description An https link, or empty. */
+            map_url?: string;
         };
         ServiceQuoteLineInput: {
             /** @enum {string} */
@@ -7561,8 +7680,12 @@ export interface operations {
             query?: {
                 /** @description Filter on a searchable attribute. */
                 "attr[key]"?: string;
-                /** @description Only items marked featured online (BST1.2). */
+                /** @description Only items marked featured online (BST1.2), in the order set by an admin (featured_order). */
                 featured?: "true";
+                /** @description Only best sellers (BST6.1), in the order set by an admin. The first of featured, best_seller and new_arrival that is asked for decides the order. */
+                best_seller?: "true";
+                /** @description Only new arrivals (BST6.1), in the order set by an admin. */
+                new_arrival?: "true";
                 branch_id?: number;
                 category_id?: number;
                 in_stock?: "true" | "false";
@@ -9329,6 +9452,67 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PublicItemDetail"];
                 };
+            };
+            /** @description The item has a readable address; follow `Location`. */
+            301: {
+                headers: {
+                    /** @description `/api/v1/public/items/by-slug/{slug}/` */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not modified (the caller's `If-None-Match` matches). */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The `X-Api-Key` is wrong or revoked (`invalid_api_key`). No key at all is allowed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    publicItemBySlugRetrieve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The storefront's API key. Without it the per-address limit applies; with it the key's own limit. */
+                "X-Api-Key"?: string;
+            };
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer. Cacheable (`Cache-Control`, `ETag`); a matching `If-None-Match` gets 304 with no body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicItemDetail"];
+                };
+            };
+            /** @description An old address of the item; follow `Location`. */
+            301: {
+                headers: {
+                    /** @description `/api/v1/public/items/by-slug/{slug}/` */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not modified (the caller's `If-None-Match` matches). */
             304: {
